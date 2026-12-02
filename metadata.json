@@ -1,0 +1,6 @@
+{
+  "name": "E-TOPUP Gift Card Receipt",
+  "description": "Application professionnelle E-TOPUP dédiée à la vente, à la gestion de catalogue et à la création de reçus électroniques pour cartes cadeaux numériques, avec extraction OCR de captures fournisseur.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

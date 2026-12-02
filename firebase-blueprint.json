@@ -1,0 +1,352 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Verified merchant account profile for E-TOPUP Gift Card Receipt.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "shopPhone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "CatalogItem": {
+      "title": "CatalogItem",
+      "description": "Digital gift card product in the merchant catalog with supplier purchase price and optional selling price.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "brand": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "productName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "faceValue": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12
+        },
+        "region": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "supplierPurchasePrice": {
+          "type": "number"
+        },
+        "sellingPrice": {
+          "type": "number"
+        },
+        "isCustom": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "brand",
+        "productName",
+        "currency",
+        "region",
+        "isCustom",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GiftCardOrder": {
+      "title": "GiftCardOrder",
+      "description": "Saved digital gift card sale order and electronic receipt record.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "receiptNumber": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "customerWhatsapp": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "customerEmail": {
+          "type": "string",
+          "maxLength": 254
+        },
+        "customerOrderId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "brand": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "productName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "faceValue": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12
+        },
+        "region": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "quantity": {
+          "type": "integer"
+        },
+        "giftCardCode": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "supplierPurchasePrice": {
+          "type": "number"
+        },
+        "unitSellingPrice": {
+          "type": "number"
+        },
+        "extraFees": {
+          "type": "number"
+        },
+        "totalAmount": {
+          "type": "number"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["MonCash", "NatCash", "Virement bancaire", "Autre"]
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["PAYÉ", "EN ATTENTE", "ANNULÉ", "REMBOURSÉ"]
+        },
+        "paymentReference": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "supplierOrderRef": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "supplierOrderDate": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "showSupplierRef": {
+          "type": "boolean"
+        },
+        "showRegionNotice": {
+          "type": "boolean"
+        },
+        "showWhatsappContact": {
+          "type": "boolean"
+        },
+        "showUnitBreakdown": {
+          "type": "boolean"
+        },
+        "showGiftCardCode": {
+          "type": "boolean"
+        },
+        "customFooterNote": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "saleCurrency": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "receiptNumber",
+        "customerName",
+        "brand",
+        "productName",
+        "currency",
+        "region",
+        "quantity",
+        "unitSellingPrice",
+        "extraFees",
+        "totalAmount",
+        "paymentMethod",
+        "paymentStatus",
+        "saleCurrency",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WalletCard": {
+      "title": "WalletCard",
+      "description": "Digital gift card stored in the user's E-Wallet via QR scan or receipt.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "receiptNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "brand": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "productName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "faceValue": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12
+        },
+        "region": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "giftCardCode": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIF", "UTILISÉ"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "receiptNumber",
+        "brand",
+        "productName",
+        "currency",
+        "region",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Merchant profile document owned exclusively by userId."
+    },
+    "/users/{userId}/catalogItems/{itemId}": {
+      "schema": {
+        "$ref": "#/entities/CatalogItem"
+      },
+      "description": "Merchant gift card catalog items owned exclusively by userId."
+    },
+    "/users/{userId}/orders/{orderId}": {
+      "schema": {
+        "$ref": "#/entities/GiftCardOrder"
+      },
+      "description": "Merchant saved gift card orders and electronic receipts owned exclusively by userId."
+    },
+    "/users/{userId}/walletCards/{cardId}": {
+      "schema": {
+        "$ref": "#/entities/WalletCard"
+      },
+      "description": "Digital gift cards saved into the user's E-Wallet."
+    }
+  }
+}

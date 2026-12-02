@@ -1,0 +1,249 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isSignedIn()
+        && request.auth.uid == userId
+        && request.auth.token.email_verified == true;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalNonNegativeNumber(data, field) {
+      return !(field in data) || data[field] == null || ((data[field] is int || data[field] is float) && data[field] >= 0);
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'shopPhone', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && isOptionalString(data, 'shopPhone', 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCatalogItem(data, userId) {
+      return data.keys().hasAll(['ownerId', 'brand', 'productName', 'currency', 'region', 'isCustom', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'brand', 'productName', 'faceValue', 'currency', 'region', 'supplierPurchasePrice', 'sellingPrice', 'isCustom', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 140
+        && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 12
+        && data.region is string && data.region.size() >= 1 && data.region.size() <= 80
+        && data.isCustom is bool
+        && isOptionalNonNegativeNumber(data, 'faceValue')
+        && isOptionalNonNegativeNumber(data, 'supplierPurchasePrice')
+        && isOptionalNonNegativeNumber(data, 'sellingPrice')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentMethod(val) {
+      return val in ['MonCash', 'NatCash', 'Virement bancaire', 'Autre'];
+    }
+
+    function isValidPaymentStatus(val) {
+      return val in ['PAYÉ', 'EN ATTENTE', 'ANNULÉ', 'REMBOURSÉ'];
+    }
+
+    function isValidWalletStatus(val) {
+      return val in ['ACTIF', 'UTILISÉ'];
+    }
+
+    function isValidGiftCardOrder(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'receiptNumber', 'customerName', 'brand', 'productName',
+          'currency', 'region', 'quantity', 'unitSellingPrice', 'extraFees',
+          'totalAmount', 'paymentMethod', 'paymentStatus', 'saleCurrency',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'receiptNumber', 'customerName', 'customerWhatsapp', 'customerEmail',
+          'customerOrderId', 'brand', 'productName', 'faceValue', 'currency', 'region', 'quantity',
+          'giftCardCode', 'supplierPurchasePrice', 'unitSellingPrice', 'extraFees', 'totalAmount',
+          'paymentMethod', 'paymentStatus', 'paymentReference', 'note',
+          'supplierOrderRef', 'supplierOrderDate', 'showSupplierRef',
+          'showRegionNotice', 'showWhatsappContact', 'showUnitBreakdown',
+          'showGiftCardCode', 'customFooterNote', 'saleCurrency', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.receiptNumber is string && data.receiptNumber.size() >= 3 && data.receiptNumber.size() <= 64
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && isOptionalString(data, 'customerWhatsapp', 40)
+        && isOptionalString(data, 'customerEmail', 254)
+        && isOptionalString(data, 'customerOrderId', 80)
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 140
+        && isOptionalNonNegativeNumber(data, 'faceValue')
+        && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 12
+        && data.region is string && data.region.size() >= 1 && data.region.size() <= 80
+        && data.quantity is int && data.quantity >= 1 && data.quantity <= 1000
+        && isOptionalString(data, 'giftCardCode', 140)
+        && isOptionalNonNegativeNumber(data, 'supplierPurchasePrice')
+        && (data.unitSellingPrice is int || data.unitSellingPrice is float) && data.unitSellingPrice >= 0
+        && (data.extraFees is int || data.extraFees is float) && data.extraFees >= 0
+        && (data.totalAmount is int || data.totalAmount is float) && data.totalAmount >= 0
+        && isValidPaymentMethod(data.paymentMethod)
+        && isValidPaymentStatus(data.paymentStatus)
+        && isOptionalString(data, 'paymentReference', 120)
+        && isOptionalString(data, 'note', 500)
+        && isOptionalString(data, 'supplierOrderRef', 120)
+        && isOptionalString(data, 'supplierOrderDate', 64)
+        && isOptionalBool(data, 'showSupplierRef')
+        && isOptionalBool(data, 'showRegionNotice')
+        && isOptionalBool(data, 'showWhatsappContact')
+        && isOptionalBool(data, 'showUnitBreakdown')
+        && isOptionalBool(data, 'showGiftCardCode')
+        && isOptionalString(data, 'customFooterNote', 240)
+        && data.saleCurrency is string && data.saleCurrency.size() >= 1 && data.saleCurrency.size() <= 12
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWalletCard(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'receiptNumber', 'brand', 'productName',
+          'currency', 'region', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'receiptNumber', 'brand', 'productName',
+          'faceValue', 'currency', 'region', 'giftCardCode',
+          'status', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.receiptNumber is string && data.receiptNumber.size() >= 1 && data.receiptNumber.size() <= 64
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 140
+        && isOptionalNonNegativeNumber(data, 'faceValue')
+        && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 12
+        && data.region is string && data.region.size() >= 1 && data.region.size() <= 80
+        && isOptionalString(data, 'giftCardCode', 140)
+        && isValidWalletStatus(data.status)
+        && isOptionalString(data, 'notes', 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isVerifiedOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'shopPhone', 'updatedAt']);
+      allow delete: if false;
+
+      match /catalogItems/{itemId} {
+        allow get: if isValidId(userId) && isValidId(itemId) && isVerifiedOwner(userId);
+        allow list: if isValidId(userId) && isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(itemId)
+          && isVerifiedOwner(userId)
+          && isValidCatalogItem(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(itemId)
+          && isVerifiedOwner(userId)
+          && isValidCatalogItem(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'brand', 'productName', 'faceValue', 'currency', 'region',
+            'supplierPurchasePrice', 'sellingPrice', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(itemId) && isVerifiedOwner(userId);
+      }
+
+      match /orders/{orderId} {
+        allow get: if isValidId(userId) && isValidId(orderId) && isVerifiedOwner(userId);
+        allow list: if isValidId(userId) && isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(orderId)
+          && isVerifiedOwner(userId)
+          && isValidGiftCardOrder(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(orderId)
+          && isVerifiedOwner(userId)
+          && isValidGiftCardOrder(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().receiptNumber == existing().receiptNumber
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (existing().paymentStatus in ['PAYÉ', 'EN ATTENTE'] && incoming().diff(existing()).affectedKeys().hasOnly([
+              'paymentStatus', 'paymentMethod', 'paymentReference', 'note',
+              'customerName', 'customerWhatsapp', 'customerEmail', 'customerOrderId',
+              'giftCardCode', 'showSupplierRef', 'showRegionNotice', 'showWhatsappContact',
+              'showUnitBreakdown', 'showGiftCardCode', 'customFooterNote', 'updatedAt'
+            ])) ||
+            (existing().paymentStatus in ['ANNULÉ', 'REMBOURSÉ'] && incoming().diff(existing()).affectedKeys().hasOnly([
+              'note', 'updatedAt'
+            ]))
+          );
+        allow delete: if isValidId(userId) && isValidId(orderId) && isVerifiedOwner(userId);
+      }
+
+      match /walletCards/{cardId} {
+        allow get: if isValidId(userId) && isValidId(cardId) && isVerifiedOwner(userId);
+        allow list: if isValidId(userId) && isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(cardId)
+          && isVerifiedOwner(userId)
+          && isValidWalletCard(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(cardId)
+          && isVerifiedOwner(userId)
+          && isValidWalletCard(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(cardId) && isVerifiedOwner(userId);
+      }
+    }
+  }
+}
