@@ -610,6 +610,19 @@ service cloud.firestore {
       return math.floor(usd * rate) + 1;
     }
 
+    // Crédit maximum autorisé pour la conversion de points en solde, calculé avec les taux
+    // RÉELLEMENT configurés (storeSettings/public) : crédit = points / points-par-unité.
+    function loyaltyRedeemCap(points, currency) {
+      let settingsPath = /databases/$(database)/documents/storeSettings/public;
+      let s = exists(settingsPath) ? get(settingsPath).data : {};
+      let perUnit = currency == 'USD'
+        ? s.get('loyaltyRedeemPtsPerUsd', 100)
+        : currency == 'DOP'
+          ? s.get('loyaltyRedeemPtsPerDop', 1.5)
+          : s.get('loyaltyRedeemPtsPerHtg', 0.7);
+      return points / (perUnit > 0 ? perUnit : 1) + (currency == 'USD' ? 0.02 : 1.0);
+    }
+
     function expectedCatalogUnitPrice(cat, currency) {
       return currency == 'USD'
         ? ((cat.isPromo == true && 'promoPriceUsd' in cat && cat.promoPriceUsd != null) ? cat.promoPriceUsd : cat.priceUsd)
@@ -979,10 +992,10 @@ service cloud.firestore {
             && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId)).data.type == 'LOYALTY_CONVERSION'
             && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId)).data.amount >= incoming().balance - existing().balance - 0.02
             && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId)).data.amount <= incoming().balance - existing().balance + 0.02
-            && (
-              (existing().currency == 'USD' && incoming().balance - existing().balance <= (get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.loyaltyPoints - getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.loyaltyPoints) * 0.02 + 0.02) ||
-              (existing().currency == 'DOP' && incoming().balance - existing().balance <= (get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.loyaltyPoints - getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.loyaltyPoints) * 1.5 + 1.0) ||
-              (existing().currency == 'HTG' && incoming().balance - existing().balance <= (get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.loyaltyPoints - getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.loyaltyPoints) * 3.0 + 1.0)
+            && incoming().balance - existing().balance <= loyaltyRedeemCap(
+              get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.loyaltyPoints
+                - getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.loyaltyPoints,
+              existing().currency
             )
           )
         );

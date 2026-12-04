@@ -207,3 +207,19 @@ test('generateReferralCode, WhatsApp URL builder, and ledger CSV export work acc
   assert.ok(csv.includes('Saldo Antes'));
   assert.ok(csv.includes('Compra Netflix $15'));
 });
+
+test('validateAndComputePromo never makes an order free (minimum payable amount)', () => {
+  const promo: PromoCode = {
+    code: 'FREE100',
+    discountType: 'fixed',
+    discountValue: 500,
+    currency: 'ALL',
+    active: true,
+    maxUses: 10,
+    usedCount: 0,
+    minOrderAmount: 0,
+  } as unknown as PromoCode;
+  assert.deepEqual(validateAndComputePromo(20, promo, 'USD'), { valid: true, discountAmount: 19.99 });
+  assert.deepEqual(validateAndComputePromo(300, promo, 'HTG'), { valid: true, discountAmount: 299 });
+  assert.deepEqual(validateAndComputePromo(0.005, promo, 'USD'), { valid: true, discountAmount: 0 });
+});

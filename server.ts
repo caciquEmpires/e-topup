@@ -1365,7 +1365,7 @@ async function startServer() {
             hexzReferenceCode: fetched.order.referenceCode || existingHexzId,
             giftCardCode: allCodes.join(' · ').slice(0, 400),
             deliveredCodes: allCodes.slice(0, 50),
-            fulfillmentError: fetched.order.statusReasonMessage || '',
+            fulfillmentError: (fetched.order.statusReasonMessage || '').slice(0, 290),
           });
 
           res.json({

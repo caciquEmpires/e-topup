@@ -339,7 +339,12 @@ export function validateAndComputePromo(
       ? subtotal * (Math.min(80, Math.max(0, promo.discountValue)) / 100)
       : Math.max(0, promo.discountValue);
 
-  const discountAmount = Math.min(roundMoney(subtotal), roundMoney(rawDiscount));
+  // Un code promo ne peut jamais rendre la commande gratuite : le portefeuille doit être débité
+  // d'au moins 0,01 USD (ou 1 DOP/HTG), sinon les règles Firestore refusent l'achat et une carte
+  // cadeau serait livrée à perte.
+  const minPayable = currency === 'USD' ? 0.01 : 1;
+  const maxDiscount = Math.max(0, roundMoney(subtotal - minPayable));
+  const discountAmount = Math.min(maxDiscount, roundMoney(rawDiscount));
   return { valid: true, discountAmount };
 }
 
