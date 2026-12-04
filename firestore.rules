@@ -594,6 +594,22 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Plafond de points de fidélité autorisés pour un montant payé (même formule que le client :
+    // floor(montant en USD * loyaltyEarnPerUsd), +1 de tolérance d'arrondi).
+    function loyaltyPointsCap(total, currency) {
+      let settingsPath = /databases/$(database)/documents/storeSettings/public;
+      let s = exists(settingsPath) ? get(settingsPath).data : {};
+      let rate = s.get('loyaltyEarnPerUsd', 10);
+      let dop = s.get('dopPerUsd', 68);
+      let htg = s.get('htgPerUsd', 148.99);
+      let usd = currency == 'USD'
+        ? total
+        : currency == 'DOP'
+          ? total / (dop > 1 ? dop : 1)
+          : total / (htg > 1 ? htg : 1);
+      return math.floor(usd * rate) + 1;
+    }
+
     function expectedCatalogUnitPrice(cat, currency) {
       return currency == 'USD'
         ? ((cat.isPromo == true && 'promoPriceUsd' in cat && cat.promoPriceUsd != null) ? cat.promoPriceUsd : cat.priceUsd)
@@ -857,6 +873,7 @@ service cloud.firestore {
             && isValidId(incoming().lastOrderId)
             && existsAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId))
             && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.ownerUid == uid
+            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.createdAt == request.time
             && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.loyaltyPointsEarned >= 1
             && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.loyaltyPointsEarned <= 5000
             && incoming().loyaltyPoints == existing().loyaltyPoints + getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.loyaltyPointsEarned
@@ -1017,6 +1034,15 @@ service cloud.firestore {
         && incoming().refundStatus == 'AUCUN'
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
+        && incoming().loyaltyPointsEarned <= loyaltyPointsCap(incoming().totalAmount, incoming().saleCurrency)
+        && (!('hexzOrderId' in incoming()) || incoming().hexzOrderId == '')
+        && (!('hexzReferenceCode' in incoming()) || incoming().hexzReferenceCode == '')
+        && (!('giftCardCode' in incoming()) || incoming().giftCardCode == '')
+        && (!('deliveredCodes' in incoming()) || incoming().deliveredCodes.size() == 0)
+        && (
+          !('hexzProductId' in incoming()) || incoming().hexzProductId == ''
+          || incoming().hexzProductId == get(/databases/$(database)/documents/publicCatalog/$(incoming().catalogItemId)).data.get('hexzProductId', '')
+        )
         && exists(/databases/$(database)/documents/publicCatalog/$(incoming().catalogItemId))
         && get(/databases/$(database)/documents/publicCatalog/$(incoming().catalogItemId)).data.published == true
         && get(/databases/$(database)/documents/publicCatalog/$(incoming().catalogItemId)).data.inStock == true

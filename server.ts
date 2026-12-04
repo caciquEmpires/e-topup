@@ -25,6 +25,9 @@ import {
 } from './src/utils/hexzApi.ts';
 import { buildHexzAuthHeaders, parseHexzApiKey } from './src/utils/hexzServerCrypto.ts';
 import { classifyScanFailure, runHedgedModelCall } from './src/utils/scanResilience.ts';
+import { createRateLimiter } from './src/utils/rateLimit.ts';
+import { buildHexzOrderNote, isHexzOrderBoundTo } from './src/utils/hexzBinding.ts';
+import { detectImageMime, estimateBase64Bytes, MAX_SCAN_IMAGE_BYTES } from './src/utils/imageGuard.ts';
 import {
   buildFirestorePatchCommitBody,
   decodeFirestoreFields,
@@ -529,16 +532,53 @@ const SCAN_RESPONSE_SCHEMA = {
   required: ['uncertainFields', 'confidenceNotes'],
 };
 
+// Limites anti-abus (coût Gemini) : par utilisateur vérifié.
+const scanMinuteLimiter = createRateLimiter({ windowMs: 60_000, max: 4 });
+const scanDayLimiter = createRateLimiter({ windowMs: 24 * 60 * 60_000, max: 150 });
+
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '15mb' }));
+  app.disable('x-powered-by');
+  // Cloud Run / AI Studio se trouve derrière un proxy : IP et protocole corrects.
+  app.set('trust proxy', 1);
+
+  // En-têtes de sécurité (sans CSP/frame-ancestors : l'aperçu AI Studio est un iframe).
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    // Évite de fuiter les URL contenant ?wallet_claim=... vers des sites tiers.
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+    if (process.env.NODE_ENV === 'production') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+  });
+
+  // 6 Mo d'image en base64 ≈ 8 Mo de JSON.
+  app.use(express.json({ limit: '8mb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true });
   });
 
-  app.post('/api/scan-supplier-screenshot', async (req: Request, res: Response) => {
+  app.post(
+    '/api/scan-supplier-screenshot',
+    requireVerifiedUser,
+    async (req: AuthenticatedUserRequest, res: Response) => {
     try {
+      const limiterKey = req.userUid || 'anonymous';
+      if (!scanMinuteLimiter.consume(limiterKey) || !scanDayLimiter.consume(limiterKey)) {
+        const retry = Math.max(
+          scanMinuteLimiter.retryAfterSeconds(limiterKey),
+          scanDayLimiter.retryAfterSeconds(limiterKey)
+        );
+        res.setHeader('Retry-After', String(retry));
+        res.status(429).json({
+          error: 'Trop de scans. Patientez quelques instants avant de réessayer.',
+        });
+        return;
+      }
+
       const { imageBase64, mimeType } = req.body as {
         imageBase64?: string;
         mimeType?: string;
@@ -549,13 +589,18 @@ async function startServer() {
         return;
       }
 
-      const allowedMimes = ['image/png', 'image/jpeg', 'image/jpg'];
-      const resolvedMime =
-        typeof mimeType === 'string' && allowedMimes.includes(mimeType.toLowerCase())
-          ? mimeType.toLowerCase() === 'image/jpg'
-            ? 'image/jpeg'
-            : mimeType.toLowerCase()
-          : 'image/png';
+      if (estimateBase64Bytes(imageBase64) > MAX_SCAN_IMAGE_BYTES) {
+        res.status(413).json({ error: 'Image trop volumineuse (6 Mo maximum).' });
+        return;
+      }
+      // Le type réel est déduit du contenu (magic bytes), pas du champ mimeType déclaré.
+      const detectedMime = detectImageMime(imageBase64);
+      if (!detectedMime) {
+        res.status(400).json({ error: 'Le fichier doit être une image PNG ou JPEG valide.' });
+        return;
+      }
+      void mimeType;
+      const resolvedMime = detectedMime;
 
       const apiKey = process.env.GEMINI_API_KEY;
       if (!apiKey) {
@@ -1292,6 +1337,14 @@ async function startServer() {
       if (existingHexzId) {
         const fetched = await fetchHexzOrderWithCodes(existingHexzId);
         if (fetched.ok && fetched.order) {
+          // hexzOrderId est modifiable par le client : on exige que la commande HEXZ
+          // ait été créée par ce serveur pour CE client et CETTE commande.
+          if (!isHexzOrderBoundTo(fetched.order.note, userUid, orderId)) {
+            res.status(403).json({
+              error: 'Cette commande fournisseur n’est pas associée à votre commande.',
+            });
+            return;
+          }
           const allCodes =
             fetched.order.codes.length > 0
               ? fetched.order.codes
@@ -1331,9 +1384,10 @@ async function startServer() {
         ? await readFirestoreDocAsUser(userToken, 'publicCatalog', catalogItemId)
         : { ok: false, status: 404, data: null };
 
+      // Seul le catalogue public (écrit par l'admin) fait foi : order.hexzProductId est
+      // fourni par le client et ne doit jamais déterminer ce qui est acheté chez HEXZ.
       const hexzProductId =
         (typeof catDoc.data?.hexzProductId === 'string' && catDoc.data.hexzProductId.trim()) ||
-        (typeof order.hexzProductId === 'string' && order.hexzProductId.trim()) ||
         '';
 
       if (!hexzProductId) {
@@ -1398,7 +1452,7 @@ async function startServer() {
           },
         ],
         on_failure: 'refund',
-        note: `E-TOPUP Client ${String(order.receiptNumber || orderId)}`.slice(0, 160),
+        note: buildHexzOrderNote(userUid, orderId),
       };
 
       const idempotencyKey = `etp-cli-${orderId}`.slice(0, 64);
@@ -1502,6 +1556,12 @@ async function startServer() {
       const fetched = await fetchHexzOrderWithCodes(hexzOrderId);
       if (!fetched.ok || !fetched.order) {
         res.status(fetched.status).json({ error: fetched.errorMessage });
+        return;
+      }
+      if (!isHexzOrderBoundTo(fetched.order.note, userUid, orderId)) {
+        res.status(403).json({
+          error: 'Cette commande fournisseur n’est pas associée à votre commande.',
+        });
         return;
       }
 

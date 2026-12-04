@@ -11,6 +11,7 @@ import {
 import type { ScanExtractionResult } from '../types/receipt';
 import { normalizeScanResult } from '../utils/catalogParser';
 import { parseScanApiResponse } from '../utils/scanResponse';
+import { auth } from '../firebase';
 
 interface SupplierScanModalProps {
   isOpen: boolean;
@@ -123,9 +124,17 @@ export const SupplierScanModal: React.FC<SupplierScanModalProps> = ({
     const timeoutId = setTimeout(() => controller.abort(), 28000);
 
     try {
+      const currentUser = auth.currentUser;
+      if (!currentUser) {
+        throw new Error('Connectez-vous avec Google pour utiliser le scan de capture.');
+      }
+      const idToken = await currentUser.getIdToken();
       const response = await fetch('/api/scan-supplier-screenshot', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({
           imageBase64: previewUrl,
           mimeType,
