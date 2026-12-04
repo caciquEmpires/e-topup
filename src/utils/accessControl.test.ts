@@ -63,3 +63,14 @@ test('canShowAdminWorkspace blocks unauthenticated users, non-admins, and locked
   assert.equal(canShowAdminWorkspace(admin, true), false);
   assert.equal(canShowAdminWorkspace(admin, false), true);
 });
+
+test('resolvePortalBootstrap also detects wallet_claim in the URL fragment', () => {
+  const state = resolvePortalBootstrap({
+    search: '',
+    pathname: '/',
+    hash: '#wallet_claim=abc123',
+    storedClientLock: false,
+  });
+  assert.equal(state.walletClaimRaw, 'abc123');
+  assert.equal(state.clientLocked, true);
+});

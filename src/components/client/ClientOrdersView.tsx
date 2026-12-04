@@ -32,6 +32,7 @@ import {
 } from '../../utils/clientMath';
 import { t } from '../../utils/i18n';
 import { useOnlineStatus } from '../OfflineIndicator';
+import { maskGiftCardCode } from '../../utils/maskCode';
 
 interface ClientOrdersViewProps {
   lang: AppLanguage;
@@ -256,7 +257,7 @@ export const ClientOrdersView: React.FC<ClientOrdersViewProps> = ({
                       <code className="font-mono text-xs sm:text-sm font-bold text-amber-600 dark:text-amber-300 break-all">
                         {isRevealed
                           ? codeDisplay
-                          : `${codeDisplay.slice(0, 4)}••••••••${codeDisplay.slice(-4)}`}
+                          : maskGiftCardCode(codeDisplay)}
                       </code>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">

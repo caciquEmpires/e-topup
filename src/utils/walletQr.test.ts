@@ -55,7 +55,8 @@ test('resolvePublicQrOrigin converts private ais-dev origin to public ais-pre or
 
 test('encodeWalletQrUrl and decodeWalletQrString round-trip compact v2 payload and activation code', () => {
   const url = encodeWalletQrUrl(sampleForm, 'https://ais-dev-etopup.run.app');
-  assert.ok(url.startsWith('https://ais-pre-etopup.run.app/?wallet_claim='));
+  assert.ok(url.startsWith('https://ais-pre-etopup.run.app/#wallet_claim='));
+  assert.ok(!url.includes('?wallet_claim='));
 
   const decoded = decodeWalletQrString(url);
   assert.ok(decoded);
@@ -101,4 +102,19 @@ test('decodeWalletQrString rejects invalid or unrelated payloads', () => {
   assert.equal(decodeWalletQrString(''), null);
   assert.equal(decodeWalletQrString('https://google.com'), null);
   assert.equal(decodeWalletQrString('not-valid-json-or-base64'), null);
+});
+
+test('decodeWalletQrString still reads legacy ?wallet_claim= links and new #wallet_claim= links', () => {
+  const form = {
+    receiptNumber: 'ETP-1', brand: 'Netflix', productName: 'Netflix $15', faceValue: '15',
+    currency: 'USD', region: 'US', giftCardCode: 'ABCD-EFGH-1234',
+    receiptOptions: { showGiftCardCode: true },
+  } as unknown as Parameters<typeof encodeWalletQrUrl>[0];
+  const fragmentUrl = encodeWalletQrUrl(form, 'https://etopup.example');
+  const token = fragmentUrl.split('#wallet_claim=')[1];
+  const viaFragment = decodeWalletQrString(fragmentUrl);
+  const viaLegacyQuery = decodeWalletQrString(`https://etopup.example/?wallet_claim=${token}`);
+  assert.equal(viaFragment?.giftCardCode, 'ABCD-EFGH-1234');
+  assert.equal(viaLegacyQuery?.giftCardCode, 'ABCD-EFGH-1234');
+  assert.equal(decodeWalletQrString(`#wallet_claim=${token}`)?.brand, 'Netflix');
 });
