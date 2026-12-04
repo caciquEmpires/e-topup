@@ -26,7 +26,8 @@ export function resolvePortalBootstrap(params: {
   storedClientLock: boolean;
 }): PortalBootstrapState {
   const urlParams = new URLSearchParams(params.search);
-  const walletClaimRaw = urlParams.get('wallet_claim');
+  const hashParams = new URLSearchParams(params.hash.replace(/^#/, ''));
+  const walletClaimRaw = urlParams.get('wallet_claim') ?? hashParams.get('wallet_claim');
   const modeParam = (urlParams.get('mode') || '').toLowerCase();
   const adminParam = urlParams.get('admin');
 

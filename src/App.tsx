@@ -240,7 +240,12 @@ function readInitialPortalBootstrap() {
     const params = new URLSearchParams(window.location.search);
     params.delete('wallet_claim');
     const cleanQuery = params.toString();
-    const nextUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}`;
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    hashParams.delete('wallet_claim');
+    const cleanHash = hashParams.toString();
+    const nextUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}${
+      cleanHash ? `#${cleanHash}` : ''
+    }`;
     window.history.replaceState({}, '', nextUrl);
   }
 

@@ -13,6 +13,7 @@ import {
 import type { WalletCard, WalletCardStatus } from '../types/receipt';
 import type { WalletQrPayload } from '../utils/walletQr';
 import { WalletQrScanModal } from './WalletQrScanModal';
+import { maskGiftCardCode } from '../utils/maskCode';
 
 interface EWalletViewProps {
   cards: WalletCard[];
@@ -169,7 +170,7 @@ export const EWalletView: React.FC<EWalletViewProps> = ({
             const isRevealed = Boolean(revealedIds[card.id]);
             const isUsed = card.status === 'UTILISÉ';
             const maskedCode = card.giftCardCode
-              ? `${card.giftCardCode.slice(0, 4)}••••${card.giftCardCode.slice(-4)}`
+              ? maskGiftCardCode(card.giftCardCode)
               : 'Aucun code renseigné';
 
             return (

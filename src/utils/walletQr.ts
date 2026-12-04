@@ -82,7 +82,9 @@ export function encodeWalletQrUrl(
     k: payload.giftCardCode,
   };
   const encoded = toBase64Url(JSON.stringify(compact));
-  return `${resolvePublicQrOrigin(origin)}/?wallet_claim=${encoded}`;
+  // Le jeton est placé dans le fragment (#) : il n'est jamais envoyé au serveur, aux journaux
+  // d'accès ni dans l'en-tête Referer. Les anciens QR (?wallet_claim=) restent lisibles.
+  return `${resolvePublicQrOrigin(origin)}/#wallet_claim=${encoded}`;
 }
 
 export function decodeWalletQrString(rawText: string): WalletQrPayload | null {
@@ -96,8 +98,10 @@ export function decodeWalletQrString(rawText: string): WalletQrPayload | null {
     if (/^https?:\/\//i.test(trimmed) || trimmed.includes('wallet_claim=')) {
       const urlObj = trimmed.startsWith('http')
         ? new URL(trimmed)
-        : new URL(`https://etopup.local/?${trimmed.replace(/^\?/, '')}`);
-      const token = urlObj.searchParams.get('wallet_claim');
+        : new URL(`https://etopup.local/?${trimmed.replace(/^[?#]/, '')}`);
+      const token =
+        urlObj.searchParams.get('wallet_claim') ??
+        new URLSearchParams(urlObj.hash.replace(/^#/, '')).get('wallet_claim');
       if (!token) return null;
       jsonCandidate = fromBase64Url(token);
     } else if (!trimmed.startsWith('{')) {
