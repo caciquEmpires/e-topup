@@ -117,6 +117,7 @@ export interface ScanExtractionResult {
   supplierOrderRef: string | null;
   supplierOrderDate: string | null;
   supplierOrderStatus: string | null;
+  supplierNotice: string | null;
   uncertainFields: string[];
   missingFields: string[];
   confidenceNotes: string;

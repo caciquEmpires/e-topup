@@ -90,8 +90,9 @@ export const ReceiptPreview: React.FC<ReceiptPreviewProps> = ({
   useEffect(() => {
     let cancelled = false;
     QRCode.toDataURL(walletClaimUrl, {
-      width: 180,
+      width: 220,
       margin: 1,
+      errorCorrectionLevel: 'M',
       color: { dark: '#09090b', light: '#ffffff' },
     })
       .then((url) => {
@@ -436,7 +437,10 @@ export const ReceiptPreview: React.FC<ReceiptPreviewProps> = ({
               </div>
             )}
             {form.note.trim() && (
-              <div className="pt-1.5 text-zinc-700 bg-zinc-50 border border-zinc-200 rounded px-3 py-2">
+              <div
+                data-testid="receipt-note-display"
+                className="pt-1.5 text-zinc-700 bg-zinc-50 border border-zinc-200 rounded px-3 py-2 whitespace-pre-line"
+              >
                 <span className="font-semibold text-zinc-900">Note : </span>
                 {form.note.trim()}
               </div>

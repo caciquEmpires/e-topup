@@ -14,12 +14,12 @@ import {
   getDocFromServer,
   getFirestore,
   onSnapshot,
-  orderBy,
   query,
   serverTimestamp,
   setDoc,
   Timestamp,
   updateDoc,
+  where,
   type Unsubscribe,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
@@ -145,7 +145,10 @@ export function subscribeCatalogItems(
   onError: (err: Error) => void
 ): Unsubscribe {
   const path = `users/${userId}/catalogItems`;
-  const q = query(collection(db, 'users', userId, 'catalogItems'));
+  const q = query(
+    collection(db, 'users', userId, 'catalogItems'),
+    where('ownerId', '==', userId)
+  );
   return onSnapshot(
     q,
     (snapshot) => {
@@ -244,7 +247,10 @@ export function subscribeOrders(
   onError: (err: Error) => void
 ): Unsubscribe {
   const path = `users/${userId}/orders`;
-  const q = query(collection(db, 'users', userId, 'orders'), orderBy('createdAt', 'desc'));
+  const q = query(
+    collection(db, 'users', userId, 'orders'),
+    where('ownerId', '==', userId)
+  );
   return onSnapshot(
     q,
     (snapshot) => {
@@ -286,6 +292,7 @@ export function subscribeOrders(
           updatedAtIso: timestampToIso(data.updatedAt),
         };
       });
+      orders.sort((a, b) => Date.parse(b.createdAtIso) - Date.parse(a.createdAtIso));
       onData(orders);
     },
     (error) => {
@@ -317,7 +324,7 @@ export async function saveOrderToFirestore(userId: string, order: SavedOrder): P
       currency: clampStr(order.currency, 12),
       region: clampStr(order.region, 80),
       quantity: Math.max(1, Math.min(1000, Math.round(order.quantity))),
-      giftCardCode: clampStr(order.giftCardCode, 160),
+      giftCardCode: clampStr(order.giftCardCode, 140),
       supplierPurchasePrice: order.supplierPurchasePrice,
       unitSellingPrice: Math.max(0, order.unitSellingPrice),
       extraFees: Math.max(0, order.extraFees),
@@ -376,7 +383,10 @@ export function subscribeWalletCards(
   onError: (err: Error) => void
 ): Unsubscribe {
   const path = `users/${userId}/walletCards`;
-  const q = query(collection(db, 'users', userId, 'walletCards'), orderBy('createdAt', 'desc'));
+  const q = query(
+    collection(db, 'users', userId, 'walletCards'),
+    where('ownerId', '==', userId)
+  );
   return onSnapshot(
     q,
     (snapshot) => {
@@ -397,6 +407,7 @@ export function subscribeWalletCards(
           updatedAtIso: timestampToIso(data.updatedAt),
         };
       });
+      cards.sort((a, b) => Date.parse(b.createdAtIso) - Date.parse(a.createdAtIso));
       onData(cards);
     },
     (error) => {
@@ -420,13 +431,13 @@ export async function addWalletCardInFirestore(
   try {
     await setDoc(ref, {
       ownerId: userId,
-      receiptNumber: clampStr(card.receiptNumber, 64),
+      receiptNumber: clampStr(card.receiptNumber, 64) || 'ETP-WALLET',
       brand: clampStr(card.brand, 80) || 'Carte cadeau',
       productName: clampStr(card.productName, 140) || 'Produit',
       faceValue: card.faceValue,
       currency: clampStr(card.currency, 12) || 'USD',
       region: clampStr(card.region, 80) || 'US',
-      giftCardCode: clampStr(card.giftCardCode, 160),
+      giftCardCode: clampStr(card.giftCardCode, 140),
       status: card.status,
       notes: clampStr(card.notes, 300),
       createdAt: serverTimestamp(),

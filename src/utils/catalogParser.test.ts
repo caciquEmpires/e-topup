@@ -46,6 +46,7 @@ test('normalizeScanResult preserves null for missing fields and computes missing
     supplierOrderRef: null,
     supplierOrderDate: null,
     supplierOrderStatus: null,
+    supplierNotice: 'Cualquier persona con el código puede canjearlo. Esta consulta queda registrada.',
     uncertainFields: ['Région'],
     confidenceNotes: 'Capture de commande détectée.',
   });
@@ -54,6 +55,10 @@ test('normalizeScanResult preserves null for missing fields and computes missing
   assert.equal(res.giftCardCode, 'NAA3NEPPGGT3S58W');
   assert.equal(res.supplierPurchasePrice, 14.7612);
   assert.equal(res.supplierOrderRef, null);
+  assert.equal(
+    res.supplierNotice,
+    'Cualquier persona con el código puede canjearlo. Esta consulta queda registrada.'
+  );
   assert.ok(res.missingFields.includes('Référence commande fournisseur'));
   assert.ok(!res.missingFields.includes('Code / PIN carte cadeau'));
 });

@@ -537,6 +537,21 @@ export const SupplierScanModal: React.FC<SupplierScanModalProps> = ({
                         className={inputClass}
                       />
                     </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-zinc-400 mb-1">
+                        Notice / Avertissement (ajouté à la note du reçu)
+                      </label>
+                      <textarea
+                        rows={2}
+                        readOnly={!isEditingManual}
+                        value={scanResult.supplierNotice ?? ''}
+                        onChange={(e) =>
+                          updateScanField('supplierNotice', e.target.value)
+                        }
+                        placeholder="Aucune notice détectée"
+                        className={`${inputClass} resize-y text-amber-200`}
+                      />
+                    </div>
                   </div>
 
                   {/* Uncertain or missing fields */}

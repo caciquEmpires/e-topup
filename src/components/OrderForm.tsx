@@ -1,11 +1,12 @@
 import React from 'react';
-import { Calculator, RefreshCw, RotateCcw, ScanLine } from 'lucide-react';
+import { Calculator, RefreshCw, RotateCcw, ScanLine, Server } from 'lucide-react';
 import type {
   CatalogItem,
   GiftCardOrderForm,
   PaymentMethod,
   PaymentStatus,
 } from '../types/receipt';
+import type { HexzStatusPayload } from '../utils/hexzApi';
 import {
   computeOrderTotals,
   computePvuBreakdown,
@@ -23,6 +24,8 @@ interface OrderFormProps {
   onSelectCatalogItem: (itemId: string) => void;
   onReset: () => void;
   onOpenScanner: () => void;
+  onOpenHexz?: () => void;
+  hexzStatus?: HexzStatusPayload | null;
   validationErrors: string[];
 }
 
@@ -50,6 +53,8 @@ export const OrderForm: React.FC<OrderFormProps> = ({
   onSelectCatalogItem,
   onReset,
   onOpenScanner,
+  onOpenHexz,
+  hexzStatus,
   validationErrors,
 }) => {
   const brands = Array.from(new Set(catalog.map((c) => c.brand)));
@@ -87,11 +92,29 @@ export const OrderForm: React.FC<OrderFormProps> = ({
             Nouvelle commande
           </h2>
           <p className="text-xs text-zinc-400">
-            Saisie manuelle ou extraction vérifiée depuis une capture fournisseur
+            Saisie manuelle, capture fournisseur ou import direct via l’API HEXZ
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          {onOpenHexz && (
+            <button
+              type="button"
+              onClick={onOpenHexz}
+              className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold bg-zinc-900 text-amber-300 border border-amber-500/40 hover:border-amber-400 hover:bg-zinc-800/80 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Server className="w-4 h-4 text-amber-400" />
+              <span>HEXZ API</span>
+              {hexzStatus?.connected && (
+                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-200">
+                  {hexzStatus.sandbox ? 'Test' : 'Réel'}
+                  {hexzStatus.availableBalance
+                    ? ` · ${hexzStatus.availableBalance} ${hexzStatus.currency}`
+                    : ''}
+                </span>
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenScanner}

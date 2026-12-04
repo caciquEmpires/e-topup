@@ -5,249 +5,76 @@
       "description": "Verified merchant account profile for E-TOPUP Gift Card Receipt.",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "email": {
-          "type": "string",
-          "format": "email",
-          "minLength": 3,
-          "maxLength": 254
-        },
-        "displayName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120
-        },
-        "shopPhone": {
-          "type": "string",
-          "maxLength": 40
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "shopPhone": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
     },
     "CatalogItem": {
       "title": "CatalogItem",
-      "description": "Digital gift card product in the merchant catalog with supplier purchase price and optional selling price.",
+      "description": "Private merchant gift card catalog item with supplier cost and selling price.",
       "type": "object",
       "properties": {
-        "ownerId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "brand": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "productName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 140
-        },
-        "faceValue": {
-          "type": "number"
-        },
-        "currency": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 12
-        },
-        "region": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "supplierPurchasePrice": {
-          "type": "number"
-        },
-        "sellingPrice": {
-          "type": "number"
-        },
-        "isCustom": {
-          "type": "boolean"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "brand": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "faceValue": { "type": "number" },
+        "currency": { "type": "string", "minLength": 1, "maxLength": 12 },
+        "region": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "supplierPurchasePrice": { "type": "number" },
+        "sellingPrice": { "type": "number" },
+        "isCustom": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "ownerId",
-        "brand",
-        "productName",
-        "currency",
-        "region",
-        "isCustom",
-        "createdAt",
-        "updatedAt"
-      ]
+      "required": ["ownerId", "brand", "productName", "currency", "region", "isCustom", "createdAt", "updatedAt"]
     },
     "GiftCardOrder": {
       "title": "GiftCardOrder",
-      "description": "Saved digital gift card sale order and electronic receipt record.",
+      "description": "Merchant saved gift card sale order and electronic receipt record.",
       "type": "object",
       "properties": {
-        "ownerId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "receiptNumber": {
-          "type": "string",
-          "minLength": 3,
-          "maxLength": 64
-        },
-        "customerName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120
-        },
-        "customerWhatsapp": {
-          "type": "string",
-          "maxLength": 40
-        },
-        "customerEmail": {
-          "type": "string",
-          "maxLength": 254
-        },
-        "customerOrderId": {
-          "type": "string",
-          "maxLength": 80
-        },
-        "brand": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "productName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 140
-        },
-        "faceValue": {
-          "type": "number"
-        },
-        "currency": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 12
-        },
-        "region": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "quantity": {
-          "type": "integer"
-        },
-        "giftCardCode": {
-          "type": "string",
-          "maxLength": 140
-        },
-        "supplierPurchasePrice": {
-          "type": "number"
-        },
-        "unitSellingPrice": {
-          "type": "number"
-        },
-        "extraFees": {
-          "type": "number"
-        },
-        "totalAmount": {
-          "type": "number"
-        },
-        "paymentMethod": {
-          "type": "string",
-          "enum": ["MonCash", "NatCash", "Virement bancaire", "Autre"]
-        },
-        "paymentStatus": {
-          "type": "string",
-          "enum": ["PAYÉ", "EN ATTENTE", "ANNULÉ", "REMBOURSÉ"]
-        },
-        "paymentReference": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "note": {
-          "type": "string",
-          "maxLength": 500
-        },
-        "supplierOrderRef": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "supplierOrderDate": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "showSupplierRef": {
-          "type": "boolean"
-        },
-        "showRegionNotice": {
-          "type": "boolean"
-        },
-        "showWhatsappContact": {
-          "type": "boolean"
-        },
-        "showUnitBreakdown": {
-          "type": "boolean"
-        },
-        "showGiftCardCode": {
-          "type": "boolean"
-        },
-        "customFooterNote": {
-          "type": "string",
-          "maxLength": 240
-        },
-        "saleCurrency": {
-          "type": "string",
-          "maxLength": 12
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "receiptNumber": { "type": "string", "minLength": 3, "maxLength": 64 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "customerWhatsapp": { "type": "string", "maxLength": 40 },
+        "customerEmail": { "type": "string", "maxLength": 254 },
+        "customerOrderId": { "type": "string", "maxLength": 80 },
+        "brand": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "faceValue": { "type": "number" },
+        "currency": { "type": "string", "minLength": 1, "maxLength": 12 },
+        "region": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "quantity": { "type": "integer" },
+        "giftCardCode": { "type": "string", "maxLength": 140 },
+        "supplierPurchasePrice": { "type": "number" },
+        "unitSellingPrice": { "type": "number" },
+        "extraFees": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["MonCash", "NatCash", "Virement bancaire", "Autre"] },
+        "paymentStatus": { "type": "string", "enum": ["PAYÉ", "EN ATTENTE", "ANNULÉ", "REMBOURSÉ"] },
+        "paymentReference": { "type": "string", "maxLength": 120 },
+        "note": { "type": "string", "maxLength": 500 },
+        "supplierOrderRef": { "type": "string", "maxLength": 120 },
+        "supplierOrderDate": { "type": "string", "maxLength": 64 },
+        "showSupplierRef": { "type": "boolean" },
+        "showRegionNotice": { "type": "boolean" },
+        "showWhatsappContact": { "type": "boolean" },
+        "showUnitBreakdown": { "type": "boolean" },
+        "showGiftCardCode": { "type": "boolean" },
+        "customFooterNote": { "type": "string", "maxLength": 240 },
+        "saleCurrency": { "type": "string", "maxLength": 12 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "ownerId",
-        "receiptNumber",
-        "customerName",
-        "brand",
-        "productName",
-        "currency",
-        "region",
-        "quantity",
-        "unitSellingPrice",
-        "extraFees",
-        "totalAmount",
-        "paymentMethod",
-        "paymentStatus",
-        "saleCurrency",
-        "createdAt",
-        "updatedAt"
+        "ownerId", "receiptNumber", "customerName", "brand", "productName",
+        "currency", "region", "quantity", "unitSellingPrice", "extraFees",
+        "totalAmount", "paymentMethod", "paymentStatus", "saleCurrency", "createdAt", "updatedAt"
       ]
     },
     "WalletCard": {
@@ -255,98 +82,469 @@
       "description": "Digital gift card stored in the user's E-Wallet via QR scan or receipt.",
       "type": "object",
       "properties": {
-        "ownerId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "receiptNumber": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64
-        },
-        "brand": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "productName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 140
-        },
-        "faceValue": {
-          "type": "number"
-        },
-        "currency": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 12
-        },
-        "region": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "giftCardCode": {
-          "type": "string",
-          "maxLength": 140
-        },
-        "status": {
-          "type": "string",
-          "enum": ["ACTIF", "UTILISÉ"]
-        },
-        "notes": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "receiptNumber": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "brand": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "faceValue": { "type": "number" },
+        "currency": { "type": "string", "minLength": 1, "maxLength": 12 },
+        "region": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "giftCardCode": { "type": "string", "maxLength": 140 },
+        "status": { "type": "string", "enum": ["ACTIF", "UTILISÉ"] },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "receiptNumber", "brand", "productName", "currency", "region", "status", "createdAt", "updatedAt"]
+    },
+    "StoreSettings": {
+      "title": "StoreSettings",
+      "description": "Public storefront configuration managed by E-TOPUP Admin.",
+      "type": "object",
+      "properties": {
+        "isPublic": { "type": "boolean" },
+        "activeCurrencies": { "type": "array", "items": { "type": "string" } },
+        "dopPerUsd": { "type": "number" },
+        "htgPerUsd": { "type": "number" },
+        "whatsappNumber": { "type": "string", "maxLength": 40 },
+        "supportEmail": { "type": "string", "maxLength": 254 },
+        "promoBannerActive": { "type": "boolean" },
+        "promoBannerFr": { "type": "string", "maxLength": 240 },
+        "promoBannerEs": { "type": "string", "maxLength": 240 },
+        "loyaltyEarnPerUsd": { "type": "number" },
+        "loyaltyRedeemPtsPerUsd": { "type": "number" },
+        "loyaltyRedeemPtsPerDop": { "type": "number" },
+        "loyaltyRedeemPtsPerHtg": { "type": "number" },
+        "referralBonusPts": { "type": "integer" },
+        "autoFulfillHexz": { "type": "boolean" },
+        "pricingPercentMargin": { "type": "number" },
+        "pricingFixedMarginUsd": { "type": "number" },
+        "pricingRoundingMode": { "type": "string", "enum": ["half_dollar", "integer", "point_99", "none"] },
+        "pricingRegionRulesJson": { "type": "string", "maxLength": 4000 },
+        "lastHexzSyncAtIso": { "type": "string", "maxLength": 64 },
+        "lastSyncTotalProducts": { "type": "integer" },
+        "lastSyncTopupCount": { "type": "integer" },
+        "lastSyncGiftCardCount": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "ownerId",
-        "receiptNumber",
-        "brand",
-        "productName",
-        "currency",
-        "region",
-        "status",
-        "createdAt",
-        "updatedAt"
+        "isPublic", "activeCurrencies", "dopPerUsd", "htgPerUsd", "whatsappNumber",
+        "supportEmail", "promoBannerActive", "loyaltyEarnPerUsd",
+        "loyaltyRedeemPtsPerUsd", "loyaltyRedeemPtsPerDop", "loyaltyRedeemPtsPerHtg",
+        "referralBonusPts", "autoFulfillHexz", "updatedAt"
       ]
+    },
+    "DepositMethod": {
+      "title": "DepositMethod",
+      "description": "Configured wallet funding method (manual local transfer or gateway integration).",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "nameFr": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "nameEs": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "kind": { "type": "string", "enum": ["manual", "gateway"] },
+        "currency": { "type": "string", "minLength": 2, "maxLength": 12 },
+        "minAmount": { "type": "number" },
+        "maxAmount": { "type": "number" },
+        "feePercent": { "type": "number" },
+        "feeFixed": { "type": "number" },
+        "instructionsFr": { "type": "string", "maxLength": 400 },
+        "instructionsEs": { "type": "string", "maxLength": 400 },
+        "accountLabel": { "type": "string", "maxLength": 80 },
+        "accountValue": { "type": "string", "maxLength": 120 },
+        "active": { "type": "boolean" },
+        "isConfigured": { "type": "boolean" },
+        "visibleInClient": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "code", "nameFr", "nameEs", "kind", "currency", "minAmount", "maxAmount",
+        "feePercent", "feeFixed", "active", "isConfigured", "visibleInClient", "sortOrder", "updatedAt"
+      ]
+    },
+    "PublicCatalogItem": {
+      "title": "PublicCatalogItem",
+      "description": "Public storefront product item with client pricing and zero supplier cost fields.",
+      "type": "object",
+      "properties": {
+        "category": { "type": "string", "enum": ["topup_game", "gift_cards"] },
+        "brand": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "badgeEmoji": { "type": "string", "maxLength": 16 },
+        "logoUrl": { "type": "string", "maxLength": 400 },
+        "faceValue": { "type": "number" },
+        "currency": { "type": "string", "minLength": 1, "maxLength": 12 },
+        "faceCurrency": { "type": "string", "maxLength": 16 },
+        "region": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "hexzProductId": { "type": "string", "maxLength": 128 },
+        "hexzFamilyId": { "type": "string", "maxLength": 80 },
+        "hexzSection": { "type": "string", "maxLength": 40 },
+        "hexzType": { "type": "string", "maxLength": 40 },
+        "priceUsd": { "type": "number" },
+        "priceDop": { "type": "number" },
+        "priceHtg": { "type": "number" },
+        "promoPriceUsd": { "type": "number" },
+        "promoPriceDop": { "type": "number" },
+        "promoPriceHtg": { "type": "number" },
+        "isPromo": { "type": "boolean" },
+        "isPopular": { "type": "boolean" },
+        "isNew": { "type": "boolean" },
+        "inStock": { "type": "boolean" },
+        "availableStock": { "type": "number" },
+        "published": { "type": "boolean" },
+        "customPriceOverride": { "type": "boolean" },
+        "hexzRemoved": { "type": "boolean" },
+        "requiresTarget": { "type": "boolean" },
+        "targetFields": { "type": "array", "items": { "type": "string" } },
+        "targetSchemaJson": { "type": "string", "maxLength": 2500 },
+        "targetFieldLabelFr": { "type": "string", "maxLength": 100 },
+        "targetFieldLabelEs": { "type": "string", "maxLength": 100 },
+        "acceptsGiftMessage": { "type": "boolean" },
+        "descriptionFr": { "type": "string", "maxLength": 400 },
+        "descriptionEs": { "type": "string", "maxLength": 400 },
+        "instructionsFr": { "type": "string", "maxLength": 400 },
+        "instructionsEs": { "type": "string", "maxLength": 400 },
+        "minQuantity": { "type": "integer" },
+        "maxQuantity": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "category", "brand", "productName", "currency", "region", "priceUsd", "priceDop", "priceHtg",
+        "isPromo", "isPopular", "isNew", "inStock", "published", "requiresTarget",
+        "acceptsGiftMessage", "minQuantity", "maxQuantity", "createdAt", "updatedAt"
+      ]
+    },
+    "PublicPlatform": {
+      "title": "PublicPlatform",
+      "description": "Public storefront platform/brand summary separated strictly by category (topup_game vs gift_cards).",
+      "type": "object",
+      "properties": {
+        "category": { "type": "string", "enum": ["topup_game", "gift_cards"] },
+        "familyId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "brand": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "logoUrl": { "type": "string", "maxLength": 400 },
+        "badgeEmoji": { "type": "string", "maxLength": 16 },
+        "regions": { "type": "array", "items": { "type": "string" } },
+        "sections": { "type": "array", "items": { "type": "string" } },
+        "faceCurrencies": { "type": "array", "items": { "type": "string" } },
+        "productCount": { "type": "integer" },
+        "inStockCount": { "type": "integer" },
+        "minPriceUsd": { "type": "number" },
+        "minPriceDop": { "type": "number" },
+        "minPriceHtg": { "type": "number" },
+        "published": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "category", "familyId", "brand", "regions", "sections", "faceCurrencies",
+        "productCount", "inStockCount", "published", "updatedAt"
+      ]
+    },
+    "AdminHexzItem": {
+      "title": "AdminHexzItem",
+      "description": "Confidential Admin-only HEXZ supplier catalog record containing wholesale USD price and SKU.",
+      "type": "object",
+      "properties": {
+        "publicItemId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "hexzProductId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sku": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "enum": ["topup_game", "gift_cards"] },
+        "familyId": { "type": "string", "maxLength": 80 },
+        "familyName": { "type": "string", "maxLength": 80 },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "region": { "type": "string", "maxLength": 80 },
+        "section": { "type": "string", "maxLength": 40 },
+        "hexzType": { "type": "string", "maxLength": 40 },
+        "supplierPriceUsd": { "type": "number" },
+        "supplierCurrency": { "type": "string", "maxLength": 16 },
+        "availableStock": { "type": "number" },
+        "inStock": { "type": "boolean" },
+        "hexzStatus": { "type": "string", "maxLength": 40 },
+        "hexzRemoved": { "type": "boolean" },
+        "hexzUpdatedAt": { "type": "string", "maxLength": 64 },
+        "priceUpdatedAt": { "type": "string", "maxLength": 64 },
+        "lastSyncedAtIso": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "publicItemId", "hexzProductId", "category", "productName",
+        "inStock", "hexzRemoved", "lastSyncedAtIso", "updatedAt"
+      ]
+    },
+    "PromoCode": {
+      "title": "PromoCode",
+      "description": "Storefront promotional discount code.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "discountType": { "type": "string", "enum": ["percent", "fixed"] },
+        "discountValue": { "type": "number" },
+        "currency": { "type": "string", "enum": ["ALL", "HTG", "DOP", "USD"] },
+        "minOrderAmount": { "type": "number" },
+        "maxUses": { "type": "integer" },
+        "usedCount": { "type": "integer" },
+        "lastOrderId": { "type": "string", "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "expiresAtIso": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "code", "discountType", "discountValue", "currency", "minOrderAmount",
+        "maxUses", "usedCount", "active", "createdAt", "updatedAt"
+      ]
+    },
+    "ClientProfile": {
+      "title": "ClientProfile",
+      "description": "Customer account profile, preferences, loyalty, referral, and security state.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "country": { "type": "string", "maxLength": 80 },
+        "language": { "type": "string", "enum": ["fr", "es"] },
+        "theme": { "type": "string", "enum": ["dark", "light"] },
+        "preferredCurrency": { "type": "string", "enum": ["HTG", "DOP", "USD"] },
+        "referralCode": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "referredByUid": { "type": "string", "maxLength": 128 },
+        "referralRewarded": { "type": "boolean" },
+        "loyaltyPoints": { "type": "integer" },
+        "lastOrderId": { "type": "string", "maxLength": 128 },
+        "lastLoyaltyTxId": { "type": "string", "maxLength": 128 },
+        "lastLoyaltyCurrency": { "type": "string", "maxLength": 12 },
+        "hasSecurityPin": { "type": "boolean" },
+        "securityPinHash": { "type": "string", "maxLength": 160 },
+        "accountStatus": { "type": "string", "enum": ["ACTIF", "SUPPRESSION_DEMANDEE", "SUSPENDU"] },
+        "deletionReason": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid", "email", "displayName", "language", "theme", "preferredCurrency",
+        "referralCode", "referralRewarded", "loyaltyPoints", "hasSecurityPin",
+        "accountStatus", "createdAt", "updatedAt"
+      ]
+    },
+    "ClientSession": {
+      "title": "ClientSession",
+      "description": "Tracked device session for a client account.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "deviceLabel": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "browserLabel": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "platformLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "isPwa": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "lastSeenAtIso": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "deviceLabel", "browserLabel", "platformLabel", "isPwa", "active", "lastSeenAtIso", "createdAt", "updatedAt"]
+    },
+    "ClientWallet": {
+      "title": "ClientWallet",
+      "description": "Per-currency independent customer wallet balance.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "currency": { "type": "string", "enum": ["HTG", "DOP", "USD"] },
+        "balance": { "type": "number" },
+        "lastTxId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "currency", "balance", "createdAt", "updatedAt"]
+    },
+    "ClientDeposit": {
+      "title": "ClientDeposit",
+      "description": "Customer wallet deposit request awaiting manual admin approval.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "clientEmail": { "type": "string", "maxLength": 254 },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "methodId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "methodName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "currency": { "type": "string", "enum": ["HTG", "DOP", "USD"] },
+        "grossAmount": { "type": "number" },
+        "feeAmount": { "type": "number" },
+        "netCreditAmount": { "type": "number" },
+        "paymentRef": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "note": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["EN_ATTENTE", "APPROUVE", "REJETE"] },
+        "adminNote": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid", "clientEmail", "clientName", "methodId", "methodName", "currency",
+        "grossAmount", "feeAmount", "netCreditAmount", "paymentRef", "senderName",
+        "status", "createdAt", "updatedAt"
+      ]
+    },
+    "ClientOrder": {
+      "title": "ClientOrder",
+      "description": "Customer storefront purchase paid via wallet with automatic HEXZ or manual fulfillment.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "receiptNumber": { "type": "string", "minLength": 3, "maxLength": 64 },
+        "clientEmail": { "type": "string", "maxLength": 254 },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "catalogItemId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "category": { "type": "string", "enum": ["topup_game", "gift_cards"] },
+        "brand": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "region": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "hexzProductId": { "type": "string", "maxLength": 128 },
+        "quantity": { "type": "integer" },
+        "unitPrice": { "type": "number" },
+        "promoCode": { "type": "string", "maxLength": 40 },
+        "discountAmount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "saleCurrency": { "type": "string", "enum": ["HTG", "DOP", "USD"] },
+        "paymentMethod": { "type": "string", "enum": ["WALLET"] },
+        "paymentStatus": { "type": "string", "enum": ["PAYE", "ANNULE", "REMBOURSE"] },
+        "fulfillmentStatus": { "type": "string", "enum": ["EN_ATTENTE", "EN_COURS", "LIVRE", "ECHEC"] },
+        "hexzOrderId": { "type": "string", "maxLength": 128 },
+        "hexzReferenceCode": { "type": "string", "maxLength": 128 },
+        "giftCardCode": { "type": "string", "maxLength": 400 },
+        "deliveredCodes": { "type": "array", "items": { "type": "string" } },
+        "targetPayloadJson": { "type": "string", "maxLength": 400 },
+        "giftMessage": { "type": "string", "maxLength": 140 },
+        "fulfillmentError": { "type": "string", "maxLength": 300 },
+        "loyaltyPointsEarned": { "type": "integer" },
+        "refundStatus": { "type": "string", "enum": ["AUCUN", "DEMANDE", "APPROUVE", "REJETE"] },
+        "refundReason": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid", "receiptNumber", "clientEmail", "clientName", "catalogItemId",
+        "category", "brand", "productName", "region", "quantity", "unitPrice",
+        "discountAmount", "totalAmount", "saleCurrency", "paymentMethod", "paymentStatus",
+        "fulfillmentStatus", "loyaltyPointsEarned", "refundStatus", "createdAt", "updatedAt"
+      ]
+    },
+    "ClientLedgerEntry": {
+      "title": "ClientLedgerEntry",
+      "description": "Immutable financial transaction ledger entry for customer wallets.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "currency": { "type": "string", "enum": ["HTG", "DOP", "USD"] },
+        "type": {
+          "type": "string",
+          "enum": ["DEPOSIT", "PURCHASE", "REFUND", "FEE", "LOYALTY_CONVERSION", "REFERRAL_BONUS", "ADMIN_ADJUSTMENT"]
+        },
+        "direction": { "type": "string", "enum": ["CREDIT", "DEBIT"] },
+        "amount": { "type": "number" },
+        "balanceBefore": { "type": "number" },
+        "balanceAfter": { "type": "number" },
+        "reference": { "type": "string", "maxLength": 120 },
+        "descriptionFr": { "type": "string", "maxLength": 240 },
+        "descriptionEs": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid", "currency", "type", "direction", "amount",
+        "balanceBefore", "balanceAfter", "reference", "descriptionFr", "descriptionEs", "createdAt"
+      ]
+    },
+    "ClientNotification": {
+      "title": "ClientNotification",
+      "description": "Customer notification alert for deposits, orders, refunds, loyalty, and security.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["order", "deposit", "refund", "loyalty", "security", "promo"] },
+        "titleFr": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "titleEs": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "bodyFr": { "type": "string", "minLength": 1, "maxLength": 360 },
+        "bodyEs": { "type": "string", "minLength": 1, "maxLength": 360 },
+        "read": { "type": "boolean" },
+        "linkView": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "kind", "titleFr", "titleEs", "bodyFr", "bodyEs", "read", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
-      "schema": {
-        "$ref": "#/entities/UserProfile"
-      },
+      "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Merchant profile document owned exclusively by userId."
     },
     "/users/{userId}/catalogItems/{itemId}": {
-      "schema": {
-        "$ref": "#/entities/CatalogItem"
-      },
-      "description": "Merchant gift card catalog items owned exclusively by userId."
+      "schema": { "$ref": "#/entities/CatalogItem" },
+      "description": "Private merchant catalog items owned exclusively by userId."
     },
     "/users/{userId}/orders/{orderId}": {
-      "schema": {
-        "$ref": "#/entities/GiftCardOrder"
-      },
-      "description": "Merchant saved gift card orders and electronic receipts owned exclusively by userId."
+      "schema": { "$ref": "#/entities/GiftCardOrder" },
+      "description": "Merchant saved gift card orders and electronic receipts."
     },
     "/users/{userId}/walletCards/{cardId}": {
-      "schema": {
-        "$ref": "#/entities/WalletCard"
-      },
-      "description": "Digital gift cards saved into the user's E-Wallet."
+      "schema": { "$ref": "#/entities/WalletCard" },
+      "description": "Digital gift cards saved into the user's QR E-Wallet."
+    },
+    "/storeSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/StoreSettings" },
+      "description": "Storefront public configuration settings."
+    },
+    "/depositMethods/{methodId}": {
+      "schema": { "$ref": "#/entities/DepositMethod" },
+      "description": "Available deposit methods and payment instructions."
+    },
+    "/publicCatalog/{itemId}": {
+      "schema": { "$ref": "#/entities/PublicCatalogItem" },
+      "description": "Published public storefront products without wholesale supplier prices."
+    },
+    "/publicPlatforms/{platformKey}": {
+      "schema": { "$ref": "#/entities/PublicPlatform" },
+      "description": "Published platform summaries strictly grouped by category (topup_game or gift_cards)."
+    },
+    "/adminHexzCatalog/{productId}": {
+      "schema": { "$ref": "#/entities/AdminHexzItem" },
+      "description": "Confidential Admin-only HEXZ wholesale supplier metadata."
+    },
+    "/promoCodes/{codeId}": {
+      "schema": { "$ref": "#/entities/PromoCode" },
+      "description": "Promotional discount codes."
+    },
+    "/clients/{uid}": {
+      "schema": { "$ref": "#/entities/ClientProfile" },
+      "description": "Customer profiles."
+    },
+    "/clients/{uid}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/ClientSession" },
+      "description": "Connected device sessions per customer."
+    },
+    "/clientWallets/{walletId}": {
+      "schema": { "$ref": "#/entities/ClientWallet" },
+      "description": "Independent per-currency customer wallets."
+    },
+    "/clientDeposits/{depositId}": {
+      "schema": { "$ref": "#/entities/ClientDeposit" },
+      "description": "Customer deposit requests."
+    },
+    "/clientOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/ClientOrder" },
+      "description": "Customer storefront orders."
+    },
+    "/clientLedger/{txId}": {
+      "schema": { "$ref": "#/entities/ClientLedgerEntry" },
+      "description": "Immutable customer financial ledger."
+    },
+    "/clientNotifications/{notifId}": {
+      "schema": { "$ref": "#/entities/ClientNotification" },
+      "description": "Customer notifications."
     }
   }
 }

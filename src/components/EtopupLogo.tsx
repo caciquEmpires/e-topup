@@ -26,7 +26,13 @@ export const EtopupLogo: React.FC<EtopupLogoProps> = ({
   }
 
   return (
-    <span className={`inline-flex items-center select-none shrink-0 ${className}`}>
+    <span
+      className={`inline-flex items-center select-none shrink-0 ${
+        variant === 'header'
+          ? 'bg-zinc-950 dark:bg-transparent px-2.5 py-1 dark:p-0 rounded-lg border border-zinc-900/10 dark:border-transparent'
+          : ''
+      } ${className}`}
+    >
       <img
         src={ETOPUP_LOGO_PATH}
         alt="E-TOPUP"

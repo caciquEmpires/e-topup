@@ -366,6 +366,9 @@ export function buildEmailShareContent(
   if (walletClaimUrl) {
     lines.push('', `Ajouter cette carte dans votre E-Wallet E-TOPUP : ${walletClaimUrl}`);
   }
+  if (form.note.trim()) {
+    lines.push('', `Note : ${form.note.trim()}`);
+  }
   if (form.receiptOptions.showRegionNotice && form.region.trim()) {
     lines.push(
       '',

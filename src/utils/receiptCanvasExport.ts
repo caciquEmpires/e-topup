@@ -13,6 +13,26 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
   });
 }
 
+function wrapNoteText(text: string, maxCharsPerLine = 68): string[] {
+  const result: string[] = [];
+  for (const paragraph of text.split(/\r?\n/)) {
+    const words = paragraph.trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0) continue;
+    let current = '';
+    for (const word of words) {
+      const candidate = current ? `${current} ${word}` : word;
+      if (candidate.length <= maxCharsPerLine) {
+        current = candidate;
+      } else {
+        if (current) result.push(current);
+        current = word.slice(0, maxCharsPerLine);
+      }
+    }
+    if (current) result.push(current);
+  }
+  return result.slice(0, 4);
+}
+
 /**
  * Generates and downloads a crisp 2x PNG electronic receipt using native HTML5 Canvas.
  * Embeds the official E-TOPUP logo, gift card code panel (when enabled), and a real scannable E-Wallet QR code.
@@ -22,8 +42,10 @@ export async function downloadReceiptAsPng(
   dateLabel: string
 ): Promise<void> {
   const hasCodePanel = Boolean(form.receiptOptions.showGiftCardCode && form.giftCardCode.trim());
+  const noteLines = form.note.trim() ? wrapNoteText(form.note.trim(), 68) : [];
+  const noteExtraHeight = noteLines.length > 0 ? 34 + noteLines.length * 20 : 0;
   const width = 920;
-  const height = hasCodePanel ? 1440 : 1330;
+  const height = (hasCodePanel ? 1440 : 1330) + noteExtraHeight;
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -46,6 +68,7 @@ export async function downloadReceiptAsPng(
     QRCode.toDataURL(walletUrl, {
       width: 220,
       margin: 1,
+      errorCorrectionLevel: 'M',
       color: { dark: '#09090b', light: '#ffffff' },
     }).catch(() => ''),
   ]);
@@ -253,9 +276,28 @@ export async function downloadReceiptAsPng(
     drawKeyValue(ctx, leftX, rightX, y, 'Réf. fournisseur', form.supplierOrderRef.trim());
     y += 28;
   }
-  if (form.note.trim()) {
-    drawKeyValue(ctx, leftX, rightX, y, 'Note', form.note.trim().slice(0, 64));
-    y += 28;
+  if (noteLines.length > 0) {
+    y += 4;
+    const noteBoxH = 26 + noteLines.length * 20;
+    ctx.fillStyle = '#fafafa';
+    roundRect(ctx, leftX, y, rightX - leftX, noteBoxH, 8);
+    ctx.fill();
+    ctx.strokeStyle = '#e4e4e7';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#18181b';
+    ctx.font = '700 13px DM Sans, sans-serif';
+    ctx.fillText('Note :', leftX + 14, y + 20);
+
+    ctx.fillStyle = '#3f3f46';
+    ctx.font = '400 13px DM Sans, sans-serif';
+    noteLines.forEach((line, idx) => {
+      const textX = idx === 0 ? leftX + 58 : leftX + 14;
+      ctx.fillText(line, textX, y + 20 + idx * 20);
+    });
+    y += noteBoxH + 12;
   }
 
   // Footer with QR E-Wallet block

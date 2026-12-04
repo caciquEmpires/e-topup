@@ -1,23 +1,24 @@
-# E-TOPUP Gift Card Receipt — Security Specification (Phase 0)
+# E-TOPUP Platform — Security Specification
 
 ## 1. Data Invariants
-1. **Strict Ownership**: Every document under `/users/{userId}`, `/users/{userId}/catalogItems/{itemId}`, and `/users/{userId}/orders/{orderId}` belongs exclusively to `userId`. Only an authenticated user with `request.auth.uid == userId` and `request.auth.token.email_verified == true` may read or write these documents.
-2. **Identity Integrity**: `uid` (on `UserProfile`) and `ownerId` (on `CatalogItem` and `GiftCardOrder`) must equal `request.auth.uid` on creation and remain immutable on update.
-3. **No Shadow Fields**: Every `create` enforces `keys().hasAll(...) && keys().hasOnly(...)` and every `update` enforces `affectedKeys().hasOnly(...)`.
-4. **Type & Boundary Safety**: Every string field has strict `.size()` bounds; numeric quantities (`quantity >= 1`), prices (`>= 0`), and enum values (`paymentMethod`, `paymentStatus`) are validated on both `create` and `update`.
-5. **Temporal Integrity**: `createdAt` and `updatedAt` are strictly validated against `request.time`; `createdAt` is immutable on update.
-6. **PII Isolation**: Customer WhatsApp numbers and merchant email addresses reside strictly inside owner-only `/users/{userId}` paths with zero blanket `isSignedIn()` read/list access.
+1. **Strict Ownership & Admin Separation**: Merchant documents under `/users/{userId}` remain strictly owner-scoped. Customer documents (`/clients/{uid}`, `/clients/{uid}/sessions/{sessionId}`, `/clientWallets/{walletId}`, `/clientDeposits/{depositId}`, `/clientOrders/{orderId}`, `/clientLedger/{txId}`, `/clientNotifications/{notifId}`) are readable/writable only by the verified owner (`request.auth.uid == ownerUid && request.auth.token.email_verified == true`) or the verified merchant Admin (`harrysthilaire98@gmail.com`).
+2. **Independent Multi-Currency Wallets**: Wallets use deterministic composite IDs `{uid}_{currency}` (`HTG`, `DOP`, `USD`). Clients may initialize a wallet strictly at `balance == 0` and can never self-credit money outside validated loyalty-point conversion batches.
+3. **Immutable Financial Ledger**: `/clientLedger/{txId}` forbids both `update` and `delete` for everyone (including Admin). Every deposit, purchase, refund, fee, loyalty conversion, referral bonus, and admin adjustment produces an append-only ledger entry with `balanceBefore`, `balanceAfter`, and `createdAt == request.time`.
+4. **Atomic Wallet-Order Coupling**: Creating a `/clientOrders/{orderId}` requires `get()` verification against published `/publicCatalog/{itemId}` pricing (and active `/promoCodes/{codeId}` if applied) plus `getAfter()` verification that the exact `totalAmount` is deducted from `/clientWallets/{uid}_{saleCurrency}` in the same `writeBatch`.
+5. **No Wholesale Price Leakage**: `/publicCatalog/{itemId}` and `/publicPlatforms/{platformKey}` strictly forbid supplier wholesale cost fields (`supplierPurchasePrice`, `supplierPriceUsd`, `sku`). Only client retail prices (`priceUsd`, `priceDop`, `priceHtg`) are exposed publicly. Confidential HEXZ wholesale pricing, SKUs, and supplier sync timestamps live exclusively in `/adminHexzCatalog/{productId}` (`allow read, write: if isAdmin()`).
+6. **Manual Deposit & Refund Integrity**: Clients can create `/clientDeposits` only with `status == 'EN_ATTENTE'`, and request order refunds only from `refundStatus == 'AUCUN'` to `'DEMANDE'`. Only verified Admin can approve/reject deposits or issue refunds.
+7. **Promo & Referral Integrity**: `/promoCodes` disallow public `list` to prevent enumeration; single-code `get` requires verified sign-in. Referrals disallow self-referral (`referredByUid != uid`) and may only be claimed once when `referredByUid == ''`.
 
-## 2. The "Dirty Dozen" Adversarial Payloads
-1. Unauthenticated read/write to `/users/userA/orders/ord1`.
-2. Authenticated non-owner (`userB`) reading `/users/userA/orders/ord1`.
-3. Unverified email (`email_verified: false`) creating an order under `/users/userA/orders/ord1`.
-4. Identity spoofing: `userB` creating `/users/userB/orders/ord1` with `ownerId: "userA"`.
-5. Shadow field injection: `userA` creating an order with extra `isAdmin: true` ghost field.
-6. Invalid document ID poisoning: `userA` creating `/users/userA/orders/bad$id` or 500-char ID.
-7. Terminal state bypass: attempting to mutate `totalAmount` or `receiptNumber` of an `ANNULÉ` or `REMBOURSÉ` order without allowed status correction keys, or mutating `ownerId`/`createdAt` on update.
-8. Negative price/quantity poisoning: `quantity: 0` or `unitSellingPrice: -10`.
-9. Invalid enum poisoning: `paymentStatus: "FREE"` or `paymentMethod: "Crypto"`.
-10. String overflow / Denial-of-Wallet: `note` > 500 chars or `customerName` > 120 chars.
-11. Timestamp forgery: client passing `createdAt` != `request.time`.
-12. Blanket query scraping: `list` on `/users/{userId}/orders` by non-owner `userB`.
+## 2. Adversarial "Dirty Dozen" Protections
+1. Unauthenticated read/write to `/clientWallets`, `/clientDeposits`, `/clientOrders`, `/clientLedger`, `/clients`, or `/users`.
+2. Non-owner `userB` reading or listing `userA`'s wallets, orders, deposits, notifications, or sessions.
+3. Unverified email account purchasing or requesting a deposit.
+4. Client creating `/clientWallets/userB_USD` with `balance: 5000` (blocked: client creation requires `balance == 0`).
+5. Client updating `/clientWallets/userA_USD` directly to increase `balance` without an admin approval or verified loyalty point deduction.
+6. Client mutating or deleting a `/clientLedger/{txId}` historical transaction (blocked by `allow update, delete: if false`).
+7. Client creating `/clientOrders/{orderId}` for `totalAmount: 0.01` on a `$15` catalog item (blocked via `get(/publicCatalog/{id})` price check).
+8. Client applying an inactive/expired promo code or forging `discountAmount > promoMaxDiscount`.
+9. Client setting their own deposit `status: 'APPROUVE'` or order `refundStatus: 'APPROUVE'`.
+10. Client scraping all active promo codes via `list` on `/promoCodes` (blocked: `allow list: if isAdmin()`).
+11. Unauthenticated or non-admin write to `/storeSettings`, `/depositMethods`, or `/publicCatalog`.
+12. Shadow field injection (`isAdmin: true`, `supplierPurchasePrice`) or invalid ID/string overflow on any entity.

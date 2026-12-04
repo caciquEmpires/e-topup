@@ -117,7 +117,13 @@ export function mergeImportedRowsIntoCatalog(
   return next;
 }
 
-const SCAN_FIELD_LABELS: Record<keyof Omit<ScanExtractionResult, 'uncertainFields' | 'missingFields' | 'confidenceNotes'>, string> = {
+const SCAN_FIELD_LABELS: Record<
+  keyof Omit<
+    ScanExtractionResult,
+    'supplierNotice' | 'uncertainFields' | 'missingFields' | 'confidenceNotes'
+  >,
+  string
+> = {
   brand: 'Marque',
   productName: 'Nom du produit',
   faceValue: 'Valeur faciale',
@@ -168,6 +174,7 @@ export function normalizeScanResult(raw: Partial<ScanExtractionResult>): ScanExt
     supplierOrderRef: cleanStr(raw.supplierOrderRef),
     supplierOrderDate: cleanStr(raw.supplierOrderDate),
     supplierOrderStatus: cleanStr(raw.supplierOrderStatus),
+    supplierNotice: cleanStr(raw.supplierNotice),
     uncertainFields: Array.isArray(raw.uncertainFields)
       ? raw.uncertainFields.filter((f): f is string => typeof f === 'string' && f.trim().length > 0)
       : [],

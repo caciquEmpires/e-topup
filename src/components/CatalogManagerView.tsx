@@ -1,7 +1,17 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, FileSpreadsheet, Globe, Plus, Search, Trash2 } from 'lucide-react';
+import {
+  ArrowRight,
+  FileSpreadsheet,
+  Globe,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+} from 'lucide-react';
 import { BRAND_REGIONS } from '../data/initialCatalog';
 import type { CatalogItem } from '../types/receipt';
+import type { HexzStatusPayload } from '../utils/hexzApi';
 import {
   computeCatalogMargin,
   computePvuBreakdown,
@@ -21,6 +31,11 @@ interface CatalogManagerViewProps {
   onDeleteItem: (itemId: string) => Promise<void> | void;
   onBulkMerge: (nextCatalog: CatalogItem[]) => Promise<void> | void;
   onUseProductInOrder: (item: CatalogItem) => void;
+  onSyncHexz?: (options: {
+    addMissingProducts: boolean;
+    section: string;
+  }) => Promise<{ updatedCount: number; addedCount: number; totalFetched: number }>;
+  hexzStatus?: HexzStatusPayload | null;
 }
 
 export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
@@ -30,11 +45,19 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
   onDeleteItem,
   onBulkMerge,
   onUseProductInOrder,
+  onSyncHexz,
+  hexzStatus,
 }) => {
   const [selectedBrand, setSelectedBrand] = useState<string>('Toutes');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [showAddForm, setShowAddForm] = useState(false);
   const [showImportPanel, setShowImportPanel] = useState(false);
+  const [showHexzSyncPanel, setShowHexzSyncPanel] = useState(false);
+  const [hexzSyncSection, setHexzSyncSection] = useState<string>('gift_card');
+  const [hexzAddMissing, setHexzAddMissing] = useState(false);
+  const [isSyncingHexz, setIsSyncingHexz] = useState(false);
+  const [hexzSyncFeedback, setHexzSyncFeedback] = useState<string | null>(null);
+  const [hexzSyncError, setHexzSyncError] = useState<string | null>(null);
   const [importText, setImportText] = useState('');
   const [importFeedback, setImportFeedback] = useState<string | null>(null);
 
@@ -116,6 +139,30 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
     setImportText('');
   };
 
+  const handleRunHexzSync = async () => {
+    if (!onSyncHexz) return;
+    setIsSyncingHexz(true);
+    setHexzSyncFeedback(null);
+    setHexzSyncError(null);
+    try {
+      const summary = await onSyncHexz({
+        addMissingProducts: hexzAddMissing,
+        section: hexzSyncSection,
+      });
+      setHexzSyncFeedback(
+        `Synchronisation HEXZ terminée : ${summary.updatedCount} prix mis à jour, ${summary.addedCount} produit(s) ajouté(s) (sur ${summary.totalFetched} références HEXZ).`
+      );
+    } catch (err) {
+      setHexzSyncError(
+        err instanceof Error
+          ? err.message
+          : 'Impossible de synchroniser avec l’API HEXZ.'
+      );
+    } finally {
+      setIsSyncingHexz(false);
+    }
+  };
+
   const inputClass =
     'w-full bg-[#09090B] border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-500';
 
@@ -128,16 +175,31 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
             Catalogue fournisseur & grille de vente
           </h1>
           <p className="text-xs text-zinc-400">
-            Prix d'achat issus de vos captures HEXZ Distribution. Les prix de vente absents restent à définir sans modification ni estimation.
+            Prix d'achat issus de HEXZ Distribution (captures ou synchronisation API). Les prix de vente absents restent à définir sans modification ni estimation.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {onSyncHexz && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowHexzSyncPanel((v) => !v);
+                setShowImportPanel(false);
+                setShowAddForm(false);
+              }}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold bg-zinc-900 text-amber-300 border border-amber-500/40 hover:border-amber-400 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <RefreshCw className="w-4 h-4 text-amber-400" />
+              Synchroniser HEXZ
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
               setShowImportPanel((v) => !v);
               setShowAddForm(false);
+              setShowHexzSyncPanel(false);
             }}
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium bg-zinc-900 text-zinc-200 border border-zinc-700 hover:border-amber-500/50 cursor-pointer whitespace-nowrap shrink-0"
           >
@@ -149,6 +211,7 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
             onClick={() => {
               setShowAddForm((v) => !v);
               setShowImportPanel(false);
+              setShowHexzSyncPanel(false);
             }}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 cursor-pointer whitespace-nowrap shrink-0"
           >
@@ -157,6 +220,88 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* HEXZ API Sync Panel */}
+      {showHexzSyncPanel && onSyncHexz && (
+        <div className="bg-[#111216] border border-amber-500/35 rounded-xl p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h2 className="font-display text-sm font-bold text-amber-400">
+                Synchronisation directe des prix HEXZ Distribution
+              </h2>
+              {hexzStatus?.connected && (
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-300">
+                  {hexzStatus.sandbox ? 'Mode Test (Sandbox)' : 'Mode Réel'}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowHexzSyncPanel(false)}
+              className="text-xs text-zinc-400 hover:text-white cursor-pointer"
+            >
+              Fermer
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+            <div>
+              <label
+                htmlFor="hexzSyncSectionSelect"
+                className="block text-xs text-zinc-400 mb-1"
+              >
+                Section du catalogue HEXZ
+              </label>
+              <select
+                id="hexzSyncSectionSelect"
+                value={hexzSyncSection}
+                onChange={(e) => setHexzSyncSection(e.target.value)}
+                className={inputClass}
+              >
+                <option value="gift_card">Cartes cadeaux (gift_card)</option>
+                <option value="pin">PIN (pin)</option>
+                <option value="pass">Pass & abonnements (pass)</option>
+                <option value="all">Tout le catalogue HEXZ</option>
+              </select>
+            </div>
+
+            <label className="flex items-center gap-2.5 text-xs text-zinc-300 cursor-pointer select-none py-2">
+              <input
+                type="checkbox"
+                checked={hexzAddMissing}
+                onChange={(e) => setHexzAddMissing(e.target.checked)}
+                className="w-4 h-4 accent-amber-500 rounded"
+              />
+              Ajouter aussi les nouveaux produits HEXZ absents de ma grille
+            </label>
+          </div>
+
+          {hexzSyncFeedback && (
+            <p className="text-xs text-emerald-400 font-medium">{hexzSyncFeedback}</p>
+          )}
+          {hexzSyncError && (
+            <p role="alert" className="text-xs text-rose-300 font-medium">
+              {hexzSyncError}
+            </p>
+          )}
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={isSyncingHexz}
+              onClick={() => void handleRunHexzSync()}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 disabled:opacity-50 cursor-pointer"
+            >
+              {isSyncingHexz ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <RefreshCw className="w-4 h-4" />
+              )}
+              Lancer la synchronisation HEXZ
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Bulk CSV/TSV Import Panel */}
       {showImportPanel && (
