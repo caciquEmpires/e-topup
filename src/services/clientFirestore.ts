@@ -80,6 +80,7 @@ import { HOME_SHOWCASE_LIMIT, mergeCatalogItems } from '../utils/listenerPlan';
 import {
   buildDeterministicOrderId,
   generateCheckoutIdempotencyKey,
+  selectPublishedPlatformsForIndex,
   validateServerOrderTransactionInputs,
 } from '../utils/checkoutSecurity';
 import {
@@ -241,6 +242,94 @@ function mapPublicPlatformDoc(id: string, d: Record<string, unknown>): PublicPla
     published: d.published !== false,
     updatedAtIso: tsToIso(d.updatedAt),
   };
+}
+
+function buildPublicPlatformsIndexPayload(platforms: PublicPlatform[]) {
+  const { publishedPlatforms } = selectPublishedPlatformsForIndex(platforms);
+  const cleanList = publishedPlatforms.map((p) => ({
+    id: p.id,
+    category: p.category,
+    familyId: clamp(p.familyId, 80) || 'other',
+    brand: clamp(p.brand, 80) || 'Autre',
+    logoUrl: clamp(p.logoUrl, 400),
+    badgeEmoji: clamp(p.badgeEmoji, 16) || '🎮',
+    regions: (p.regions || []).slice(0, 80),
+    sections: (p.sections || []).slice(0, 10),
+    faceCurrencies: (p.faceCurrencies || []).slice(0, 20),
+    productCount: Math.max(0, Math.min(20000, Math.round(p.productCount))),
+    inStockCount: Math.max(0, Math.min(20000, Math.round(p.inStockCount))),
+    minPriceUsd: p.minPriceUsd,
+    minPriceDop: p.minPriceDop,
+    minPriceHtg: p.minPriceHtg,
+    published: true,
+  }));
+
+  return {
+    platforms: cleanList,
+    count: cleanList.length,
+    updatedAt: serverTimestamp(),
+  };
+}
+
+async function writePublicPlatformsIndexAdmin(platforms: PublicPlatform[]): Promise<void> {
+  try {
+    await setDoc(
+      doc(db, 'publicIndexes', 'platforms'),
+      buildPublicPlatformsIndexPayload(platforms)
+    );
+    recordFirestoreWrite('publicIndexes', 1, 'writePublicPlatformsIndexAdmin');
+  } catch {
+    // Best effort: ignore if firestore.rules hasn't deployed publicIndexes/platforms yet
+  }
+}
+
+async function readPlatformsViaIndexWithFallback(
+  isAdminMode: boolean,
+  operation: string
+): Promise<PublicPlatform[]> {
+  try {
+    const idxSnap = await getDoc(doc(db, 'publicIndexes', 'platforms'));
+    recordFirestoreRead('publicIndexes', 1, operation);
+    if (idxSnap.exists()) {
+      const data = idxSnap.data() as Record<string, unknown>;
+      if (Array.isArray(data.platforms)) {
+        const mapped = data.platforms
+          .filter(
+            (entry): entry is Record<string, unknown> =>
+              Boolean(entry) && typeof entry === 'object'
+          )
+          .map((entry) =>
+            mapPublicPlatformDoc(
+              String(entry.id ?? buildPlatformBucketKey(
+                entry.category === 'topup_game' ? 'topup_game' : 'gift_cards',
+                String(entry.familyId ?? ''),
+                String(entry.brand ?? '')
+              )),
+              entry
+            )
+          )
+          .filter((p) => isAdminMode || p.published)
+          .sort((a, b) => a.brand.localeCompare(b.brand));
+
+        if (mapped.length > 0 || Number(data.count ?? -1) === 0) {
+          return mapped;
+        }
+      }
+    }
+  } catch {
+    // Fallback cleanly to publicPlatforms collection (e.g. doc missing or rules not yet deployed)
+  }
+
+  const platformsQ = isAdminMode
+    ? query(collection(db, 'publicPlatforms'), limit(500))
+    : query(collection(db, 'publicPlatforms'), where('published', '==', true), limit(500));
+  const platformsSnap = await getDocs(platformsQ);
+  recordFirestoreRead('publicPlatforms', platformsSnap.size || 1, `${operation}_fallback`);
+  return platformsSnap.empty
+    ? []
+    : platformsSnap.docs
+        .map((d) => mapPublicPlatformDoc(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => a.brand.localeCompare(b.brand));
 }
 
 function mapStoreSettingsDoc(d: Record<string, unknown>): StoreSettings {
@@ -502,15 +591,11 @@ export async function loadPublicStorefrontCached(params: {
       ? query(collection(db, 'depositMethods'), limit(50))
       : query(collection(db, 'depositMethods'), where('visibleInClient', '==', true), limit(50));
 
-    const platformsQ = params.isAdminMode
-      ? query(collection(db, 'publicPlatforms'), limit(250))
-      : query(collection(db, 'publicPlatforms'), where('published', '==', true), limit(250));
-
     const catalogConstraints: QueryConstraint[] = params.isAdminMode
       ? []
       : [where('published', '==', true)];
 
-    const [methodsSnap, catalogDocs, platformsSnap] = await Promise.all([
+    const [methodsSnap, catalogDocs, platforms] = await Promise.all([
       getDocs(methodsQ),
       fetchCollectionDocsPaginated(
         'publicCatalog',
@@ -519,11 +604,10 @@ export async function loadPublicStorefrontCached(params: {
         CATALOG_MAX_PAGINATED_DOCS,
         'loadPublicStorefrontCached'
       ),
-      getDocs(platformsQ),
+      readPlatformsViaIndexWithFallback(params.isAdminMode, 'loadPublicStorefrontCached'),
     ]);
 
     recordFirestoreRead('depositMethods', methodsSnap.size || 1, 'loadPublicStorefrontCached');
-    recordFirestoreRead('publicPlatforms', platformsSnap.size || 1, 'loadPublicStorefrontCached');
 
     const depositMethods = methodsSnap.empty
       ? DEFAULT_DEPOSIT_METHODS
@@ -537,12 +621,6 @@ export async function loadPublicStorefrontCached(params: {
         : catalogDocs.map((d) =>
             mapPublicCatalogDoc(d.id, d.data() as Record<string, unknown>)
           );
-
-    const platforms = platformsSnap.empty
-      ? []
-      : platformsSnap.docs
-          .map((d) => mapPublicPlatformDoc(d.id, d.data() as Record<string, unknown>))
-          .sort((a, b) => a.brand.localeCompare(b.brand));
 
     const cachedAtMs = Date.now();
     await writeStorefrontIdbCache(params.isAdminMode, {
@@ -689,16 +767,10 @@ export async function loadPublicPlatformsCached(params: {
 
   recordFirestoreCacheMiss('publicPlatforms', 'loadPublicPlatformsCached');
   try {
-    const q = params.isAdminMode
-      ? query(collection(db, 'publicPlatforms'), limit(250))
-      : query(collection(db, 'publicPlatforms'), where('published', '==', true), limit(250));
-    const snap = await getDocs(q);
-    recordFirestoreRead('publicPlatforms', snap.size || 1, 'loadPublicPlatformsCached');
-    const platforms = snap.empty
-      ? []
-      : snap.docs
-          .map((d) => mapPublicPlatformDoc(d.id, d.data() as Record<string, unknown>))
-          .sort((a, b) => a.brand.localeCompare(b.brand));
+    const platforms = await readPlatformsViaIndexWithFallback(
+      params.isAdminMode,
+      'loadPublicPlatformsCached'
+    );
 
     await writePublicPlatformsIdbCache(params.isAdminMode, {
       versionKey: params.catalogVersionKey,
@@ -1995,7 +2067,13 @@ export async function createClientOrderAtomic(params: {
   idempotencyKey?: string;
   targetPayload?: Record<string, string>;
   giftMessage?: string;
-}): Promise<{ orderId: string; receiptNumber: string; alreadyExists?: boolean }> {
+}): Promise<{
+  orderId: string;
+  receiptNumber: string;
+  alreadyExists?: boolean;
+  existingHexzOrderId?: string;
+  existingFulfillmentStatus?: string;
+}> {
   const attemptKey = params.idempotencyKey || generateCheckoutIdempotencyKey();
   const orderId = buildDeterministicOrderId(params.uid, attemptKey);
   const receiptNumber = `ETP-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${Math.floor(
@@ -2012,10 +2090,13 @@ export async function createClientOrderAtomic(params: {
       const existingOrderSnap = await tx.get(orderRef);
       totalReads += 1;
       if (existingOrderSnap.exists()) {
+        const existingData = existingOrderSnap.data();
         return {
           orderId,
-          receiptNumber: String(existingOrderSnap.data()?.receiptNumber ?? receiptNumber),
+          receiptNumber: String(existingData?.receiptNumber ?? receiptNumber),
           alreadyExists: true,
+          existingHexzOrderId: String(existingData?.hexzOrderId ?? ''),
+          existingFulfillmentStatus: String(existingData?.fulfillmentStatus ?? ''),
         };
       }
 
@@ -2233,7 +2314,12 @@ export async function createClientOrderAtomic(params: {
       writesInTx += 1;
 
       totalWrites = writesInTx;
-      return { orderId, receiptNumber, alreadyExists: false };
+      return {
+        orderId,
+        receiptNumber,
+        alreadyExists: false,
+        existingHexzOrderId: '',
+      };
     });
 
     recordFirestoreRead('clientOrders', totalReads, 'createClientOrderAtomic_tx');
@@ -2676,6 +2762,7 @@ export async function rebuildPublicPlatformsAdmin(
   const derived = derivePlatformsFromCatalogItems(allPublicItems);
   const derivedMap = new Map(derived.map((p) => [p.id, p]));
   const ops: BatchedMutationOp[] = [];
+  const nextIndexPlatforms: PublicPlatform[] = [...derived];
 
   for (const plat of derived) {
     const id = sanitizeId(plat.id, 'plat');
@@ -2687,26 +2774,88 @@ export async function rebuildPublicPlatformsAdmin(
   }
 
   for (const prev of existingPlatforms) {
-    if (!derivedMap.has(prev.id) && (prev.published || prev.productCount > 0)) {
-      ops.push({
-        kind: 'set',
-        path: ['publicPlatforms', sanitizeId(prev.id, 'plat')],
-        data: buildPublicPlatformWritePayload({
-          ...prev,
-          productCount: 0,
-          inStockCount: 0,
-          published: false,
-        }),
-      });
+    if (!derivedMap.has(prev.id)) {
+      const deactivated: PublicPlatform = {
+        ...prev,
+        productCount: 0,
+        inStockCount: 0,
+        published: false,
+      };
+      nextIndexPlatforms.push(deactivated);
+      if (prev.published || prev.productCount > 0) {
+        ops.push({
+          kind: 'set',
+          path: ['publicPlatforms', sanitizeId(prev.id, 'plat')],
+          data: buildPublicPlatformWritePayload(deactivated),
+        });
+      }
     }
   }
 
-  if (ops.length === 0) return;
   try {
-    await commitBatchedOpsInChunks(ops);
+    if (ops.length > 0) {
+      await commitBatchedOpsInChunks(ops);
+    }
+    await writePublicPlatformsIndexAdmin(nextIndexPlatforms);
     invalidateStorefrontCache();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'publicPlatforms');
+  }
+}
+
+export async function rebuildPublicPlatformsIndexOnlyAdmin(
+  fallbackCatalog: PublicCatalogItem[] = [],
+  existingPlatforms: PublicPlatform[] = []
+): Promise<{ writtenCount: number; platforms: PublicPlatform[]; fromFirestore: boolean }> {
+  let sourcePlatforms: PublicPlatform[] = [];
+  let fromFirestore = false;
+
+  try {
+    const publishedSnap = await getDocs(
+      query(
+        collection(db, 'publicPlatforms'),
+        where('published', '==', true),
+        limit(500)
+      )
+    );
+    recordFirestoreRead(
+      'publicPlatforms',
+      publishedSnap.size || 1,
+      'rebuildPublicPlatformsIndexOnlyAdmin'
+    );
+
+    if (!publishedSnap.empty) {
+      sourcePlatforms = publishedSnap.docs.map((d) =>
+        mapPublicPlatformDoc(d.id, d.data() as Record<string, unknown>)
+      );
+      fromFirestore = true;
+    } else if (fallbackCatalog.length > 0) {
+      sourcePlatforms = derivePlatformsFromCatalogItems(fallbackCatalog);
+    } else {
+      sourcePlatforms = existingPlatforms;
+    }
+
+    const { publishedPlatforms, publishedCount } =
+      selectPublishedPlatformsForIndex(sourcePlatforms);
+
+    if (publishedCount === 0) {
+      throw new Error(
+        'Aucune plateforme publiée trouvée pour construire publicIndexes/platforms.'
+      );
+    }
+
+    const payload = buildPublicPlatformsIndexPayload(publishedPlatforms);
+    await setDoc(doc(db, 'publicIndexes', 'platforms'), payload);
+    recordFirestoreWrite('publicIndexes', 1, 'rebuildPublicPlatformsIndexOnlyAdmin');
+    invalidateStorefrontCache();
+    return {
+      writtenCount: payload.count,
+      platforms: publishedPlatforms,
+      fromFirestore,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'publicIndexes/platforms');
+    return { writtenCount: 0, platforms: [], fromFirestore };
   }
 }
 
@@ -2771,7 +2920,12 @@ export async function syncFullHexzCatalogAdmin(params: {
     });
   }
 
+  const mergedPlatformMap = new Map<string, PublicPlatform>();
+  for (const prevPlat of params.existingPlatforms) {
+    mergedPlatformMap.set(prevPlat.id, prevPlat);
+  }
   for (const plat of [...plan.platformUpserts, ...plan.platformDeactivations]) {
+    mergedPlatformMap.set(plat.id, plat);
     const id = sanitizeId(plat.id, 'plat');
     ops.push({
       kind: 'set',
@@ -2782,6 +2936,7 @@ export async function syncFullHexzCatalogAdmin(params: {
 
   try {
     await commitBatchedOpsInChunks(ops);
+    await writePublicPlatformsIndexAdmin(Array.from(mergedPlatformMap.values()));
     invalidateStorefrontCache();
     await saveStoreSettingsAdmin({
       ...params.settings,
@@ -3356,6 +3511,15 @@ export async function seedStorefrontDataAdmin(): Promise<{
 
     if (hasStalePlatform) {
       await rebuildPublicPlatformsAdmin(normalizedItems, existingPlatforms);
+    } else {
+      try {
+        const idxSnap = await getDoc(doc(db, 'publicIndexes', 'platforms'));
+        if (!idxSnap.exists()) {
+          await writePublicPlatformsIndexAdmin(expectedPlatforms);
+        }
+      } catch {
+        // Ignore if index rule not yet deployed
+      }
     }
   }
 

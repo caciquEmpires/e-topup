@@ -17,6 +17,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  fulfillClientOrderServer,
   requestClientOrderRefund,
   syncClientOrderServer,
 } from '../../services/clientFirestore';
@@ -30,6 +31,10 @@ import {
   buildClientSupportWhatsappUrl,
   formatCurrencyAmount,
 } from '../../utils/clientMath';
+import {
+  findOrdersEligibleForAutoRecovery,
+  isClientOrderRetryEligible,
+} from '../../utils/checkoutSecurity';
 import { t } from '../../utils/i18n';
 import {
   buildClientOrderReceiptData,
@@ -61,6 +66,7 @@ export const ClientOrdersView: React.FC<ClientOrdersViewProps> = ({
   const isOnline = useOnlineStatus();
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
   const [selectedReceipt, setSelectedReceipt] = useState<ClientOrder | null>(null);
   const [refundTarget, setRefundTarget] = useState<ClientOrder | null>(null);
   const [refundReason, setRefundReason] = useState('');
@@ -69,6 +75,7 @@ export const ClientOrdersView: React.FC<ClientOrdersViewProps> = ({
   const [revealedCodes, setRevealedCodes] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const handledInitialOrderRef = useRef<string | null>(null);
+  const autoRecoveredOrderIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!initialReceiptOrderId || handledInitialOrderRef.current === initialReceiptOrderId) {
@@ -80,6 +87,46 @@ export const ClientOrdersView: React.FC<ClientOrdersViewProps> = ({
       setSelectedReceipt(found);
     }
   }, [initialReceiptOrderId, orders]);
+
+  useEffect(() => {
+    if (!user || !isOnline || orders.length === 0) return;
+    const candidates = findOrdersEligibleForAutoRecovery(orders, catalog, settings).filter(
+      (ord) => !autoRecoveredOrderIdsRef.current.has(ord.id)
+    );
+    if (candidates.length === 0) return;
+
+    let cancelled = false;
+    for (const ord of candidates) {
+      autoRecoveredOrderIdsRef.current.add(ord.id);
+    }
+
+    (async () => {
+      for (const ord of candidates) {
+        if (cancelled) break;
+        try {
+          setRetryingId(ord.id);
+          await fulfillClientOrderServer(user, ord.id);
+          if (!cancelled) {
+            setFeedback(
+              lang === 'es'
+                ? `Entrega automática reanudada para ${ord.receiptNumber}.`
+                : `Reprise automatique de la livraison effectuée pour ${ord.receiptNumber}.`
+            );
+          }
+        } catch {
+          // Leave available for manual "Relancer la livraison" retry if server call fails
+        } finally {
+          if (!cancelled) {
+            setRetryingId((curr) => (curr === ord.id ? null : curr));
+          }
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, isOnline, orders, catalog, settings, lang]);
 
   const filteredOrders = useMemo(() => {
     if (statusFilter === 'ALL') return orders;
@@ -101,6 +148,24 @@ export const ClientOrdersView: React.FC<ClientOrdersViewProps> = ({
       setFeedback(err instanceof Error ? err.message : 'Erreur synchronisation.');
     } finally {
       setSyncingId(null);
+    }
+  };
+
+  const handleRetryFulfillment = async (order: ClientOrder) => {
+    if (!user || !isOnline) return;
+    setRetryingId(order.id);
+    setFeedback(null);
+    try {
+      const res = await fulfillClientOrderServer(user, order.id);
+      setFeedback(
+        lang === 'es'
+          ? `Entrega procesada para ${order.receiptNumber} (${res.fulfillmentStatus}).`
+          : `Livraison relancée pour ${order.receiptNumber} (${res.fulfillmentStatus}).`
+      );
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'Erreur lors de la relance livraison.');
+    } finally {
+      setRetryingId(null);
     }
   };
 
@@ -334,6 +399,23 @@ export const ClientOrdersView: React.FC<ClientOrdersViewProps> = ({
                     <FileText className="w-3.5 h-3.5" />
                     <span>{t(lang, 'viewReceiptBtn')}</span>
                   </button>
+
+                  {isClientOrderRetryEligible(order, catalog, settings) && (
+                    <button
+                      type="button"
+                      disabled={retryingId === order.id || !isOnline}
+                      onClick={() => void handleRetryFulfillment(order)}
+                      data-testid={`retry-fulfill-${order.id}`}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/35 hover:bg-amber-500/25 disabled:opacity-50 cursor-pointer"
+                    >
+                      {retryingId === order.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      )}
+                      <span>{t(lang, 'retryFulfillBtn')}</span>
+                    </button>
+                  )}
 
                   {order.hexzOrderId &&
                     (order.fulfillmentStatus === 'EN_COURS' ||

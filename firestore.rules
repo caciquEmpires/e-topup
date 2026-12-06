@@ -830,6 +830,24 @@ service cloud.firestore {
       allow delete: if isValidId(platformKey) && isAdmin();
     }
 
+    match /publicIndexes/{indexId} {
+      allow get: if isValidId(indexId) && (indexId == 'platforms' || isAdmin());
+      allow list: if false;
+      allow create, update: if isValidId(indexId)
+        && indexId == 'platforms'
+        && isAdmin()
+        && incoming().keys().hasAll(['platforms', 'count', 'updatedAt'])
+        && incoming().keys().hasOnly(['platforms', 'count', 'updatedAt'])
+        && incoming().platforms is list
+        && incoming().platforms.size() <= 500
+        && incoming().count is int
+        && incoming().count >= 0
+        && incoming().count <= 500
+        && incoming().count == incoming().platforms.size()
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
     match /adminHexzCatalog/{productId} {
       allow get: if isValidId(productId) && isAdmin();
       allow list: if isAdmin();

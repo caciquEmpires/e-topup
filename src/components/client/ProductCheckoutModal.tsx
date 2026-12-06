@@ -35,6 +35,7 @@ import {
   CheckoutValidationError,
   generateCheckoutIdempotencyKey,
   isCatalogPriceUnconfirmed,
+  shouldRetryCheckoutFulfillment,
 } from '../../utils/checkoutSecurity';
 import {
   computeLoyaltyConversionCredit,
@@ -400,7 +401,13 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
     setErrorMsg(null);
 
     try {
-      const { orderId, receiptNumber, alreadyExists } = await createClientOrderAtomic({
+      const {
+        orderId,
+        receiptNumber,
+        alreadyExists,
+        existingHexzOrderId,
+        existingFulfillmentStatus,
+      } = await createClientOrderAtomic({
         uid: user.uid,
         clientEmail: user.email || profile.email,
         clientName: profile.displayName || user.displayName || 'Client E-TOPUP',
@@ -420,10 +427,21 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
       });
 
       let fulfillmentStatus =
-        effectiveItem.hexzProductId && settings.autoFulfillHexz ? 'EN_COURS' : 'EN_ATTENTE';
+        alreadyExists && existingFulfillmentStatus
+          ? existingFulfillmentStatus
+          : effectiveItem.hexzProductId && settings.autoFulfillHexz
+          ? 'EN_COURS'
+          : 'EN_ATTENTE';
       let codes: string[] = [];
 
-      if (!alreadyExists && effectiveItem.hexzProductId && settings.autoFulfillHexz) {
+      if (
+        shouldRetryCheckoutFulfillment({
+          alreadyExists,
+          existingHexzOrderId,
+          hexzProductId: effectiveItem.hexzProductId,
+          autoFulfillHexz: settings.autoFulfillHexz,
+        })
+      ) {
         try {
           const fulfillRes = await fulfillClientOrderServer(user, orderId);
           fulfillmentStatus = fulfillRes.fulfillmentStatus;

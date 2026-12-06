@@ -2025,6 +2025,7 @@ export default function App() {
             promoCodes={promoCodes}
             clients={adminClients}
             onStorefrontMutated={() => refreshStorefrontAndAdminCatalog(true)}
+            onPlatformsIndexed={(next) => setPublicPlatforms(next)}
             onSubTabChange={setAdminOpsSubTab}
           />
         )}

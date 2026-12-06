@@ -1,7 +1,9 @@
 import type {
+  ClientOrder,
   ClientProfile,
   PromoCode,
   PublicCatalogItem,
+  PublicPlatform,
   StoreSettings,
   WalletCurrency,
 } from '../types/client';
@@ -14,6 +16,8 @@ import {
 import type { FirestoreMetricsSnapshot } from './firestoreMetrics';
 
 export const FREE_TIER_DAILY_READ_LIMIT = 50000;
+export const FREE_TIER_DAILY_WRITE_LIMIT = 20000;
+export const STALE_ORDER_ALERT_THRESHOLD_MS = 5 * 60 * 1000;
 
 export type CheckoutValidationErrorCode =
   | 'PRODUCT_UNAVAILABLE'
@@ -92,6 +96,31 @@ export function isCatalogPriceUnconfirmed(params: {
 }): boolean {
   if (params.serverVerifiedForItem) return false;
   return Boolean(params.fromCache) || !params.isOnline;
+}
+
+export function selectPublishedPlatformsForIndex(platforms: PublicPlatform[]): {
+  publishedPlatforms: PublicPlatform[];
+  publishedCount: number;
+  truncated: boolean;
+} {
+  const seen = new Set<string>();
+  const filtered: PublicPlatform[] = [];
+  for (const p of platforms) {
+    if (!p || typeof p.id !== 'string') continue;
+    const id = p.id.trim();
+    if (!id || seen.has(id)) continue;
+    if (!p.published || p.productCount <= 0) continue;
+    seen.add(id);
+    filtered.push(p);
+  }
+  filtered.sort((a, b) => a.brand.localeCompare(b.brand));
+  const truncated = filtered.length > 500;
+  const publishedPlatforms = filtered.slice(0, 500);
+  return {
+    publishedPlatforms,
+    publishedCount: publishedPlatforms.length,
+    truncated,
+  };
 }
 
 export function sanitizeOrderIdSegment(raw: string, fallback = 'id'): string {
@@ -346,3 +375,225 @@ export function getFirestoreQuotaHealth(
     cacheEfficiencyPercent,
   };
 }
+
+export function shouldRetryCheckoutFulfillment(params: {
+  alreadyExists?: boolean;
+  existingHexzOrderId?: string | null;
+  hexzProductId?: string | null;
+  autoFulfillHexz: boolean;
+}): boolean {
+  const hasAutoProduct = Boolean(params.hexzProductId?.trim()) && params.autoFulfillHexz;
+  if (!hasAutoProduct) return false;
+  if (!params.alreadyExists) return true;
+  return !(params.existingHexzOrderId ?? '').trim();
+}
+
+export function isClientOrderRetryEligible(
+  order: Pick<
+    ClientOrder,
+    | 'paymentStatus'
+    | 'refundStatus'
+    | 'fulfillmentStatus'
+    | 'hexzOrderId'
+    | 'hexzProductId'
+    | 'catalogItemId'
+  >,
+  catalog?: Pick<PublicCatalogItem, 'id' | 'hexzProductId'>[],
+  settings?: Pick<StoreSettings, 'autoFulfillHexz'>
+): boolean {
+  if (order.paymentStatus !== 'PAYE') return false;
+  if (order.refundStatus !== 'AUCUN') return false;
+  if ((order.hexzOrderId || '').trim().length > 0) return false;
+  if (order.fulfillmentStatus !== 'EN_COURS' && order.fulfillmentStatus !== 'EN_ATTENTE') {
+    return false;
+  }
+  if (settings && !settings.autoFulfillHexz) return false;
+  const catalogMatch = catalog?.find((c) => c.id === order.catalogItemId);
+  const effectiveHexzProductId = catalogMatch
+    ? (catalogMatch.hexzProductId || '').trim() || (order.hexzProductId || '').trim()
+    : (order.hexzProductId || '').trim();
+  return effectiveHexzProductId.length > 0;
+}
+
+export function findOrdersEligibleForAutoRecovery<
+  T extends Pick<
+    ClientOrder,
+    | 'id'
+    | 'paymentStatus'
+    | 'refundStatus'
+    | 'fulfillmentStatus'
+    | 'hexzOrderId'
+    | 'hexzProductId'
+    | 'catalogItemId'
+  >,
+>(
+  orders: T[],
+  catalog?: Pick<PublicCatalogItem, 'id' | 'hexzProductId'>[],
+  settings?: Pick<StoreSettings, 'autoFulfillHexz'>
+): T[] {
+  return orders.filter((ord) => isClientOrderRetryEligible(ord, catalog, settings));
+}
+
+export interface StaleUndeliveredOrderAlert<T extends ClientOrder = ClientOrder> {
+  order: T;
+  ageMinutes: number;
+}
+
+export function findStaleUndeliveredPaidOrders<T extends ClientOrder>(
+  orders: T[],
+  nowMs = Date.now(),
+  thresholdMs = STALE_ORDER_ALERT_THRESHOLD_MS
+): StaleUndeliveredOrderAlert<T>[] {
+  const alerts: StaleUndeliveredOrderAlert<T>[] = [];
+  for (const order of orders) {
+    if (order.paymentStatus !== 'PAYE') continue;
+    if (order.refundStatus !== 'AUCUN') continue;
+    if (order.fulfillmentStatus === 'LIVRE') continue;
+    const createdMs = Date.parse(order.createdAtIso);
+    if (!Number.isFinite(createdMs)) continue;
+    const ageMs = nowMs - createdMs;
+    if (ageMs > thresholdMs) {
+      alerts.push({
+        order,
+        ageMinutes: Math.max(1, Math.floor(ageMs / 60000)),
+      });
+    }
+  }
+  alerts.sort((a, b) => Date.parse(a.order.createdAtIso) - Date.parse(b.order.createdAtIso));
+  return alerts;
+}
+
+export type CatalogMaintenanceKind = 'full_hexz_sync' | 'global_reprice';
+
+export interface DailyCatalogMaintenanceRecord {
+  dateKey: string;
+  fullHexzSyncCount: number;
+  globalRepriceCount: number;
+  estimatedWritesToday: number;
+  lastFullSyncIso?: string;
+  lastGlobalRepriceIso?: string;
+}
+
+export interface DailyMaintenanceGuardResult {
+  allowed: boolean;
+  alreadyRanToday: boolean;
+  estimatedWrites: number;
+  projectedDailyWrites: number;
+  dailyWriteLimit: number;
+  exceedsDailyWriteBudget: boolean;
+  reason: string | null;
+}
+
+export function estimateCatalogMaintenanceWrites(params: {
+  kind: CatalogMaintenanceKind;
+  catalogCount: number;
+  platformCount: number;
+  nonCustomCatalogCount?: number;
+}): number {
+  const safePlatforms = Math.max(1, Math.round(params.platformCount || 0) || 225);
+  if (params.kind === 'full_hexz_sync') {
+    const safeCatalog = params.catalogCount > 0 ? Math.round(params.catalogCount) : 9590;
+    // Worst-case full upsert/sync touches publicCatalog + adminHexzCatalog + publicPlatforms + index + settings
+    return safeCatalog * 2 + safePlatforms + 2;
+  }
+  const repriceItems = Math.max(
+    1,
+    Math.round(
+      params.nonCustomCatalogCount !== undefined
+        ? params.nonCustomCatalogCount
+        : params.catalogCount > 0
+        ? params.catalogCount
+        : 9590
+    )
+  );
+  return repriceItems + safePlatforms + 2;
+}
+
+export const FIRESTORE_QUOTA_TIMEZONE = 'America/Los_Angeles';
+
+export function getPacificDateKey(input: number | string | Date = Date.now()): string {
+  const date = input instanceof Date ? input : new Date(input);
+  if (!Number.isFinite(date.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: FIRESTORE_QUOTA_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const year = parts.find((p) => p.type === 'year')?.value ?? '';
+  const month = parts.find((p) => p.type === 'month')?.value ?? '';
+  const day = parts.find((p) => p.type === 'day')?.value ?? '';
+  return year && month && day ? `${year}-${month}-${day}` : '';
+}
+
+export function evaluateDailyCatalogMaintenanceGuard(params: {
+  kind: CatalogMaintenanceKind;
+  todayKey: string;
+  record: DailyCatalogMaintenanceRecord | null;
+  lastHexzSyncAtIso?: string;
+  catalogCount: number;
+  platformCount: number;
+  nonCustomCatalogCount?: number;
+  dailyWriteLimit?: number;
+}): DailyMaintenanceGuardResult {
+  const dailyWriteLimit = Math.max(1, params.dailyWriteLimit ?? FREE_TIER_DAILY_WRITE_LIMIT);
+  const recordForToday =
+    params.record && params.record.dateKey === params.todayKey
+      ? params.record
+      : {
+          dateKey: params.todayKey,
+          fullHexzSyncCount: 0,
+          globalRepriceCount: 0,
+          estimatedWritesToday: 0,
+        };
+
+  const estimatedWrites = estimateCatalogMaintenanceWrites({
+    kind: params.kind,
+    catalogCount: params.catalogCount,
+    platformCount: params.platformCount,
+    nonCustomCatalogCount: params.nonCustomCatalogCount,
+  });
+
+  const syncPacificDate = params.lastHexzSyncAtIso
+    ? getPacificDateKey(params.lastHexzSyncAtIso)
+    : '';
+  const alreadySyncedByServer = syncPacificDate.length === 10 && syncPacificDate === params.todayKey;
+  const alreadySyncedToday = alreadySyncedByServer || recordForToday.fullHexzSyncCount >= 1;
+  const alreadyRepricedToday = recordForToday.globalRepriceCount >= 1;
+
+  const alreadyRanToday =
+    params.kind === 'full_hexz_sync' ? alreadySyncedToday : alreadyRepricedToday;
+
+  const serverSyncWritesContribution =
+    alreadySyncedByServer && recordForToday.fullHexzSyncCount === 0
+      ? estimateCatalogMaintenanceWrites({
+          kind: 'full_hexz_sync',
+          catalogCount: params.catalogCount,
+          platformCount: params.platformCount,
+        })
+      : 0;
+  const baseWritesToday = Math.max(recordForToday.estimatedWritesToday, serverSyncWritesContribution);
+  const projectedDailyWrites = baseWritesToday + estimatedWrites;
+  const exceedsDailyWriteBudget = projectedDailyWrites > dailyWriteLimit;
+
+  let reason: string | null = null;
+  if (alreadyRanToday) {
+    reason =
+      params.kind === 'full_hexz_sync'
+        ? `Garde-fou quotidien (heure du Pacifique) : une synchronisation HEXZ complète a déjà été effectuée le ${params.todayKey}. Une 2e synchronisation risque de dépasser le quota de ${dailyWriteLimit.toLocaleString('fr-FR')} écritures/jour. Réessayez après minuit (heure du Pacifique).`
+        : `Garde-fou quotidien (heure du Pacifique) : un recalcul global des prix a déjà été exécuté le ${params.todayKey}. Un 2e recalcul global risquerait de dépasser le quota de ${dailyWriteLimit.toLocaleString('fr-FR')} écritures/jour. Réessayez après minuit (heure du Pacifique).`;
+  } else if (exceedsDailyWriteBudget) {
+    reason = `Attention : cette opération estime ~${estimatedWrites.toLocaleString('fr-FR')} écritures (cumul estimé aujourd'hui PT : ~${projectedDailyWrites.toLocaleString('fr-FR')} / ${dailyWriteLimit.toLocaleString('fr-FR')} écritures Spark).`;
+  }
+
+  return {
+    allowed: !alreadyRanToday,
+    alreadyRanToday,
+    estimatedWrites,
+    projectedDailyWrites,
+    dailyWriteLimit,
+    exceedsDailyWriteBudget,
+    reason,
+  };
+}
+

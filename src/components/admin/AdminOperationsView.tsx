@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
   CloudDownload,
   DollarSign,
   FileText,
@@ -37,6 +38,7 @@ import {
   approveClientRefundAtomic,
   deletePublicCatalogItemAdmin,
   rebuildPublicPlatformsAdmin,
+  rebuildPublicPlatformsIndexOnlyAdmin,
   recalculateNonCustomPricesAdmin,
   rejectClientDepositAdmin,
   sanitizeId,
@@ -83,7 +85,14 @@ import {
   resolveReceiptCategoryLabel,
 } from '../../utils/receiptCategory';
 import { ADMIN_TABLE_PAGE_SIZE } from '../../utils/listenerPlan';
-import { getFirestoreQuotaHealth } from '../../utils/checkoutSecurity';
+import {
+  evaluateDailyCatalogMaintenanceGuard,
+  findStaleUndeliveredPaidOrders,
+  getFirestoreQuotaHealth,
+  getPacificDateKey,
+  type CatalogMaintenanceKind,
+  type DailyCatalogMaintenanceRecord,
+} from '../../utils/checkoutSecurity';
 import {
   resetFirestoreMetrics,
   subscribeFirestoreMetrics,
@@ -91,6 +100,42 @@ import {
 } from '../../utils/firestoreMetrics';
 import { PlatformLogoBadge } from '../client/PlatformLogoBadge';
 import { ReceiptPreview } from '../ReceiptPreview';
+
+const DAILY_MAINTENANCE_STORAGE_KEY = 'etopup_daily_catalog_maintenance_v1';
+
+function readDailyMaintenanceRecord(todayKey: string): DailyCatalogMaintenanceRecord {
+  const empty: DailyCatalogMaintenanceRecord = {
+    dateKey: todayKey,
+    fullHexzSyncCount: 0,
+    globalRepriceCount: 0,
+    estimatedWritesToday: 0,
+  };
+  try {
+    const raw = localStorage.getItem(DAILY_MAINTENANCE_STORAGE_KEY);
+    if (!raw) return empty;
+    const parsed = JSON.parse(raw) as Partial<DailyCatalogMaintenanceRecord>;
+    if (parsed.dateKey !== todayKey) return empty;
+    return {
+      dateKey: todayKey,
+      fullHexzSyncCount: Number(parsed.fullHexzSyncCount ?? 0) || 0,
+      globalRepriceCount: Number(parsed.globalRepriceCount ?? 0) || 0,
+      estimatedWritesToday: Number(parsed.estimatedWritesToday ?? 0) || 0,
+      lastFullSyncIso: typeof parsed.lastFullSyncIso === 'string' ? parsed.lastFullSyncIso : undefined,
+      lastGlobalRepriceIso:
+        typeof parsed.lastGlobalRepriceIso === 'string' ? parsed.lastGlobalRepriceIso : undefined,
+    };
+  } catch {
+    return empty;
+  }
+}
+
+function saveDailyMaintenanceRecord(next: DailyCatalogMaintenanceRecord): void {
+  try {
+    localStorage.setItem(DAILY_MAINTENANCE_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore localStorage unavailable
+  }
+}
 
 export type AdminSubTab =
   | 'catalog'
@@ -112,6 +157,7 @@ interface AdminOperationsViewProps {
   promoCodes: PromoCode[];
   clients: ClientProfile[];
   onStorefrontMutated?: () => Promise<void> | void;
+  onPlatformsIndexed?: (nextPlatforms: PublicPlatform[]) => void;
   onSubTabChange?: (tab: AdminSubTab) => void;
 }
 
@@ -127,6 +173,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
   promoCodes,
   clients,
   onStorefrontMutated,
+  onPlatformsIndexed,
   onSubTabChange,
 }) => {
   const [subTab, setSubTab] = useState<AdminSubTab>('catalog');
@@ -137,9 +184,27 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [fsMetrics, setFsMetrics] = useState<FirestoreMetricsSnapshot | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const todayKey = getPacificDateKey(nowMs);
+  const [dailyMaintenance, setDailyMaintenance] = useState<DailyCatalogMaintenanceRecord>(() =>
+    readDailyMaintenanceRecord(getPacificDateKey())
+  );
+  const [pendingConfirmKind, setPendingConfirmKind] = useState<CatalogMaintenanceKind | null>(null);
 
   useEffect(() => {
     return subscribeFirestoreMetrics(setFsMetrics);
+  }, []);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const nextNow = Date.now();
+      setNowMs(nextNow);
+      const nextKey = getPacificDateKey(nextNow);
+      setDailyMaintenance((prev) =>
+        prev.dateKey === nextKey ? prev : readDailyMaintenanceRecord(nextKey)
+      );
+    }, 30000);
+    return () => clearInterval(timer);
   }, []);
 
   const quotaHealth = useMemo(
@@ -153,6 +218,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
 
   // Full HEXZ Sync & Pricing Rules State
   const [seeding, setSeeding] = useState(false);
+  const [indexingPlatforms, setIndexingPlatforms] = useState(false);
   const [fullSyncing, setFullSyncing] = useState(false);
   const [repricing, setRepricing] = useState(false);
   const [pricingPanelOpen, setPricingPanelOpen] = useState(false);
@@ -250,6 +316,58 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
     [clients]
   );
 
+  const staleUndeliveredAlerts = useMemo(
+    () => findStaleUndeliveredPaidOrders(clientOrders, nowMs),
+    [clientOrders, nowMs]
+  );
+
+  const staleOrderAgeById = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const a of staleUndeliveredAlerts) {
+      map.set(a.order.id, a.ageMinutes);
+    }
+    return map;
+  }, [staleUndeliveredAlerts]);
+
+  const nonCustomCatalogCount = useMemo(
+    () => publicCatalog.filter((c) => !c.customPriceOverride && !c.hexzRemoved).length,
+    [publicCatalog]
+  );
+
+  const fullSyncGuard = useMemo(
+    () =>
+      evaluateDailyCatalogMaintenanceGuard({
+        kind: 'full_hexz_sync',
+        todayKey,
+        record: dailyMaintenance,
+        lastHexzSyncAtIso: settings.lastHexzSyncAtIso,
+        catalogCount: publicCatalog.length,
+        platformCount: platforms.length,
+      }),
+    [todayKey, dailyMaintenance, settings.lastHexzSyncAtIso, publicCatalog.length, platforms.length]
+  );
+
+  const repriceGuard = useMemo(
+    () =>
+      evaluateDailyCatalogMaintenanceGuard({
+        kind: 'global_reprice',
+        todayKey,
+        record: dailyMaintenance,
+        lastHexzSyncAtIso: settings.lastHexzSyncAtIso,
+        catalogCount: publicCatalog.length,
+        platformCount: platforms.length,
+        nonCustomCatalogCount,
+      }),
+    [
+      todayKey,
+      dailyMaintenance,
+      settings.lastHexzSyncAtIso,
+      publicCatalog.length,
+      platforms.length,
+      nonCustomCatalogCount,
+    ]
+  );
+
   const notifyOk = (msg: string) => {
     setErrorMsg(null);
     setFeedback(msg);
@@ -273,6 +391,25 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
       notifyErr(err);
     } finally {
       setSeeding(false);
+    }
+  };
+
+  const handleRebuildPlatformsIndexOnly = async () => {
+    setIndexingPlatforms(true);
+    try {
+      const res = await rebuildPublicPlatformsIndexOnlyAdmin(publicCatalog, platforms);
+      if (res.platforms.length > 0) {
+        onPlatformsIndexed?.(res.platforms);
+      }
+      notifyOk(
+        `Index publicIndexes/platforms mis à jour : ${res.writtenCount} plateformes écrites (${
+          res.fromFirestore ? 'Firestore publicPlatforms' : 'catalogue local'
+        }, 1 écriture).`
+      );
+    } catch (err) {
+      notifyErr(err);
+    } finally {
+      setIndexingPlatforms(false);
     }
   };
 
@@ -392,7 +529,16 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
     return filteredAdminItems.slice(start, start + ADMIN_TABLE_PAGE_SIZE);
   }, [filteredAdminItems, safeCatalogPage]);
 
-  const handleFullHexzSync = async () => {
+  const handleFullHexzSync = async (confirmed = false) => {
+    if (!fullSyncGuard.allowed) {
+      notifyErr(fullSyncGuard.reason || 'Garde-fou quotidien actif.');
+      return;
+    }
+    if (!confirmed) {
+      setPendingConfirmKind('full_hexz_sync');
+      return;
+    }
+    setPendingConfirmKind(null);
     setFullSyncing(true);
     setErrorMsg(null);
     try {
@@ -407,6 +553,15 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
         existingPlatforms: platforms,
         settings: settingsDraft,
       });
+      const current = readDailyMaintenanceRecord(todayKey);
+      const nextRec: DailyCatalogMaintenanceRecord = {
+        ...current,
+        fullHexzSyncCount: current.fullHexzSyncCount + 1,
+        estimatedWritesToday: current.estimatedWritesToday + fullSyncGuard.estimatedWrites,
+        lastFullSyncIso: new Date().toISOString(),
+      };
+      saveDailyMaintenanceRecord(nextRec);
+      setDailyMaintenance(nextRec);
       await onStorefrontMutated?.();
       notifyOk(
         `Synchronisation HEXZ complète (${res.pagesFetched} page(s)) : ${stats.totalFetched} produits (${stats.topupCount} TOPUP GAME · ${stats.giftCardCount} GIFT CARD) · +${stats.addedCount} ajoutés · ~${stats.updatedCount} mis à jour · ${stats.deactivatedCount} désactivés.`
@@ -431,7 +586,16 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
     }
   };
 
-  const handleRecalculatePrices = async () => {
+  const handleRecalculatePrices = async (confirmed = false) => {
+    if (!repriceGuard.allowed) {
+      notifyErr(repriceGuard.reason || 'Garde-fou quotidien actif.');
+      return;
+    }
+    if (!confirmed) {
+      setPendingConfirmKind('global_reprice');
+      return;
+    }
+    setPendingConfirmKind(null);
     setRepricing(true);
     try {
       await saveStoreSettingsAdmin(settingsDraft);
@@ -442,6 +606,15 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
         existingPlatforms: platforms,
         settings: settingsDraft,
       });
+      const current = readDailyMaintenanceRecord(todayKey);
+      const nextRec: DailyCatalogMaintenanceRecord = {
+        ...current,
+        globalRepriceCount: current.globalRepriceCount + 1,
+        estimatedWritesToday: current.estimatedWritesToday + repriceGuard.estimatedWrites,
+        lastGlobalRepriceIso: new Date().toISOString(),
+      };
+      saveDailyMaintenanceRecord(nextRec);
+      setDailyMaintenance(nextRec);
       await onStorefrontMutated?.();
       notifyOk(
         `Recalcul terminé : ${res.updatedCount} produit(s) non-personnalisés mis à jour selon vos marges.`
@@ -659,6 +832,22 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
 
             <button
               type="button"
+              disabled={indexingPlatforms}
+              onClick={() => void handleRebuildPlatformsIndexOnly()}
+              data-testid="admin-rebuild-platforms-index-btn"
+              title="Créer ou actualiser publicIndexes/platforms en 1 écriture sans synchro HEXZ"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-zinc-100 dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:border-amber-500 cursor-pointer shrink-0 disabled:opacity-50"
+            >
+              {indexingPlatforms ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-500" />
+              ) : (
+                <RefreshCw className="w-3.5 h-3.5 text-amber-500" />
+              )}
+              <span>Index plateformes</span>
+            </button>
+
+            <button
+              type="button"
               disabled={seeding}
               onClick={() => void handleSeedStorefront()}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 cursor-pointer shrink-0"
@@ -709,6 +898,44 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
         </div>
       )}
 
+      {staleUndeliveredAlerts.length > 0 && (
+        <div
+          role="alert"
+          data-testid="admin-stale-orders-alert"
+          className="text-xs px-4 py-3 rounded-xl bg-rose-500/12 border border-rose-500/40 text-rose-800 dark:text-rose-200 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5">
+            <Clock className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <div className="font-bold">
+                Alerte livraison : {staleUndeliveredAlerts.length} commande(s) payée(s) non livrée(s) depuis plus de 5 minutes
+              </div>
+              <div className="text-[11px] font-mono opacity-90">
+                {staleUndeliveredAlerts
+                  .slice(0, 3)
+                  .map(
+                    (a) =>
+                      `${a.order.receiptNumber} (${a.order.fulfillmentStatus}, ${a.ageMinutes} min)`
+                  )
+                  .join(' · ')}
+                {staleUndeliveredAlerts.length > 3
+                  ? ` · +${staleUndeliveredAlerts.length - 3} autre(s)`
+                  : ''}
+              </div>
+            </div>
+          </div>
+          {subTab !== 'orders' && (
+            <button
+              type="button"
+              onClick={() => setSubTab('orders')}
+              className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-semibold hover:bg-rose-500 cursor-pointer shrink-0"
+            >
+              Voir les commandes
+            </button>
+          )}
+        </div>
+      )}
+
       {/* SUB-TAB: PUBLIC CATALOG */}
       {subTab === 'catalog' && (
         <div className="space-y-6">
@@ -738,9 +965,11 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
 
                 <button
                   type="button"
-                  disabled={fullSyncing}
-                  onClick={() => void handleFullHexzSync()}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold bg-amber-500 text-zinc-950 hover:bg-amber-400 disabled:opacity-50 cursor-pointer"
+                  disabled={fullSyncing || !fullSyncGuard.allowed}
+                  onClick={() => void handleFullHexzSync(false)}
+                  data-testid="admin-full-hexz-sync-btn"
+                  title={fullSyncGuard.reason || undefined}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold bg-amber-500 text-zinc-950 hover:bg-amber-400 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
                 >
                   {fullSyncing ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -748,11 +977,55 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                     <CloudDownload className="w-4 h-4" />
                   )}
                   <span>
-                    {fullSyncing ? 'Synchronisation HEXZ en cours...' : 'Synchroniser tout le catalogue HEXZ'}
+                    {fullSyncing
+                      ? 'Synchronisation HEXZ en cours...'
+                      : fullSyncGuard.alreadyRanToday
+                      ? 'Synchro HEXZ déjà effectuée aujourd’hui'
+                      : 'Synchroniser tout le catalogue HEXZ'}
                   </span>
                 </button>
               </div>
             </div>
+
+            {pendingConfirmKind === 'full_hexz_sync' && fullSyncGuard.allowed && (
+              <div
+                role="alert"
+                data-testid="confirm-full-sync-warning"
+                className="p-3.5 rounded-lg bg-amber-500/12 border border-amber-500/40 text-xs text-amber-900 dark:text-amber-100 flex flex-wrap items-center justify-between gap-3"
+              >
+                <div className="space-y-0.5">
+                  <p className="font-bold">
+                    Confirmation requise : ~{fullSyncGuard.estimatedWrites.toLocaleString('fr-FR')} écritures Firestore estimées
+                  </p>
+                  <p className="text-[11px] opacity-90">
+                    Limite Spark : {fullSyncGuard.dailyWriteLimit.toLocaleString('fr-FR')} écritures/jour. Autorisé 1 seule fois par jour Pacifique ({todayKey} · réinitialisation à minuit PT).
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPendingConfirmKind(null)}
+                    className="px-3 py-1.5 rounded-lg bg-zinc-200 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 font-semibold cursor-pointer"
+                  >
+                    Annuler
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleFullHexzSync(true)}
+                    className="px-3.5 py-1.5 rounded-lg bg-amber-500 text-zinc-950 font-bold hover:bg-amber-400 cursor-pointer"
+                  >
+                    Confirmer la synchro (~{fullSyncGuard.estimatedWrites.toLocaleString('fr-FR')} écr.)
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {fullSyncGuard.alreadyRanToday && fullSyncGuard.reason && (
+              <div className="px-3.5 py-2 rounded-lg bg-zinc-100 dark:bg-[#09090B] border border-amber-500/30 text-[11px] text-amber-800 dark:text-amber-300 flex items-center gap-2">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>{fullSyncGuard.reason}</span>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-zinc-200 dark:border-zinc-800 text-xs tabular-nums">
               <div className="bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg p-3">
@@ -974,18 +1247,66 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    disabled={repricing}
-                    onClick={() => void handleRecalculatePrices()}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-500 text-zinc-950 font-bold hover:bg-amber-400 cursor-pointer"
+                    disabled={repricing || !repriceGuard.allowed}
+                    onClick={() => void handleRecalculatePrices(false)}
+                    data-testid="admin-global-reprice-btn"
+                    title={repriceGuard.reason || undefined}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-500 text-zinc-950 font-bold hover:bg-amber-400 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
                   >
                     {repricing ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : (
                       <DollarSign className="w-3.5 h-3.5" />
                     )}
-                    <span>Recalculer prix non-personnalisés</span>
+                    <span>
+                      {repriceGuard.alreadyRanToday
+                        ? 'Recalcul global déjà exécuté aujourd’hui'
+                        : 'Recalculer prix non-personnalisés'}
+                    </span>
                   </button>
                 </div>
+
+                {pendingConfirmKind === 'global_reprice' && repriceGuard.allowed && (
+                  <div
+                    role="alert"
+                    data-testid="confirm-reprice-warning"
+                    className="p-3.5 rounded-lg bg-amber-500/12 border border-amber-500/40 text-xs text-amber-900 dark:text-amber-100 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div className="space-y-0.5">
+                      <p className="font-bold">
+                        Confirmation requise : ~{repriceGuard.estimatedWrites.toLocaleString('fr-FR')} écritures Firestore estimées
+                      </p>
+                      <p className="text-[11px] opacity-90">
+                        {repriceGuard.exceedsDailyWriteBudget && repriceGuard.reason
+                          ? repriceGuard.reason
+                          : `Limite Spark : ${repriceGuard.dailyWriteLimit.toLocaleString('fr-FR')} écritures/jour. Autorisé 1 seule fois par jour Pacifique (${todayKey} · réinitialisation à minuit PT).`}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setPendingConfirmKind(null)}
+                        className="px-3 py-1.5 rounded-lg bg-zinc-200 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 font-semibold cursor-pointer"
+                      >
+                        Annuler
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleRecalculatePrices(true)}
+                        className="px-3.5 py-1.5 rounded-lg bg-amber-500 text-zinc-950 font-bold hover:bg-amber-400 cursor-pointer"
+                      >
+                        Confirmer recalcul (~{repriceGuard.estimatedWrites.toLocaleString('fr-FR')} écr.)
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {repriceGuard.alreadyRanToday && repriceGuard.reason && (
+                  <div className="px-3.5 py-2 rounded-lg bg-zinc-100 dark:bg-[#09090B] border border-amber-500/30 text-[11px] text-amber-800 dark:text-amber-300 flex items-center gap-2">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{repriceGuard.reason}</span>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1584,10 +1905,15 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                 productName: ord.productName,
                 catalog: publicCatalog,
               });
+              const staleMinutes = staleOrderAgeById.get(ord.id);
               return (
               <div
                 key={ord.id}
-                className="p-4 rounded-xl bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-4 text-xs"
+                className={`p-4 rounded-xl bg-zinc-50 dark:bg-[#09090B] border flex flex-wrap items-center justify-between gap-4 text-xs ${
+                  staleMinutes
+                    ? 'border-rose-500/50'
+                    : 'border-zinc-200 dark:border-zinc-800'
+                }`}
               >
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2 font-mono font-bold text-amber-600 dark:text-amber-400">
@@ -1597,6 +1923,11 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                     <span className="px-2 py-0.5 rounded bg-zinc-200 dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-[10px] font-semibold text-zinc-700 dark:text-zinc-300">
                       {catLabel}
                     </span>
+                    {staleMinutes && (
+                      <span className="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/40 text-[10px] font-semibold text-rose-600 dark:text-rose-300">
+                        Non livrée ({staleMinutes} min)
+                      </span>
+                    )}
                   </div>
                   <div className="font-bold text-zinc-950 dark:text-white">
                     {ord.productName} × {ord.quantity} —{' '}
