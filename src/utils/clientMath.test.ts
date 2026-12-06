@@ -5,9 +5,13 @@ import {
   computeDepositBreakdown,
   computeLoyaltyConversionCredit,
   computeLoyaltyPointsEarned,
+  computeOrderUsdEquivalent,
   computeRetailPricesFromUsdCost,
+  evaluateReferralBonusEligibility,
   generateReferralCode,
+  getClientLoyaltyPointsByCurrency,
   getPublicItemPricing,
+  getReferralWindowRemaining,
   ledgerEntriesToCsv,
   parsePricingRegionRulesJson,
   parseTargetSchemaJson,
@@ -17,7 +21,7 @@ import {
   serializeTargetSchema,
   validateAndComputePromo,
 } from './clientMath.ts';
-import type { PromoCode, PublicCatalogItem, StoreSettings } from '../types/client.ts';
+import type { ClientProfile, PromoCode, PublicCatalogItem, StoreSettings } from '../types/client.ts';
 
 test('computeDepositBreakdown calculates percentage + fixed fees and net credit cleanly', () => {
   const res = computeDepositBreakdown(1000, {
@@ -88,20 +92,38 @@ test('validateAndComputePromo enforces active, currency, minAmount, and exhausti
   );
 });
 
-test('loyalty points earn and redemption respect separate currency rates without cross-conversion', () => {
+test('loyalty points earn 1% per currency (100 -> 1) and redeem strictly in matching currency', () => {
   const settings = {
-    dopPerUsd: 68,
-    htgPerUsd: 148.99,
-    loyaltyEarnPerUsd: 10,
-    loyaltyRedeemPtsPerUsd: 100,
-    loyaltyRedeemPtsPerDop: 1.5,
-    loyaltyRedeemPtsPerHtg: 0.7,
+    loyaltyCashbackPercent: 1,
+    loyaltyRedeemPtsPerUnit: 100,
   };
 
-  assert.equal(computeLoyaltyPointsEarned(16.5, 'USD', settings), 165);
-  assert.equal(computeLoyaltyPointsEarned(1122, 'DOP', settings), 165);
-  assert.equal(computeLoyaltyConversionCredit(200, 'USD', settings), 2);
-  assert.equal(computeLoyaltyConversionCredit(50, 'USD', settings), 0);
+  // 100 USD -> 100 USD pts = $1.00 USD
+  assert.equal(computeLoyaltyPointsEarned(100, 'USD', settings), 100);
+  assert.equal(computeLoyaltyConversionCredit(100, 'USD', settings), 1);
+
+  // 100 HTG -> 100 HTG pts = 1.00 HTG; 2460 HTG -> 2460 HTG pts = 24.60 HTG
+  assert.equal(computeLoyaltyPointsEarned(100, 'HTG', settings), 100);
+  assert.equal(computeLoyaltyPointsEarned(2460, 'HTG', settings), 2460);
+  assert.equal(computeLoyaltyConversionCredit(2460, 'HTG', settings), 24.6);
+
+  // 100 DOP -> 100 DOP pts = 1.00 DOP; 1122 DOP -> 1122 DOP pts = 11.22 DOP
+  assert.equal(computeLoyaltyPointsEarned(100, 'DOP', settings), 100);
+  assert.equal(computeLoyaltyPointsEarned(1122, 'DOP', settings), 1122);
+  assert.equal(computeLoyaltyConversionCredit(1122, 'DOP', settings), 11.22);
+
+  // Minimum conversion is 10 pts (0.10 unit)
+  assert.equal(computeLoyaltyConversionCredit(10, 'USD', settings), 0.1);
+  assert.equal(computeLoyaltyConversionCredit(9, 'USD', settings), 0);
+
+  const profile = {
+    loyaltyPointsUsd: 25,
+    loyaltyPointsDop: 150,
+    loyaltyPointsHtg: 2460,
+  } as ClientProfile;
+  assert.equal(getClientLoyaltyPointsByCurrency(profile, 'USD'), 25);
+  assert.equal(getClientLoyaltyPointsByCurrency(profile, 'DOP'), 150);
+  assert.equal(getClientLoyaltyPointsByCurrency(profile, 'HTG'), 2460);
 });
 
 test('computeRetailPricesFromUsdCost produces consistent USD/DOP/HTG retail tiers', () => {
@@ -222,4 +244,119 @@ test('validateAndComputePromo never makes an order free (minimum payable amount)
   assert.deepEqual(validateAndComputePromo(20, promo, 'USD'), { valid: true, discountAmount: 19.99 });
   assert.deepEqual(validateAndComputePromo(300, promo, 'HTG'), { valid: true, discountAmount: 299 });
   assert.deepEqual(validateAndComputePromo(0.005, promo, 'USD'), { valid: true, discountAmount: 0 });
+});
+
+test('evaluateReferralBonusEligibility awards $0.10 USD (10 pts) strictly for > $10 USD within 7 days', () => {
+  const settings = {
+    dopPerUsd: 68,
+    htgPerUsd: 148.99,
+    referralBonusUsd: 0.1,
+    referralMinOrderUsd: 10,
+    referralWindowDays: 7,
+  };
+  const signup = Date.parse('2026-12-01T00:00:00.000Z');
+  const day3 = Date.parse('2026-12-04T00:00:00.000Z');
+  const day7Exact = Date.parse('2026-12-08T00:00:00.000Z');
+  const day8Expired = Date.parse('2026-12-08T00:00:01.000Z');
+
+  // Exactly $10.00 USD -> must fail (needs > $10 USD)
+  assert.equal(
+    evaluateReferralBonusEligibility({
+      referredByUid: 'ETP-SPON1234',
+      referralRewarded: false,
+      accountCreatedAtMs: signup,
+      orderCreatedAtMs: day3,
+      orderTotalAmount: 10,
+      orderCurrency: 'USD',
+      settings,
+    }).eligible,
+    false
+  );
+
+  // $10.50 USD on day 7 -> passes with $0.10 USD (10 pts)
+  const okUsd = evaluateReferralBonusEligibility({
+    referredByUid: 'ETP-SPON1234',
+    referralRewarded: false,
+    accountCreatedAtMs: signup,
+    orderCreatedAtMs: day7Exact,
+    orderTotalAmount: 10.5,
+    orderCurrency: 'USD',
+    settings,
+  });
+  assert.equal(okUsd.eligible, true);
+  assert.equal(okUsd.bonusUsd, 0.1);
+  assert.equal(okUsd.bonusUsdPoints, 10);
+
+  // Equivalent in HTG (> $10 USD = > 1489.9 HTG) -> 1600 HTG passes
+  assert.ok(computeOrderUsdEquivalent(1600, 'HTG', settings) > 10);
+  assert.equal(
+    evaluateReferralBonusEligibility({
+      referredByUid: 'ETP-SPON1234',
+      referralRewarded: false,
+      accountCreatedAtMs: signup,
+      orderCreatedAtMs: day3,
+      orderTotalAmount: 1600,
+      orderCurrency: 'HTG',
+      settings,
+    }).eligible,
+    true
+  );
+
+  // 680 DOP = exactly $10 -> fails; 700 DOP > $10 -> passes
+  assert.equal(
+    evaluateReferralBonusEligibility({
+      referredByUid: 'ETP-SPON1234',
+      referralRewarded: false,
+      accountCreatedAtMs: signup,
+      orderCreatedAtMs: day3,
+      orderTotalAmount: 680,
+      orderCurrency: 'DOP',
+      settings,
+    }).eligible,
+    false
+  );
+  assert.equal(
+    evaluateReferralBonusEligibility({
+      referredByUid: 'ETP-SPON1234',
+      referralRewarded: false,
+      accountCreatedAtMs: signup,
+      orderCreatedAtMs: day3,
+      orderTotalAmount: 700,
+      orderCurrency: 'DOP',
+      settings,
+    }).eligible,
+    true
+  );
+
+  // Expired (> 7 days) -> fails
+  assert.equal(
+    evaluateReferralBonusEligibility({
+      referredByUid: 'ETP-SPON1234',
+      referralRewarded: false,
+      accountCreatedAtMs: signup,
+      orderCreatedAtMs: day8Expired,
+      orderTotalAmount: 25,
+      orderCurrency: 'USD',
+      settings,
+    }).reason,
+    'expired_window'
+  );
+
+  // Already rewarded -> fails
+  assert.equal(
+    evaluateReferralBonusEligibility({
+      referredByUid: 'ETP-SPON1234',
+      referralRewarded: true,
+      accountCreatedAtMs: signup,
+      orderCreatedAtMs: day3,
+      orderTotalAmount: 25,
+      orderCurrency: 'USD',
+      settings,
+    }).reason,
+    'already_rewarded'
+  );
+
+  const rem = getReferralWindowRemaining('2026-12-01T00:00:00.000Z', day3, 7);
+  assert.equal(rem.withinWindow, true);
+  assert.equal(rem.daysLeft, 4);
 });

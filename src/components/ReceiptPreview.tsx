@@ -21,28 +21,59 @@ import {
   computeOrderTotals,
   formatMoney,
   getStatusVisual,
+  roundMoney,
   validateOrderForm,
 } from '../utils/orderMath';
+import { resolveReceiptCategory } from '../utils/receiptCategory';
 import { downloadReceiptAsPng } from '../utils/receiptCanvasExport';
 import { buildWalletQrPayload, encodeWalletQrUrl, type WalletQrPayload } from '../utils/walletQr';
 import { EtopupLogo } from './EtopupLogo';
 
 interface ReceiptPreviewProps {
   form: GiftCardOrderForm;
-  onSaveOrder: () => Promise<void> | void;
-  isSaving: boolean;
-  saveFeedback: string | null;
-  onAddToWallet: (payload: WalletQrPayload) => Promise<void> | void;
-  isInWallet: boolean;
+  onSaveOrder?: () => Promise<void> | void;
+  onAutoSaveOnExport?: () => Promise<void> | void;
+  isSaving?: boolean;
+  saveFeedback?: string | null;
+  onAddToWallet?: (payload: WalletQrPayload) => Promise<void> | void;
+  isInWallet?: boolean;
+  categoryLabelOverride?: string;
+  catalogRef?: Array<{
+    id?: string;
+    brand?: string;
+    productName?: string;
+    category?: string;
+    hexzSection?: string;
+  }>;
+  dateIso?: string;
+  discountAmount?: number;
+  promoCode?: string;
+  paymentMethodLabel?: string;
+  fulfillmentBadge?: {
+    label: string;
+    tone: 'emerald' | 'amber' | 'rose';
+  };
+  hideSaveButton?: boolean;
+  hideWalletAction?: boolean;
 }
 
 export const ReceiptPreview: React.FC<ReceiptPreviewProps> = ({
   form,
   onSaveOrder,
-  isSaving,
-  saveFeedback,
+  onAutoSaveOnExport,
+  isSaving = false,
+  saveFeedback = null,
   onAddToWallet,
-  isInWallet,
+  isInWallet = false,
+  categoryLabelOverride,
+  catalogRef,
+  dateIso,
+  discountAmount = 0,
+  promoCode = '',
+  paymentMethodLabel,
+  fulfillmentBadge,
+  hideSaveButton = false,
+  hideWalletAction = false,
 }) => {
   const [copiedWhatsapp, setCopiedWhatsapp] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
@@ -58,11 +89,33 @@ export const ReceiptPreview: React.FC<ReceiptPreviewProps> = ({
   }, [form.customerEmail]);
 
   const dateLabel = useMemo(() => {
+    const targetDate = dateIso ? new Date(dateIso) : new Date();
+    const safeDate = Number.isNaN(targetDate.getTime()) ? new Date() : targetDate;
     return new Intl.DateTimeFormat('fr-FR', {
       dateStyle: 'medium',
       timeStyle: 'short',
-    }).format(new Date());
-  }, [form.receiptNumber]);
+    }).format(safeDate);
+  }, [form.receiptNumber, dateIso]);
+
+  const resolvedCategory = useMemo(() => {
+    if (categoryLabelOverride?.trim()) {
+      return {
+        categoryId: null,
+        label: categoryLabelOverride.trim(),
+        isEmpty: false,
+      };
+    }
+    return resolveReceiptCategory({
+      category: form.category,
+      catalogItemId: form.catalogItemId,
+      brand: form.brand,
+      productName: form.productName,
+      catalog: catalogRef,
+    });
+  }, [categoryLabelOverride, form.category, form.catalogItemId, form.brand, form.productName, catalogRef]);
+
+  const categoryLabel = resolvedCategory.label;
+  const paymentMethodDisplay = paymentMethodLabel?.trim() || form.paymentMethod;
 
   const totals = computeOrderTotals({
     quantity: form.quantity,
@@ -71,6 +124,8 @@ export const ReceiptPreview: React.FC<ReceiptPreviewProps> = ({
     supplierPurchasePrice: form.supplierPurchasePrice,
     saleCurrency: form.saleCurrency,
   });
+  const cleanDiscount = Math.max(0, discountAmount);
+  const finalTotal = Math.max(0, roundMoney(totals.totalAmount - cleanDiscount));
 
   const statusVis = getStatusVisual(form.paymentStatus);
   const validationErrors = validateOrderForm(form);
@@ -111,13 +166,36 @@ export const ReceiptPreview: React.FC<ReceiptPreviewProps> = ({
       buildEmailShareContent(
         { ...form, customerEmail: emailRecipient },
         dateLabel,
-        walletClaimUrl
+        walletClaimUrl,
+        categoryLabel,
+        cleanDiscount
       ),
-    [form, emailRecipient, dateLabel, walletClaimUrl]
+    [form, emailRecipient, dateLabel, walletClaimUrl, categoryLabel, cleanDiscount]
   );
 
+  const triggerAutoSaveIfReady = async () => {
+    if (canSave && onAutoSaveOnExport) {
+      try {
+        await onAutoSaveOnExport();
+      } catch {
+        // Export proceeds even if cloud quota/network blocks persistence
+      }
+    }
+  };
+
+  const handleDownloadPng = async () => {
+    await triggerAutoSaveIfReady();
+    await downloadReceiptAsPng(form, dateLabel, {
+      categoryLabel,
+      discountAmount: cleanDiscount,
+      promoCode,
+      paymentMethodLabel: paymentMethodDisplay,
+    });
+  };
+
   const handleCopySummary = async () => {
-    const text = buildWhatsappSummary(form, dateLabel);
+    await triggerAutoSaveIfReady();
+    const text = buildWhatsappSummary(form, dateLabel, categoryLabel, cleanDiscount);
     try {
       await navigator.clipboard.writeText(text);
       setCopiedWhatsapp(true);
@@ -150,28 +228,68 @@ export const ReceiptPreview: React.FC<ReceiptPreviewProps> = ({
     }
   };
 
+  const handlePrint = async () => {
+    await triggerAutoSaveIfReady();
+    window.print();
+  };
+
   const hasGiftCodeOnReceipt = Boolean(
     form.receiptOptions.showGiftCardCode && form.giftCardCode.trim()
   );
+
+  const regionValiditySentence = (() => {
+    const reg = form.region.trim();
+    if (resolvedCategory.categoryId === 'topup_game') {
+      return (
+        <>
+          Validité régionale : cette recharge s&apos;applique uniquement aux comptes enregistrés dans la région{' '}
+          <strong className="text-zinc-900">{reg}</strong>.
+        </>
+      );
+    }
+    if (resolvedCategory.categoryId === 'topup_mobile') {
+      return (
+        <>
+          Validité régionale : cette recharge mobile s&apos;applique uniquement aux numéros de la région{' '}
+          <strong className="text-zinc-900">{reg}</strong>.
+        </>
+      );
+    }
+    if (resolvedCategory.categoryId === 'gift_cards') {
+      return (
+        <>
+          Validité régionale : cette carte cadeau fonctionne uniquement sur les comptes enregistrés dans la région{' '}
+          <strong className="text-zinc-900">{reg}</strong>.
+        </>
+      );
+    }
+    return (
+      <>
+        Zone / Région de validité : <strong className="text-zinc-900">{reg}</strong>.
+      </>
+    );
+  })();
 
   return (
     <div className="space-y-4">
       {/* Receipt Action Toolbar */}
       <div className="no-print space-y-2 bg-[#111216] border border-zinc-800 rounded-xl p-3">
-        <button
-          type="button"
-          onClick={() => void onSaveOrder()}
-          disabled={!canSave || isSaving}
-          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Save className="w-4 h-4" />
-          {isSaving ? 'Enregistrement...' : 'Enregistrer la commande'}
-        </button>
+        {!hideSaveButton && onSaveOrder && (
+          <button
+            type="button"
+            onClick={() => void onSaveOrder()}
+            disabled={!canSave || isSaving}
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Save className="w-4 h-4" />
+            {isSaving ? 'Enregistrement...' : 'Enregistrer la commande'}
+          </button>
+        )}
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <button
             type="button"
-            onClick={() => void downloadReceiptAsPng(form, dateLabel)}
+            onClick={() => void handleDownloadPng()}
             className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-medium bg-zinc-900 text-zinc-100 border border-zinc-700 hover:border-amber-500/50 hover:text-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
@@ -179,7 +297,7 @@ export const ReceiptPreview: React.FC<ReceiptPreviewProps> = ({
           </button>
           <button
             type="button"
-            onClick={handleCopySummary}
+            onClick={() => void handleCopySummary()}
             className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-medium bg-zinc-900 text-zinc-200 border border-zinc-700 hover:border-zinc-500 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {copiedWhatsapp ? (
@@ -191,7 +309,10 @@ export const ReceiptPreview: React.FC<ReceiptPreviewProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setIsEmailModalOpen(true)}
+            onClick={() => {
+              void triggerAutoSaveIfReady();
+              setIsEmailModalOpen(true);
+            }}
             className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-medium bg-zinc-900 text-zinc-200 border border-zinc-700 hover:border-amber-500/50 hover:text-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Mail className="w-3.5 h-3.5" />
@@ -199,7 +320,7 @@ export const ReceiptPreview: React.FC<ReceiptPreviewProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => void handlePrint()}
             aria-label="Imprimer ou enregistrer en PDF"
             className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-medium bg-zinc-900 text-zinc-200 border border-zinc-700 hover:border-zinc-500 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
@@ -229,8 +350,11 @@ export const ReceiptPreview: React.FC<ReceiptPreviewProps> = ({
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="space-y-1.5">
               <EtopupLogo variant="receipt" />
-              <p className="text-xs font-medium tracking-wide text-amber-400">
-                Reçu électronique · Carte cadeau numérique
+              <p
+                data-testid="receipt-category-subtitle"
+                className="text-xs font-medium tracking-wide text-amber-400"
+              >
+                Reçu électronique : {categoryLabel}
               </p>
             </div>
 
@@ -247,19 +371,34 @@ export const ReceiptPreview: React.FC<ReceiptPreviewProps> = ({
           </div>
 
           <div className="mt-4 pt-3 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-2">
-            <span
-              data-testid="receipt-status-badge"
-              style={{
-                color: statusVis.receiptTextColor,
-                backgroundColor: statusVis.receiptBgColor,
-                borderColor: statusVis.receiptBorderColor,
-              }}
-              className="inline-flex items-center px-2.5 py-1 rounded border font-mono text-xs font-bold tracking-wide"
-            >
-              STATUT : {form.paymentStatus}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                data-testid="receipt-status-badge"
+                style={{
+                  color: statusVis.receiptTextColor,
+                  backgroundColor: statusVis.receiptBgColor,
+                  borderColor: statusVis.receiptBorderColor,
+                }}
+                className="inline-flex items-center px-2.5 py-1 rounded border font-mono text-xs font-bold tracking-wide"
+              >
+                STATUT : {form.paymentStatus}
+              </span>
+              {fulfillmentBadge && (
+                <span
+                  className={`inline-flex items-center px-2 py-1 rounded border font-mono text-[11px] font-bold tracking-wide ${
+                    fulfillmentBadge.tone === 'emerald'
+                      ? 'bg-emerald-950/60 text-emerald-300 border-emerald-500/40'
+                      : fulfillmentBadge.tone === 'rose'
+                      ? 'bg-rose-950/60 text-rose-300 border-rose-500/40'
+                      : 'bg-amber-950/60 text-amber-300 border-amber-500/40'
+                  }`}
+                >
+                  {fulfillmentBadge.label}
+                </span>
+              )}
+            </div>
             <span className="text-xs text-zinc-400">
-              Mode : <strong className="text-zinc-200 font-medium">{form.paymentMethod}</strong>
+              Mode : <strong className="text-zinc-200 font-medium">{paymentMethodDisplay}</strong>
             </span>
           </div>
         </header>
@@ -305,7 +444,7 @@ export const ReceiptPreview: React.FC<ReceiptPreviewProps> = ({
             </div>
           </section>
 
-          {/* Gift Card Line Item */}
+          {/* Product Line Item */}
           <section className="space-y-2">
             <h3 className="text-xs font-semibold text-zinc-500 tracking-wide">
               Détails du produit numérique
@@ -314,7 +453,7 @@ export const ReceiptPreview: React.FC<ReceiptPreviewProps> = ({
               <div className="px-4 py-3 flex items-start justify-between gap-4">
                 <div className="space-y-0.5 min-w-0">
                   <div className="text-xs font-semibold text-amber-700">
-                    {form.brand.trim() || 'Marque non sélectionnée'}
+                    {form.brand.trim() || 'Plateforme non sélectionnée'}
                   </div>
                   <div data-testid="receipt-product-name" className="font-semibold text-zinc-950">
                     {form.productName.trim() || 'Produit non renseigné'}
@@ -359,22 +498,30 @@ export const ReceiptPreview: React.FC<ReceiptPreviewProps> = ({
                       </span>
                     </div>
                   )}
+                  {cleanDiscount > 0 && (
+                    <div className="flex items-center justify-between text-emerald-700 font-medium">
+                      <span>{promoCode ? `Remise promo (${promoCode})` : 'Remise promo'}</span>
+                      <span className="font-mono tabular-nums">
+                        -{formatMoney(cleanDiscount, form.saleCurrency)}
+                      </span>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
           </section>
 
-          {/* Gift Card Activation Code Panel (professional display) */}
+          {/* Activation Code / PIN Panel */}
           {hasGiftCodeOnReceipt && (
             <section
-              aria-label="Code d'activation de la carte cadeau"
+              aria-label="Code d'activation ou PIN"
               data-testid="receipt-gift-code-panel"
               className="bg-amber-50/80 border border-amber-400/70 rounded-lg px-4 py-3 space-y-1.5"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-amber-900">
                   <KeyRound className="w-3.5 h-3.5 text-amber-700" />
-                  CODE D'ACTIVATION / PIN
+                  CODE D&apos;ACTIVATION / PIN
                 </span>
                 <button
                   type="button"
@@ -394,7 +541,7 @@ export const ReceiptPreview: React.FC<ReceiptPreviewProps> = ({
                   )}
                 </button>
               </div>
-              <div className="font-mono text-base sm:text-lg font-bold tracking-widest text-zinc-950 bg-white border border-amber-300/80 rounded px-3 py-2 text-center select-all">
+              <div className="font-mono text-base sm:text-lg font-bold tracking-widest text-zinc-950 bg-white border border-amber-300/80 rounded px-3 py-2 text-center select-all break-all">
                 {form.giftCardCode.trim()}
               </div>
             </section>
@@ -409,7 +556,7 @@ export const ReceiptPreview: React.FC<ReceiptPreviewProps> = ({
               data-testid="receipt-total-amount"
               className="font-mono text-2xl font-bold text-white tabular-nums"
             >
-              {formatMoney(totals.totalAmount, form.saleCurrency)}
+              {formatMoney(finalTotal, form.saleCurrency)}
             </span>
           </div>
 
@@ -417,7 +564,7 @@ export const ReceiptPreview: React.FC<ReceiptPreviewProps> = ({
           <section className="space-y-1.5 text-xs border-t border-zinc-200 pt-4">
             <div className="flex items-center justify-between gap-4">
               <span className="text-zinc-500">Moyen de paiement</span>
-              <span className="font-semibold text-zinc-900">{form.paymentMethod}</span>
+              <span className="font-semibold text-zinc-900">{paymentMethodDisplay}</span>
             </div>
             {form.paymentReference.trim() && (
               <div className="flex items-center justify-between gap-4">
@@ -490,21 +637,23 @@ export const ReceiptPreview: React.FC<ReceiptPreviewProps> = ({
                   QR Code E-Wallet E-TOPUP
                 </div>
                 <p className="text-[11px] text-zinc-600 leading-relaxed">
-                  Scannez ce QR Code pour enregistrer la carte cadeau
+                  Scannez ce QR Code pour enregistrer ce reçu
                   {hasGiftCodeOnReceipt ? ' et son code ' : ' '}
                   dans votre espace E-Wallet.
                 </p>
-                <div className="no-print pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => void onAddToWallet(buildWalletQrPayload(form))}
-                    disabled={!form.productName.trim()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold bg-[#0D0E12] text-amber-400 border border-amber-500/50 hover:bg-zinc-900 disabled:opacity-45 cursor-pointer"
-                  >
-                    <Wallet className="w-3.5 h-3.5" />
-                    {isInWallet ? 'Dans le E-Wallet' : 'Ajouter au E-Wallet'}
-                  </button>
-                </div>
+                {!hideWalletAction && onAddToWallet && (
+                  <div className="no-print pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => void onAddToWallet(buildWalletQrPayload(form))}
+                      disabled={!form.productName.trim()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold bg-[#0D0E12] text-amber-400 border border-amber-500/50 hover:bg-zinc-900 disabled:opacity-45 cursor-pointer"
+                    >
+                      <Wallet className="w-3.5 h-3.5" />
+                      {isInWallet ? 'Dans le E-Wallet' : 'Ajouter au E-Wallet'}
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           </section>
@@ -513,8 +662,7 @@ export const ReceiptPreview: React.FC<ReceiptPreviewProps> = ({
           <footer className="space-y-2 text-center">
             {form.receiptOptions.showRegionNotice && form.region.trim() && (
               <p className="text-xs text-zinc-600 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
-                Validité régionale : cette carte cadeau fonctionne uniquement sur les comptes enregistrés dans la région{' '}
-                <strong className="text-zinc-900">{form.region.trim()}</strong>.
+                {regionValiditySentence}
               </p>
             )}
             {form.receiptOptions.customFooterNote.trim() && (

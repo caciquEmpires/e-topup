@@ -3,6 +3,7 @@ import type { User } from 'firebase/auth';
 import {
   Award,
   Check,
+  Clock,
   Copy,
   Gift,
   ShieldCheck,
@@ -23,6 +24,10 @@ import type {
 import {
   computeLoyaltyConversionCredit,
   formatCurrencyAmount,
+  getClientLoyaltyPointsByCurrency,
+  getReferralWindowRemaining,
+  MIN_LOYALTY_REDEEM_POINTS,
+  roundForCurrency,
   WALLET_CURRENCIES,
 } from '../../utils/clientMath';
 import { t } from '../../utils/i18n';
@@ -79,8 +84,16 @@ export const ClientRewardsView: React.FC<ClientRewardsViewProps> = ({
     );
   }
 
+  const ptsPerUnit = settings.loyaltyRedeemPtsPerUnit > 0 ? settings.loyaltyRedeemPtsPerUnit : 100;
+  const cashbackPct = settings.loyaltyCashbackPercent ?? 1;
+  const bonusUsd = settings.referralBonusUsd > 0 ? settings.referralBonusUsd : 0.1;
+  const minOrderUsd = settings.referralMinOrderUsd > 0 ? settings.referralMinOrderUsd : 10;
+  const windowDays = settings.referralWindowDays > 0 ? settings.referralWindowDays : 7;
+
+  const availablePtsForCurrency = getClientLoyaltyPointsByCurrency(profile, currency);
   const ptsNum = Math.floor(Number(pointsInput) || 0);
   const creditPreview = computeLoyaltyConversionCredit(ptsNum, currency, settings);
+  const referralWindow = getReferralWindowRemaining(profile.createdAtIso, Date.now(), windowDays);
 
   const handleConvert = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -90,11 +103,11 @@ export const ClientRewardsView: React.FC<ClientRewardsViewProps> = ({
       setErrorMsg(t(lang, 'offlineNotice'));
       return;
     }
-    if (ptsNum < 100 || ptsNum > profile.loyaltyPoints) {
+    if (ptsNum < MIN_LOYALTY_REDEEM_POINTS || ptsNum > availablePtsForCurrency) {
       setErrorMsg(
         lang === 'es'
-          ? 'Ingresa un mínimo de 100 puntos disponibles.'
-          : 'Veuillez saisir au minimum 100 points disponibles.'
+          ? `Ingresa un mínimo de ${MIN_LOYALTY_REDEEM_POINTS} puntos disponibles en ${currency}.`
+          : `Veuillez saisir au minimum ${MIN_LOYALTY_REDEEM_POINTS} points disponibles en ${currency}.`
       );
       return;
     }
@@ -105,15 +118,15 @@ export const ClientRewardsView: React.FC<ClientRewardsViewProps> = ({
       const credited = await convertLoyaltyPointsAtomic({
         uid: user.uid,
         pointsToRedeem: ptsNum,
-        currentLoyaltyPoints: profile.loyaltyPoints,
+        currentCurrencyLoyaltyPoints: availablePtsForCurrency,
         currency,
         currentWalletBalance: currentBal,
         settings,
       });
       setFeedback(
         lang === 'es'
-          ? `¡Conversión exitosa! Se acreditaron ${formatCurrencyAmount(credited, currency, lang)} en tu billetera.`
-          : `Conversion réussie ! ${formatCurrencyAmount(credited, currency, lang)} crédités sur votre portefeuille.`
+          ? `¡Conversión exitosa! Se acreditaron ${formatCurrencyAmount(credited, currency, lang)} en tu billetera ${currency}.`
+          : `Conversion réussie ! ${formatCurrencyAmount(credited, currency, lang)} crédités sur votre portefeuille ${currency}.`
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erreur conversion.');
@@ -168,22 +181,58 @@ export const ClientRewardsView: React.FC<ClientRewardsViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="bg-white dark:bg-[#111216] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="font-display text-xl font-bold text-zinc-950 dark:text-white flex items-center gap-2.5">
-            <Award className="w-5 h-5 text-amber-500" />
-            <span>{t(lang, 'rewardsTitle')}</span>
-          </h1>
-          <p className="text-xs text-zinc-600 dark:text-zinc-400">{t(lang, 'rewardsSubtitle')}</p>
+      {/* Header + 3 independent per-currency loyalty balances */}
+      <div className="bg-white dark:bg-[#111216] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h1 className="font-display text-xl font-bold text-zinc-950 dark:text-white flex items-center gap-2.5">
+              <Award className="w-5 h-5 text-amber-500" />
+              <span>{t(lang, 'rewardsTitle')}</span>
+            </h1>
+            <p className="text-xs text-zinc-600 dark:text-zinc-400">
+              {lang === 'es'
+                ? `Gana ${cashbackPct}% en cada compra en su propia divisa (100 USD → 1 USD, 100 HTG → 1 HTG, 100 DOP → 1 DOP).`
+                : `Cumulez ${cashbackPct}% sur chaque achat dans sa devise exacte (100 USD → 1 USD, 100 HTG → 1 HTG, 100 DOP → 1 DOP).`}
+            </p>
+          </div>
+          <span className="text-[11px] font-mono font-semibold px-3 py-1 rounded-lg bg-amber-500/12 border border-amber-500/30 text-amber-700 dark:text-amber-300">
+            {cashbackPct}% CASHBACK · {ptsPerUnit} PTS = 1,00
+          </span>
         </div>
 
-        <div className="bg-amber-500/12 border border-amber-500/35 rounded-xl px-4 py-2.5 text-right tabular-nums">
-          <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
-            {t(lang, 'loyaltyBalanceLabel')}
-          </p>
-          <p className="font-mono text-2xl font-bold text-zinc-950 dark:text-white">
-            {profile.loyaltyPoints} PTS
-          </p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {WALLET_CURRENCIES.map((cur) => {
+            const pts = getClientLoyaltyPointsByCurrency(profile, cur);
+            const value = roundForCurrency(pts / ptsPerUnit, cur);
+            const isSelected = currency === cur;
+            return (
+              <button
+                key={cur}
+                type="button"
+                onClick={() => setCurrency(cur)}
+                className={`text-left rounded-xl p-4 border transition-colors cursor-pointer tabular-nums ${
+                  isSelected
+                    ? 'bg-amber-500/12 border-amber-500/60'
+                    : 'bg-zinc-50 dark:bg-[#09090B] border-zinc-200 dark:border-zinc-800 hover:border-zinc-400 dark:hover:border-zinc-700'
+                }`}
+              >
+                <div className="flex items-center justify-between text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">
+                  <span>
+                    {t(lang, 'loyaltyBalanceLabel')} · {cur}
+                  </span>
+                  <span className="font-mono text-amber-600 dark:text-amber-400">{cur}</span>
+                </div>
+                <div className="mt-1 flex items-baseline justify-between gap-2">
+                  <span className="font-mono text-xl font-bold text-zinc-950 dark:text-white">
+                    {pts} PTS
+                  </span>
+                  <span className="font-mono text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                    = {formatCurrencyAmount(value, cur, lang)}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -206,7 +255,7 @@ export const ClientRewardsView: React.FC<ClientRewardsViewProps> = ({
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Points Converter */}
+        {/* Points Converter (strictly matching currency) */}
         <form
           onSubmit={(e) => void handleConvert(e)}
           className="bg-white dark:bg-[#111216] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4"
@@ -218,19 +267,30 @@ export const ClientRewardsView: React.FC<ClientRewardsViewProps> = ({
 
           <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
             {lang === 'es'
-              ? `Tasa actual: ${settings.loyaltyEarnPerUsd} pts / 1 USD · Canje: ${settings.loyaltyRedeemPtsPerUsd} pts = 1 USD`
-              : `Taux actuel : ${settings.loyaltyEarnPerUsd} pts / 1 USD · Échange : ${settings.loyaltyRedeemPtsPerUsd} pts = 1 USD`}
+              ? `Regla ${currency}: ${cashbackPct}% en compras · Canje estricto ${ptsPerUnit} pts ${currency} = 1,00 ${currency} (mín. ${MIN_LOYALTY_REDEEM_POINTS} pts).`
+              : `Règle ${currency} : ${cashbackPct}% sur vos achats · Échange strict ${ptsPerUnit} pts ${currency} = 1,00 ${currency} (min. ${MIN_LOYALTY_REDEEM_POINTS} pts).`}
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                {t(lang, 'pointsToConvertLabel')}
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                  {t(lang, 'pointsToConvertLabel')}
+                </label>
+                {availablePtsForCurrency >= MIN_LOYALTY_REDEEM_POINTS && (
+                  <button
+                    type="button"
+                    onClick={() => setPointsInput(String(availablePtsForCurrency))}
+                    className="text-[11px] font-mono font-semibold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
+                  >
+                    Max ({availablePtsForCurrency})
+                  </button>
+                )}
+              </div>
               <input
                 type="number"
-                min={100}
-                step={10}
+                min={MIN_LOYALTY_REDEEM_POINTS}
+                step={1}
                 value={pointsInput}
                 onChange={(e) => setPointsInput(e.target.value)}
                 className="w-full bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 text-sm font-mono text-zinc-950 dark:text-white"
@@ -248,7 +308,7 @@ export const ClientRewardsView: React.FC<ClientRewardsViewProps> = ({
               >
                 {WALLET_CURRENCIES.map((c) => (
                   <option key={c} value={c}>
-                    {c}
+                    {c} ({getClientLoyaltyPointsByCurrency(profile, c)} pts)
                   </option>
                 ))}
               </select>
@@ -257,7 +317,7 @@ export const ClientRewardsView: React.FC<ClientRewardsViewProps> = ({
 
           <div className="bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg p-3.5 flex items-center justify-between text-xs tabular-nums">
             <span className="text-zinc-600 dark:text-zinc-400">
-              {lang === 'es' ? 'Crédito estimado:' : 'Crédit estimé :'}
+              {lang === 'es' ? `Crédito a billetera ${currency}:` : `Crédit vers portefeuille ${currency} :`}
             </span>
             <span className="font-mono text-base font-bold text-emerald-600 dark:text-emerald-400">
               +{formatCurrencyAmount(creditPreview, currency, lang)}
@@ -266,7 +326,11 @@ export const ClientRewardsView: React.FC<ClientRewardsViewProps> = ({
 
           <button
             type="submit"
-            disabled={converting || ptsNum < 100 || ptsNum > profile.loyaltyPoints}
+            disabled={
+              converting ||
+              ptsNum < MIN_LOYALTY_REDEEM_POINTS ||
+              ptsNum > availablePtsForCurrency
+            }
             className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 disabled:opacity-40 cursor-pointer"
           >
             {converting ? '...' : t(lang, 'convertBtn')}
@@ -275,10 +339,21 @@ export const ClientRewardsView: React.FC<ClientRewardsViewProps> = ({
 
         {/* Referral Box */}
         <div className="bg-white dark:bg-[#111216] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
-          <div className="flex items-center gap-2 font-display text-base font-bold text-zinc-950 dark:text-white">
-            <Users className="w-4 h-4 text-amber-500" />
-            <h2>{t(lang, 'referralTitle')}</h2>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-display text-base font-bold text-zinc-950 dark:text-white">
+              <Users className="w-4 h-4 text-amber-500" />
+              <h2>{t(lang, 'referralTitle')}</h2>
+            </div>
+            <span className="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+              +{bonusUsd.toFixed(2)} USD / filleul
+            </span>
           </div>
+
+          <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+            {lang === 'es'
+              ? `Gana ${bonusUsd.toFixed(2)} USD (${Math.round(bonusUsd * 100)} pts USD) por cada persona que refieras y que realice un pedido superior a ${minOrderUsd} USD dentro de los ${windowDays} días siguientes a su registro.`
+              : `Gagnez ${bonusUsd.toFixed(2)} USD (${Math.round(bonusUsd * 100)} pts USD) pour chaque personne parrainée qui passe une commande de plus de ${minOrderUsd} USD dans les ${windowDays} jours suivant son inscription.`}
+          </p>
 
           <div className="bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 space-y-2">
             <p className="text-xs font-semibold text-zinc-500">{t(lang, 'myReferralCodeLabel')}</p>
@@ -298,13 +373,31 @@ export const ClientRewardsView: React.FC<ClientRewardsViewProps> = ({
           </div>
 
           {profile.referredByUid ? (
-            <div className="p-3.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
-              <Gift className="w-4 h-4 shrink-0" />
-              <span>
-                {lang === 'es'
-                  ? `Referido vinculado: ${profile.referredByUid} (bono procesado tras compra validada).`
-                  : `Parrain enregistré : ${profile.referredByUid} (bonus validé après premier achat).`}
-              </span>
+            <div className="p-3.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-700 dark:text-emerald-300 space-y-1.5">
+              <div className="flex items-center gap-2 font-semibold">
+                <Gift className="w-4 h-4 shrink-0" />
+                <span>
+                  {lang === 'es'
+                    ? `Referido vinculado: ${profile.referredByUid}`
+                    : `Parrain enregistré : ${profile.referredByUid}`}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 text-[11px] opacity-90">
+                <Clock className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {profile.referralRewarded
+                    ? lang === 'es'
+                      ? `Bono de ${bonusUsd.toFixed(2)} USD ya otorgado a tu padrino.`
+                      : `Bonus de ${bonusUsd.toFixed(2)} USD déjà attribué à votre parrain.`
+                    : referralWindow.withinWindow
+                    ? lang === 'es'
+                      ? `Quedan ${referralWindow.daysLeft}d (${referralWindow.hoursLeft}h) para realizar un pedido > ${minOrderUsd} USD y activar el bono de ${bonusUsd.toFixed(2)} USD.`
+                      : `Il reste ${referralWindow.daysLeft}j (${referralWindow.hoursLeft}h) pour passer une commande > ${minOrderUsd} USD et déclencher le bonus de ${bonusUsd.toFixed(2)} USD.`
+                    : lang === 'es'
+                    ? `Plazo de ${windowDays} días expirado para el bono de referido.`
+                    : `Délai de ${windowDays} jours expiré pour déclencher le bonus de parrainage.`}
+                </span>
+              </div>
             </div>
           ) : (
             <form onSubmit={(e) => void handleClaimReferral(e)} className="space-y-2.5">

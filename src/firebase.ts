@@ -11,18 +11,29 @@ import {
   deleteDoc,
   doc,
   getDoc,
-  getDocFromServer,
   getFirestore,
+  initializeFirestore,
+  limit,
   onSnapshot,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   query,
   serverTimestamp,
   setDoc,
   Timestamp,
   updateDoc,
   where,
+  type Firestore,
   type Unsubscribe,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
+import {
+  recordFirestoreDelete,
+  recordFirestoreError,
+  recordFirestoreRead,
+  recordFirestoreWrite,
+  registerActiveFirestoreListener,
+} from './utils/firestoreMetrics';
 import type {
   CatalogItem,
   PaymentMethod,
@@ -33,7 +44,24 @@ import type {
 } from './types/receipt';
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+
+function createPersistentFirestore(): Firestore {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+}
+
+export const db = createPersistentFirestore();
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 
@@ -63,11 +91,28 @@ export interface FirestoreErrorInfo {
   };
 }
 
+export function isFirestoreQuotaError(error: unknown): boolean {
+  if (!error) return false;
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code ?? '')
+      : '';
+  const msg = error instanceof Error ? error.message : String(error);
+  return (
+    code === 'resource-exhausted' ||
+    msg.toLowerCase().includes('quota') ||
+    msg.toLowerCase().includes('resource-exhausted')
+  );
+}
+
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null
 ): never {
+  if (isFirestoreQuotaError(error)) {
+    throw error instanceof Error ? error : new Error(String(error));
+  }
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
@@ -89,17 +134,7 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-export async function testConnection(): Promise<void> {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
-  }
-}
-
-testConnection();
+// Startup testConnection() removed in Étape 1 to avoid forced server read on every page load.
 
 export async function signInWithGooglePopup(): Promise<User> {
   const cred = await signInWithPopup(auth, googleProvider);
@@ -120,10 +155,20 @@ function clampStr(val: string | undefined | null, maxLen: number): string {
 }
 
 export async function ensureUserProfile(user: User): Promise<void> {
+  const sessionKey = `etopup_user_ensured_${user.uid}`;
+  try {
+    if (sessionStorage.getItem(sessionKey) === '1') {
+      return;
+    }
+  } catch {
+    // Ignore sessionStorage unavailable
+  }
+
   const path = `users/${user.uid}`;
   const ref = doc(db, 'users', user.uid);
   try {
     const snap = await getDoc(ref);
+    recordFirestoreRead('users', 1, 'ensureUserProfile');
     if (!snap.exists()) {
       await setDoc(ref, {
         uid: user.uid,
@@ -133,8 +178,18 @@ export async function ensureUserProfile(user: User): Promise<void> {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      recordFirestoreWrite('users', 1, 'ensureUserProfile');
+    }
+    try {
+      sessionStorage.setItem(sessionKey, '1');
+    } catch {
+      // Ignore storage errors
     }
   } catch (error) {
+    recordFirestoreError('users', isFirestoreQuotaError(error), 'ensureUserProfile');
+    if (isFirestoreQuotaError(error)) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
@@ -147,11 +202,16 @@ export function subscribeCatalogItems(
   const path = `users/${userId}/catalogItems`;
   const q = query(
     collection(db, 'users', userId, 'catalogItems'),
-    where('ownerId', '==', userId)
+    where('ownerId', '==', userId),
+    limit(300)
   );
-  return onSnapshot(
+  const release = registerActiveFirestoreListener('subscribeCatalogItems');
+  const unsub = onSnapshot(
     q,
     (snapshot) => {
+      if (!snapshot.metadata.fromCache) {
+        recordFirestoreRead('catalogItems', snapshot.docChanges().length || snapshot.size, 'subscribeCatalogItems');
+      }
       const items: CatalogItem[] = snapshot.docs.map((d) => {
         const data = d.data();
         return {
@@ -170,6 +230,11 @@ export function subscribeCatalogItems(
       onData(items);
     },
     (error) => {
+      recordFirestoreError('catalogItems', isFirestoreQuotaError(error), 'subscribeCatalogItems');
+      if (isFirestoreQuotaError(error)) {
+        onError(error instanceof Error ? error : new Error(String(error)));
+        return;
+      }
       try {
         handleFirestoreError(error, OperationType.LIST, path);
       } catch (wrapped) {
@@ -177,6 +242,10 @@ export function subscribeCatalogItems(
       }
     }
   );
+  return () => {
+    unsub();
+    release();
+  };
 }
 
 export async function upsertCatalogItemInFirestore(
@@ -189,6 +258,7 @@ export async function upsertCatalogItemInFirestore(
 
   try {
     const existingSnap = await getDoc(ref);
+    recordFirestoreRead('catalogItems', 1, 'upsertCatalogItem');
     if (existingSnap.exists()) {
       await updateDoc(ref, {
         brand: clampStr(item.brand, 80) || 'Autre',
@@ -200,6 +270,7 @@ export async function upsertCatalogItemInFirestore(
         sellingPrice: item.sellingPrice,
         updatedAt: serverTimestamp(),
       });
+      recordFirestoreWrite('catalogItems', 1, 'upsertCatalogItem');
     } else {
       await setDoc(ref, {
         ownerId: userId,
@@ -214,8 +285,10 @@ export async function upsertCatalogItemInFirestore(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      recordFirestoreWrite('catalogItems', 1, 'upsertCatalogItem');
     }
   } catch (error) {
+    recordFirestoreError('catalogItems', isFirestoreQuotaError(error), 'upsertCatalogItem');
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
@@ -228,7 +301,9 @@ export async function deleteCatalogItemInFirestore(
   const path = `users/${userId}/catalogItems/${safeId}`;
   try {
     await deleteDoc(doc(db, 'users', userId, 'catalogItems', safeId));
+    recordFirestoreDelete('catalogItems', 1, 'deleteCatalogItem');
   } catch (error) {
+    recordFirestoreError('catalogItems', isFirestoreQuotaError(error), 'deleteCatalogItem');
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
@@ -249,11 +324,16 @@ export function subscribeOrders(
   const path = `users/${userId}/orders`;
   const q = query(
     collection(db, 'users', userId, 'orders'),
-    where('ownerId', '==', userId)
+    where('ownerId', '==', userId),
+    limit(200)
   );
-  return onSnapshot(
+  const release = registerActiveFirestoreListener('subscribeOrders');
+  const unsub = onSnapshot(
     q,
     (snapshot) => {
+      if (!snapshot.metadata.fromCache) {
+        recordFirestoreRead('orders', snapshot.docChanges().length || snapshot.size, 'subscribeOrders');
+      }
       const orders: SavedOrder[] = snapshot.docs.map((d) => {
         const data = d.data();
         return {
@@ -296,6 +376,11 @@ export function subscribeOrders(
       onData(orders);
     },
     (error) => {
+      recordFirestoreError('orders', isFirestoreQuotaError(error), 'subscribeOrders');
+      if (isFirestoreQuotaError(error)) {
+        onError(error instanceof Error ? error : new Error(String(error)));
+        return;
+      }
       try {
         handleFirestoreError(error, OperationType.LIST, path);
       } catch (wrapped) {
@@ -303,33 +388,90 @@ export function subscribeOrders(
       }
     }
   );
+  return () => {
+    unsub();
+    release();
+  };
 }
 
-export async function saveOrderToFirestore(userId: string, order: SavedOrder): Promise<void> {
+export async function saveOrderToFirestore(
+  userId: string,
+  order: SavedOrder,
+  existingOrder?: SavedOrder | null
+): Promise<void> {
   const orderId = sanitizeDocId(order.id);
   const path = `users/${userId}/orders/${orderId}`;
   const ref = doc(db, 'users', userId, 'orders', orderId);
 
+  const safeReceiptNumber = clampStr(order.receiptNumber, 64) || `ETP-${Date.now().toString().slice(-6)}`;
+  const safeCustomerName = clampStr(order.customerName, 120) || 'Client E-TOPUP';
+  const safeBrand = clampStr(order.brand, 80) || 'E-TOPUP';
+  const safeProductName = clampStr(order.productName, 140) || 'Produit numérique';
+  const safeCurrency = clampStr(order.currency, 12) || 'USD';
+  const safeRegion = clampStr(order.region, 80) || 'Global';
+  const safeSaleCurrency = clampStr(order.saleCurrency, 12) || 'USD';
+
   try {
+    if (existingOrder) {
+      if (
+        existingOrder.paymentStatus === 'ANNULÉ' ||
+        existingOrder.paymentStatus === 'REMBOURSÉ'
+      ) {
+        await updateDoc(ref, {
+          note: clampStr(order.note, 500),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await updateDoc(ref, {
+          paymentStatus: order.paymentStatus,
+          paymentMethod: order.paymentMethod,
+          paymentReference: clampStr(order.paymentReference, 120),
+          note: clampStr(order.note, 500),
+          customerName: safeCustomerName,
+          customerWhatsapp: clampStr(order.customerWhatsapp, 40),
+          customerEmail: clampStr(order.customerEmail, 254),
+          customerOrderId: clampStr(order.customerOrderId, 80),
+          giftCardCode: clampStr(order.giftCardCode, 140),
+          showSupplierRef: Boolean(order.showSupplierRef),
+          showRegionNotice: Boolean(order.showRegionNotice),
+          showWhatsappContact: Boolean(order.showWhatsappContact),
+          showUnitBreakdown: Boolean(order.showUnitBreakdown),
+          showGiftCardCode: Boolean(order.showGiftCardCode),
+          customFooterNote: clampStr(order.customFooterNote, 240),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      recordFirestoreWrite('orders', 1, 'saveOrderToFirestore');
+      return;
+    }
+
     await setDoc(ref, {
       ownerId: userId,
-      receiptNumber: clampStr(order.receiptNumber, 64),
-      customerName: clampStr(order.customerName, 120),
+      receiptNumber: safeReceiptNumber,
+      customerName: safeCustomerName,
       customerWhatsapp: clampStr(order.customerWhatsapp, 40),
       customerEmail: clampStr(order.customerEmail, 254),
       customerOrderId: clampStr(order.customerOrderId, 80),
-      brand: clampStr(order.brand, 80),
-      productName: clampStr(order.productName, 140),
-      faceValue: order.faceValue,
-      currency: clampStr(order.currency, 12),
-      region: clampStr(order.region, 80),
-      quantity: Math.max(1, Math.min(1000, Math.round(order.quantity))),
+      brand: safeBrand,
+      productName: safeProductName,
+      faceValue:
+        typeof order.faceValue === 'number' && Number.isFinite(order.faceValue) && order.faceValue >= 0
+          ? order.faceValue
+          : null,
+      currency: safeCurrency,
+      region: safeRegion,
+      quantity: Math.max(1, Math.min(1000, Math.round(order.quantity || 1))),
       giftCardCode: clampStr(order.giftCardCode, 140),
-      supplierPurchasePrice: order.supplierPurchasePrice,
-      unitSellingPrice: Math.max(0, order.unitSellingPrice),
-      extraFees: Math.max(0, order.extraFees),
-      totalAmount: Math.max(0, order.totalAmount),
-      saleCurrency: clampStr(order.saleCurrency, 12) || 'USD',
+      supplierPurchasePrice:
+        typeof order.supplierPurchasePrice === 'number' &&
+        Number.isFinite(order.supplierPurchasePrice) &&
+        order.supplierPurchasePrice >= 0
+          ? order.supplierPurchasePrice
+          : null,
+      unitSellingPrice: Math.max(0, Number.isFinite(order.unitSellingPrice) ? order.unitSellingPrice : 0),
+      extraFees: Math.max(0, Number.isFinite(order.extraFees) ? order.extraFees : 0),
+      totalAmount: Math.max(0, Number.isFinite(order.totalAmount) ? order.totalAmount : 0),
+      saleCurrency: safeSaleCurrency,
       paymentMethod: order.paymentMethod,
       paymentStatus: order.paymentStatus,
       paymentReference: clampStr(order.paymentReference, 120),
@@ -345,8 +487,10 @@ export async function saveOrderToFirestore(userId: string, order: SavedOrder): P
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    recordFirestoreWrite('orders', 1, 'saveOrderToFirestore');
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
+    recordFirestoreError('orders', isFirestoreQuotaError(error), 'saveOrderToFirestore');
+    handleFirestoreError(error, existingOrder ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
 
@@ -362,7 +506,9 @@ export async function updateOrderStatusInFirestore(
       paymentStatus,
       updatedAt: serverTimestamp(),
     });
+    recordFirestoreWrite('orders', 1, 'updateOrderStatus');
   } catch (error) {
+    recordFirestoreError('orders', isFirestoreQuotaError(error), 'updateOrderStatus');
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
@@ -372,7 +518,9 @@ export async function deleteOrderFromFirestore(userId: string, orderId: string):
   const path = `users/${userId}/orders/${safeId}`;
   try {
     await deleteDoc(doc(db, 'users', userId, 'orders', safeId));
+    recordFirestoreDelete('orders', 1, 'deleteOrder');
   } catch (error) {
+    recordFirestoreError('orders', isFirestoreQuotaError(error), 'deleteOrder');
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
@@ -385,11 +533,16 @@ export function subscribeWalletCards(
   const path = `users/${userId}/walletCards`;
   const q = query(
     collection(db, 'users', userId, 'walletCards'),
-    where('ownerId', '==', userId)
+    where('ownerId', '==', userId),
+    limit(150)
   );
-  return onSnapshot(
+  const release = registerActiveFirestoreListener('subscribeWalletCards');
+  const unsub = onSnapshot(
     q,
     (snapshot) => {
+      if (!snapshot.metadata.fromCache) {
+        recordFirestoreRead('walletCards', snapshot.docChanges().length || snapshot.size, 'subscribeWalletCards');
+      }
       const cards: WalletCard[] = snapshot.docs.map((d) => {
         const data = d.data();
         return {
@@ -411,6 +564,11 @@ export function subscribeWalletCards(
       onData(cards);
     },
     (error) => {
+      recordFirestoreError('walletCards', isFirestoreQuotaError(error), 'subscribeWalletCards');
+      if (isFirestoreQuotaError(error)) {
+        onError(error instanceof Error ? error : new Error(String(error)));
+        return;
+      }
       try {
         handleFirestoreError(error, OperationType.LIST, path);
       } catch (wrapped) {
@@ -418,6 +576,10 @@ export function subscribeWalletCards(
       }
     }
   );
+  return () => {
+    unsub();
+    release();
+  };
 }
 
 export async function addWalletCardInFirestore(
@@ -443,7 +605,9 @@ export async function addWalletCardInFirestore(
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    recordFirestoreWrite('walletCards', 1, 'addWalletCard');
   } catch (error) {
+    recordFirestoreError('walletCards', isFirestoreQuotaError(error), 'addWalletCard');
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
@@ -460,7 +624,9 @@ export async function updateWalletCardStatusInFirestore(
       status,
       updatedAt: serverTimestamp(),
     });
+    recordFirestoreWrite('walletCards', 1, 'updateWalletCardStatus');
   } catch (error) {
+    recordFirestoreError('walletCards', isFirestoreQuotaError(error), 'updateWalletCardStatus');
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
@@ -473,7 +639,9 @@ export async function deleteWalletCardFromFirestore(
   const path = `users/${userId}/walletCards/${safeId}`;
   try {
     await deleteDoc(doc(db, 'users', userId, 'walletCards', safeId));
+    recordFirestoreDelete('walletCards', 1, 'deleteWalletCard');
   } catch (error) {
+    recordFirestoreError('walletCards', isFirestoreQuotaError(error), 'deleteWalletCard');
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }

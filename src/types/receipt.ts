@@ -35,6 +35,7 @@ export interface GiftCardOrderForm {
   customerOrderId: string;
   catalogItemId: string;
   isManualProduct: boolean;
+  category?: string;
   brand: string;
   productName: string;
   faceValue: string;
@@ -62,6 +63,7 @@ export interface SavedOrder {
   customerWhatsapp: string;
   customerEmail: string;
   customerOrderId: string;
+  category?: string;
   brand: string;
   productName: string;
   faceValue: number | null;
@@ -106,6 +108,7 @@ export interface WalletCard {
 }
 
 export interface ScanExtractionResult {
+  category?: string | null;
   brand: string | null;
   productName: string | null;
   faceValue: number | null;

@@ -120,7 +120,7 @@ export function mergeImportedRowsIntoCatalog(
 const SCAN_FIELD_LABELS: Record<
   keyof Omit<
     ScanExtractionResult,
-    'supplierNotice' | 'uncertainFields' | 'missingFields' | 'confidenceNotes'
+    'category' | 'supplierNotice' | 'uncertainFields' | 'missingFields' | 'confidenceNotes'
   >,
   string
 > = {

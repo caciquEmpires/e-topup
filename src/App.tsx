@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
+import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import { Eye, LogIn, LogOut, Store } from 'lucide-react';
-import { AdminOperationsView } from './components/admin/AdminOperationsView';
+import { AdminOperationsView, type AdminSubTab } from './components/admin/AdminOperationsView';
 import { CatalogManagerView } from './components/CatalogManagerView';
 import { ClientPortal, type ClientTab } from './components/client/ClientPortal';
 import { EtopupLogo } from './components/EtopupLogo';
@@ -25,6 +26,7 @@ import {
   deleteOrderFromFirestore,
   deleteWalletCardFromFirestore,
   ensureUserProfile,
+  isFirestoreQuotaError,
   saveOrderToFirestore,
   signInWithGooglePopup,
   signOutUser,
@@ -37,8 +39,14 @@ import {
 } from './firebase';
 import {
   ensureClientProfileAndWallets,
-  seedStorefrontDataAdmin,
-  subscribeAdminHexzCatalog,
+  fetchAdminHexzCatalogOnce,
+  invalidateStorefrontCache,
+  loadCatalogOffersPage,
+  loadClientHomeShowcaseCached,
+  loadDepositMethodsCached,
+  loadPlatformOffersCached,
+  loadPublicPlatformsCached,
+  loadPublicStorefrontCached,
   subscribeAllClientsAdmin,
   subscribeClientDeposits,
   subscribeClientLedger,
@@ -47,10 +55,7 @@ import {
   subscribeClientProfile,
   subscribeClientSessions,
   subscribeClientWallets,
-  subscribeDepositMethods,
   subscribePromoCodesAdmin,
-  subscribePublicCatalog,
-  subscribePublicPlatforms,
   subscribeStoreSettings,
   updateClientPreferences,
 } from './services/clientFirestore';
@@ -90,6 +95,8 @@ import { WALLET_CURRENCIES } from './utils/clientMath';
 import { reconcilePublicPlatformsFromCatalog } from './utils/catalogNormalization';
 import {
   mergeHexzCatalogIntoStore,
+  type HexzLikesOrder,
+  type HexzOrderDetail,
   type HexzStatusPayload,
 } from './utils/hexzApi';
 import { fetchHexzCatalog, fetchHexzStatus } from './utils/hexzClient';
@@ -100,7 +107,29 @@ import {
   parseOptionalNumber,
   validateOrderForm,
 } from './utils/orderMath';
+import {
+  buildSavedOrderFromHexzLikesOrder,
+  buildSavedOrderFromHexzOrder,
+} from './utils/receiptCategory';
 import { decodeWalletQrString, type WalletQrPayload } from './utils/walletQr';
+import {
+  readDepositMethodsIdbCache,
+  readHomeShowcaseIdbCache,
+  readPublicPlatformsIdbCache,
+  readStorefrontIdbCache,
+} from './utils/storefrontCacheDb';
+import {
+  OFFER_LIST_PAGE_SIZE,
+  computeNextListenerLatches,
+  createEmptyListenerLatches,
+  mergeCatalogItems,
+  mergePublicPlatformsProgressive,
+  type ListenerLatches,
+} from './utils/listenerPlan';
+import {
+  buildCatalogVersionKey,
+  buildDepositMethodsVersionKey,
+} from './utils/checkoutSecurity';
 
 type ActiveView = 'order' | 'catalog' | 'history' | 'ewallet' | 'storefront';
 
@@ -148,6 +177,7 @@ function createInitialOrderForm(): GiftCardOrderForm {
     customerOrderId: '',
     catalogItemId: '',
     isManualProduct: false,
+    category: undefined,
     brand: '',
     productName: '',
     faceValue: '',
@@ -291,7 +321,6 @@ export default function App() {
   const [walletCloudReady, setWalletCloudReady] = useState(false);
   const migratedLocalWalletUidRef = useRef<string | null>(null);
   const syncedPrefsUidRef = useRef<string | null>(null);
-  const seededAdminUidRef = useRef<string | null>(null);
 
   // Client Language, Theme, Currency Preferences
   const [language, setLanguage] = useState<AppLanguage>(() => readStoredLang());
@@ -305,8 +334,13 @@ export default function App() {
   // Existing Admin States
   const [catalog, setCatalog] = useState<CatalogItem[]>(() => loadLocalCatalog());
   const [orders, setOrders] = useState<SavedOrder[]>(() => loadLocalOrders());
+  const ordersRef = useRef<SavedOrder[]>(orders);
+  ordersRef.current = orders;
   const [walletCards, setWalletCards] = useState<WalletCard[]>(() => loadLocalWallet());
   const [form, setForm] = useState<GiftCardOrderForm>(() => createInitialOrderForm());
+  const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
+  const [editingOrderDateIso, setEditingOrderDateIso] = useState<string | null>(null);
+  const autoSaveInFlightRef = useRef(false);
 
   const [isScanModalOpen, setIsScanModalOpen] = useState(false);
   const [isHexzModalOpen, setIsHexzModalOpen] = useState(false);
@@ -316,12 +350,12 @@ export default function App() {
   const [walletFeedback, setWalletFeedback] = useState<string | null>(null);
   const [walletError, setWalletError] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [quotaWarning, setQuotaWarning] = useState(false);
 
-  // Storefront & Client Platform States
+  // Storefront & Client Platform States (hydrated asynchronously from IndexedDB for 0-read reloads)
   const [storeSettings, setStoreSettings] = useState<StoreSettings>(DEFAULT_STORE_SETTINGS);
-  const [depositMethods, setDepositMethods] = useState<DepositMethod[]>(
-    DEFAULT_DEPOSIT_METHODS
-  );
+  const [storeSettingsReady, setStoreSettingsReady] = useState(false);
+  const [depositMethods, setDepositMethods] = useState<DepositMethod[]>(DEFAULT_DEPOSIT_METHODS);
   const [publicCatalog, setPublicCatalog] = useState<PublicCatalogItem[]>(() =>
     buildFallbackPublicCatalog()
   );
@@ -337,6 +371,24 @@ export default function App() {
   const [clientLedger, setClientLedger] = useState<ClientLedgerEntry[]>([]);
   const [clientNotifications, setClientNotifications] = useState<ClientNotification[]>([]);
   const [clientSessions, setClientSessions] = useState<ClientSession[]>([]);
+
+  const [adminOpsSubTab, setAdminOpsSubTab] = useState<AdminSubTab>('catalog');
+  const [clientActiveTab, setClientActiveTab] = useState<ClientTab>(
+    initialBoot.hasWalletClaimParam ? 'wallet' : 'home'
+  );
+  const [fullCatalogLoaded, setFullCatalogLoaded] = useState<boolean>(false);
+  const [catalogFromCache, setCatalogFromCache] = useState<boolean>(false);
+  const [platformHasMore, setPlatformHasMore] = useState<Record<string, boolean>>({});
+  const hasCloudCatalogRef = useRef<boolean>(false);
+  const [loadingPlatformKey, setLoadingPlatformKey] = useState<string | null>(null);
+  const [loadingMoreOffers, setLoadingMoreOffers] = useState<boolean>(false);
+  const [hasMoreCatalogOffers, setHasMoreCatalogOffers] = useState<boolean>(false);
+  const segmentCursorsRef = useRef<
+    Record<'all' | 'promo' | 'new' | 'popular', QueryDocumentSnapshot<DocumentData> | null>
+  >({ all: null, promo: null, new: null, popular: null });
+  const [listenerLatches, setListenerLatches] = useState<ListenerLatches>(() =>
+    createEmptyListenerLatches(null)
+  );
 
   // Admin Storefront Operations States
   const [adminClientDeposits, setAdminClientDeposits] = useState<ClientDeposit[]>([]);
@@ -401,12 +453,17 @@ export default function App() {
           await ensureUserProfile(nextUser);
           await ensureClientProfileAndWallets(nextUser, prefsRef.current);
         } catch (err) {
-          console.error(err);
+          if (isFirestoreQuotaError(err)) {
+            setQuotaWarning(true);
+          } else {
+            console.error(err);
+          }
         }
       } else {
         migratedLocalWalletUidRef.current = null;
         syncedPrefsUidRef.current = null;
-        seededAdminUidRef.current = null;
+        segmentCursorsRef.current = { all: null, promo: null, new: null, popular: null };
+        setHasMoreCatalogOffers(false);
         setClientProfile(null);
         setClientWallets(null);
         setClientDeposits([]);
@@ -424,110 +481,458 @@ export default function App() {
     return () => unsub();
   }, []);
 
-  // Public Storefront Subscriptions (Settings, Deposit Methods, Public Catalog & Platforms)
+  // Single 1-doc listener for Store Settings (carries version timestamps for catalog cache)
   useEffect(() => {
-    const unsubSettings = subscribeStoreSettings(setStoreSettings);
-    const unsubMethods = subscribeDepositMethods(renderAdminShell, setDepositMethods);
-    const unsubPubCatalog = subscribePublicCatalog(renderAdminShell, setPublicCatalog);
-    const unsubPubPlatforms = subscribePublicPlatforms(renderAdminShell, setPublicPlatforms);
-    return () => {
-      unsubSettings();
-      unsubMethods();
-      unsubPubCatalog();
-      unsubPubPlatforms();
-    };
-  }, [renderAdminShell]);
-
-  // Subscribe to Authenticated User & Admin Firestore Collections
-  useEffect(() => {
-    if (!authReady || !user) return;
-
-    let unsubCatalog = () => {};
-    let unsubOrders = () => {};
-    let unsubAdminDeposits = () => {};
-    let unsubAdminOrders = () => {};
-    let unsubPromos = () => {};
-    let unsubAllClients = () => {};
-    let unsubAdminHexz = () => {};
-
-    if (isAdmin) {
-      unsubCatalog = subscribeCatalogItems(
-        user.uid,
-        (cloudItems) => {
-          if (cloudItems.length === 0) {
-            setCatalog(loadLocalCatalog());
-          } else {
-            const byId = new Map<string, CatalogItem>();
-            for (const base of INITIAL_SUPPLIER_CATALOG) {
-              byId.set(base.id, base);
-            }
-            for (const item of cloudItems) {
-              const existing = byId.get(item.id);
-              byId.set(item.id, {
-                ...existing,
-                ...item,
-                availableRegions: existing?.availableRegions,
-                priceSourceNote: existing?.priceSourceNote,
-              });
-            }
-            setCatalog(Array.from(byId.values()));
-          }
-        },
-        (err) => console.error('Catalog subscription error:', err)
-      );
-
-      unsubOrders = subscribeOrders(
-        user.uid,
-        (cloudOrders) => setOrders(cloudOrders),
-        (err) => console.error('Orders subscription error:', err)
-      );
-
-      unsubAdminDeposits = subscribeClientDeposits(null, setAdminClientDeposits);
-      unsubAdminOrders = subscribeClientOrders(null, setAdminClientOrders);
-      unsubPromos = subscribePromoCodesAdmin(setPromoCodes);
-      unsubAllClients = subscribeAllClientsAdmin(setAdminClients);
-      unsubAdminHexz = subscribeAdminHexzCatalog(setAdminHexzCatalog);
-
-      if (seededAdminUidRef.current !== user.uid) {
-        seededAdminUidRef.current = user.uid;
-        void seedStorefrontDataAdmin().catch((err) =>
-          console.error('Storefront initial seed error:', err)
-        );
+    const unsubSettings = subscribeStoreSettings(
+      (nextSettings, loadedFromCloud) => {
+        setStoreSettings(nextSettings);
+        if (loadedFromCloud) setStoreSettingsReady(true);
+      },
+      (err) => {
+        if (isFirestoreQuotaError(err)) {
+          setQuotaWarning(true);
+        } else {
+          console.error('storeSettings/public error:', err);
+        }
+        setStoreSettingsReady(true);
       }
-    }
+    );
+    return () => unsubSettings();
+  }, []);
 
-    // Client Profile, Wallets, Deposits, Orders, Ledger, Notifications, Sessions
-    const unsubProfile = subscribeClientProfile(user.uid, (prof) => {
-      setClientProfile(prof);
-      if (prof && syncedPrefsUidRef.current !== user.uid) {
-        syncedPrefsUidRef.current = user.uid;
-        setLanguage(prof.language);
-        setTheme(prof.theme);
-        setPreferredCurrency(prof.preferredCurrency);
-        try {
-          localStorage.setItem(LOCAL_LANG_KEY, prof.language);
-          localStorage.setItem(LOCAL_THEME_KEY, prof.theme);
-          localStorage.setItem(LOCAL_CURRENCY_KEY, prof.preferredCurrency);
-        } catch {
-          // Ignore storage errors
+  const catalogVersionKey = buildCatalogVersionKey(storeSettings);
+  const depositVersionKey = buildDepositMethodsVersionKey(storeSettings);
+  const hexzVersionKey = storeSettings.lastHexzSyncAtIso || 'default';
+  const currentUid = user?.uid ?? null;
+
+  // Monotonically update active listener latches so Admin <-> Client toggles preserve subscriptions
+  useEffect(() => {
+    setListenerLatches((prev) => {
+      const next = computeNextListenerLatches(prev, {
+        authReady,
+        uid: currentUid,
+        isAdmin,
+        renderAdminShell,
+        adminActiveView: activeView,
+        adminOpsSubTab,
+        clientActiveTab,
+        hasPendingWalletClaim: Boolean(pendingClaimHref),
+      });
+      const same =
+        prev.uid === next.uid &&
+        prev.merchantCatalog === next.merchantCatalog &&
+        prev.merchantOrders === next.merchantOrders &&
+        prev.walletCards === next.walletCards &&
+        prev.adminOpsCatalog === next.adminOpsCatalog &&
+        prev.adminOpsDeposits === next.adminOpsDeposits &&
+        prev.adminOpsOrders === next.adminOpsOrders &&
+        prev.adminOpsPromos === next.adminOpsPromos &&
+        prev.adminOpsClients === next.adminOpsClients &&
+        prev.clientCore === next.clientCore &&
+        prev.clientWalletData === next.clientWalletData &&
+        prev.clientOrdersData === next.clientOrdersData &&
+        prev.clientAccountData === next.clientAccountData &&
+        prev.clientShopPlatforms === next.clientShopPlatforms;
+      return same ? prev : next;
+    });
+  }, [
+    authReady,
+    currentUid,
+    isAdmin,
+    renderAdminShell,
+    activeView,
+    adminOpsSubTab,
+    clientActiveTab,
+    pendingClaimHref,
+  ]);
+
+  const applyCatalogChunk = useCallback(
+    (items: PublicCatalogItem[], replaceFallback: boolean) => {
+      if (items.length === 0) return;
+      if (replaceFallback && !hasCloudCatalogRef.current) {
+        hasCloudCatalogRef.current = true;
+        setPublicCatalog(items);
+      } else {
+        hasCloudCatalogRef.current = true;
+        setPublicCatalog((prev) => mergeCatalogItems(prev, items));
+      }
+    },
+    []
+  );
+
+  // Instant IndexedDB hydration before storeSettings snapshot finishes (0 Firestore reads)
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const cachedFull = await readStorefrontIdbCache(renderAdminShell);
+      if (cancelled) return;
+      if (cachedFull) {
+        if (cachedFull.catalog.length > 0) {
+          hasCloudCatalogRef.current = true;
+          setPublicCatalog(cachedFull.catalog);
+          setFullCatalogLoaded(true);
+          setCatalogFromCache(true);
+        }
+        if (cachedFull.platforms.length > 0) setPublicPlatforms(cachedFull.platforms);
+        if (cachedFull.depositMethods.length > 0) setDepositMethods(cachedFull.depositMethods);
+        return;
+      }
+
+      if (!renderAdminShell) {
+        const [homeCached, platCached, methodsCached] = await Promise.all([
+          readHomeShowcaseIdbCache(),
+          readPublicPlatformsIdbCache(false),
+          readDepositMethodsIdbCache(false),
+        ]);
+        if (cancelled) return;
+        if (homeCached && homeCached.items.length > 0) {
+          applyCatalogChunk(homeCached.items, true);
+          setCatalogFromCache(true);
+        }
+        if (platCached && platCached.platforms.length > 0) {
+          setPublicPlatforms(platCached.platforms);
+        }
+        if (methodsCached && methodsCached.depositMethods.length > 0) {
+          setDepositMethods(methodsCached.depositMethods);
         }
       }
-    });
-    const unsubClientWallets = subscribeClientWallets(user.uid, setClientWallets);
-    const unsubClientDeposits = subscribeClientDeposits(user.uid, setClientDeposits);
-    const unsubClientOrders = subscribeClientOrders(user.uid, setClientOrders);
-    const unsubClientLedger = subscribeClientLedger(user.uid, setClientLedger);
-    const unsubClientNotifs = subscribeClientNotifications(user.uid, setClientNotifications);
-    const unsubClientSessions = subscribeClientSessions(user.uid, setClientSessions);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [renderAdminShell, applyCatalogChunk]);
 
-    const unsubWallet = subscribeWalletCards(
-      user.uid,
+  const refreshStorefrontAndAdminCatalog = async (forceRefresh = true) => {
+    if (forceRefresh) {
+      invalidateStorefrontCache();
+      segmentCursorsRef.current = { all: null, promo: null, new: null, popular: null };
+      setPlatformHasMore({});
+    }
+    const res = await loadPublicStorefrontCached({
+      isAdminMode: renderAdminShell,
+      catalogVersionKey,
+      settingsVersionKey: depositVersionKey,
+      forceRefresh,
+      onQuotaError: () => setQuotaWarning(true),
+    });
+    hasCloudCatalogRef.current = true;
+    setPublicCatalog(res.catalog);
+    setPublicPlatforms(res.platforms);
+    setDepositMethods(res.depositMethods);
+    setFullCatalogLoaded(true);
+    setCatalogFromCache(res.fromCache);
+    if (forceRefresh && !res.fromCache) {
+      setQuotaWarning(false);
+    }
+    if (renderAdminShell && activeView === 'storefront') {
+      const hexzList = await fetchAdminHexzCatalogOnce(
+        forceRefresh,
+        () => setQuotaWarning(true),
+        hexzVersionKey
+      );
+      setAdminHexzCatalog(hexzList);
+    }
+  };
+
+  // Progressive Client A: Home Showcase (<= 16 products, 0 platforms/depositMethods reads)
+  useEffect(() => {
+    if (!storeSettingsReady || renderAdminShell || fullCatalogLoaded) return;
+    let cancelled = false;
+    void loadClientHomeShowcaseCached({
+      catalogVersionKey,
+      onQuotaError: () => setQuotaWarning(true),
+    }).then((res) => {
+      if (cancelled) return;
+      applyCatalogChunk(res.items, true);
+      setCatalogFromCache(res.fromCache);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [storeSettingsReady, renderAdminShell, fullCatalogLoaded, catalogVersionKey, applyCatalogChunk]);
+
+  // Progressive Client B: Lazy-load publicPlatforms ONLY when entering Boutique
+  useEffect(() => {
+    if (!storeSettingsReady || renderAdminShell) return;
+    if (clientActiveTab !== 'shop' && !listenerLatches.clientShopPlatforms) return;
+    let cancelled = false;
+    void loadPublicPlatformsCached({
+      isAdminMode: false,
+      catalogVersionKey,
+      onQuotaError: () => setQuotaWarning(true),
+    }).then((res) => {
+      if (!cancelled && res.platforms.length > 0) {
+        setPublicPlatforms(res.platforms);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    storeSettingsReady,
+    renderAdminShell,
+    clientActiveTab,
+    listenerLatches.clientShopPlatforms,
+    catalogVersionKey,
+  ]);
+
+  // Progressive Client C: Lazy-load depositMethods ONLY when opening Wallet
+  useEffect(() => {
+    if (!storeSettingsReady || renderAdminShell) return;
+    if (clientActiveTab !== 'wallet' && !listenerLatches.clientWalletData) return;
+    let cancelled = false;
+    void loadDepositMethodsCached({
+      isAdminMode: false,
+      settingsVersionKey: depositVersionKey,
+      onQuotaError: () => setQuotaWarning(true),
+    }).then((res) => {
+      if (!cancelled) {
+        setDepositMethods(res.depositMethods);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    storeSettingsReady,
+    renderAdminShell,
+    clientActiveTab,
+    listenerLatches.clientWalletData,
+    depositVersionKey,
+  ]);
+
+  // Admin Full Storefront: Lazy-load only when Admin opens Boutique & Clients (then latched via IDB)
+  useEffect(() => {
+    if (!storeSettingsReady || !renderAdminShell || !isAdmin) return;
+    if (activeView !== 'storefront' && !listenerLatches.adminOpsCatalog) return;
+    let cancelled = false;
+    void loadPublicStorefrontCached({
+      isAdminMode: true,
+      catalogVersionKey,
+      settingsVersionKey: depositVersionKey,
+      onQuotaError: () => setQuotaWarning(true),
+    }).then((res) => {
+      if (cancelled) return;
+      hasCloudCatalogRef.current = true;
+      setPublicCatalog(res.catalog);
+      setPublicPlatforms(res.platforms);
+      setDepositMethods(res.depositMethods);
+      setFullCatalogLoaded(true);
+      setCatalogFromCache(res.fromCache);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    storeSettingsReady,
+    renderAdminShell,
+    isAdmin,
+    activeView,
+    listenerLatches.adminOpsCatalog,
+    catalogVersionKey,
+    depositVersionKey,
+  ]);
+
+  // Lazy-load adminHexzCatalog ONLY when admin opens Boutique & Clients view
+  useEffect(() => {
+    if (!authReady || !user || !renderAdminShell || activeView !== 'storefront') return;
+    let cancelled = false;
+    void fetchAdminHexzCatalogOnce(false, () => setQuotaWarning(true), hexzVersionKey).then(
+      (list) => {
+        if (!cancelled) setAdminHexzCatalog(list);
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user?.uid, renderAdminShell, activeView, hexzVersionKey]);
+
+  const handleLoadPlatformOffers = useCallback(
+    async (platform: PublicPlatform, loadMore = false) => {
+      setLoadingPlatformKey(platform.id);
+      try {
+        const res = await loadPlatformOffersCached({
+          platform,
+          catalogVersionKey,
+          loadMore,
+          onQuotaError: () => setQuotaWarning(true),
+        });
+        applyCatalogChunk(res.items, false);
+        setPlatformHasMore((prev) => ({
+          ...prev,
+          [platform.id]: res.hasMore,
+        }));
+        setCatalogFromCache(res.fromCache);
+      } finally {
+        setLoadingPlatformKey((prev) => (prev === platform.id ? null : prev));
+      }
+    },
+    [catalogVersionKey, applyCatalogChunk]
+  );
+
+  const handleVerifiedCatalogItem = useCallback((liveItem: PublicCatalogItem) => {
+    hasCloudCatalogRef.current = true;
+    setPublicCatalog((prev) => mergeCatalogItems(prev, [liveItem]));
+  }, []);
+
+  const handleLoadCatalogSegment = useCallback(
+    async (segment: 'all' | 'promo' | 'new' | 'popular', reset = false) => {
+      setLoadingMoreOffers(true);
+      try {
+        const cursor = reset ? null : segmentCursorsRef.current[segment];
+        const res = await loadCatalogOffersPage({
+          pageSize: OFFER_LIST_PAGE_SIZE,
+          cursor,
+          segment,
+          onQuotaError: () => setQuotaWarning(true),
+        });
+        segmentCursorsRef.current[segment] = res.lastDoc;
+        setHasMoreCatalogOffers(res.hasMore);
+        applyCatalogChunk(res.items, false);
+      } finally {
+        setLoadingMoreOffers(false);
+      }
+    },
+    [applyCatalogChunk]
+  );
+
+  // Focused latched listener 1: Admin supplier catalog
+  useEffect(() => {
+    if (!authReady || !currentUid || !isAdmin || !listenerLatches.merchantCatalog) return;
+    return subscribeCatalogItems(
+      currentUid,
+      (cloudItems) => {
+        if (cloudItems.length === 0) {
+          setCatalog(loadLocalCatalog());
+        } else {
+          const byId = new Map<string, CatalogItem>();
+          for (const base of INITIAL_SUPPLIER_CATALOG) {
+            byId.set(base.id, base);
+          }
+          for (const item of cloudItems) {
+            const existing = byId.get(item.id);
+            byId.set(item.id, {
+              ...existing,
+              ...item,
+              availableRegions: existing?.availableRegions,
+              priceSourceNote: existing?.priceSourceNote,
+            });
+          }
+          setCatalog(Array.from(byId.values()));
+        }
+      },
+      (err) => {
+        if (isFirestoreQuotaError(err)) setQuotaWarning(true);
+        else console.error('Catalog subscription error:', err);
+      }
+    );
+  }, [authReady, currentUid, isAdmin, listenerLatches.merchantCatalog]);
+
+  // Focused latched listener 2: Admin manual orders
+  useEffect(() => {
+    if (!authReady || !currentUid || !isAdmin || !listenerLatches.merchantOrders) return;
+    return subscribeOrders(
+      currentUid,
+      (cloudOrders) => setOrders(cloudOrders),
+      (err) => {
+        if (isFirestoreQuotaError(err)) setQuotaWarning(true);
+        else console.error('Orders subscription error:', err);
+      }
+    );
+  }, [authReady, currentUid, isAdmin, listenerLatches.merchantOrders]);
+
+  // Focused latched listener 3: Admin storefront Deposits sub-tab
+  useEffect(() => {
+    if (!authReady || !currentUid || !isAdmin || !listenerLatches.adminOpsDeposits) return;
+    return subscribeClientDeposits(null, setAdminClientDeposits, () => setQuotaWarning(true));
+  }, [authReady, currentUid, isAdmin, listenerLatches.adminOpsDeposits]);
+
+  // Focused latched listener 4: Admin storefront Orders sub-tab
+  useEffect(() => {
+    if (!authReady || !currentUid || !isAdmin || !listenerLatches.adminOpsOrders) return;
+    return subscribeClientOrders(null, setAdminClientOrders, () => setQuotaWarning(true));
+  }, [authReady, currentUid, isAdmin, listenerLatches.adminOpsOrders]);
+
+  // Focused latched listener 5: Admin storefront Promos sub-tab
+  useEffect(() => {
+    if (!authReady || !currentUid || !isAdmin || !listenerLatches.adminOpsPromos) return;
+    return subscribePromoCodesAdmin(setPromoCodes, () => setQuotaWarning(true));
+  }, [authReady, currentUid, isAdmin, listenerLatches.adminOpsPromos]);
+
+  // Focused latched listener 6: Admin storefront Clients sub-tab
+  useEffect(() => {
+    if (!authReady || !currentUid || !isAdmin || !listenerLatches.adminOpsClients) return;
+    return subscribeAllClientsAdmin(setAdminClients, () => setQuotaWarning(true));
+  }, [authReady, currentUid, isAdmin, listenerLatches.adminOpsClients]);
+
+  // Focused latched listener 7: Client Core (profile, wallets, notifications)
+  useEffect(() => {
+    if (!authReady || !currentUid || !listenerLatches.clientCore) return;
+    const onQuota = () => setQuotaWarning(true);
+    const unsubProfile = subscribeClientProfile(
+      currentUid,
+      (prof) => {
+        setClientProfile(prof);
+        if (prof && syncedPrefsUidRef.current !== currentUid) {
+          syncedPrefsUidRef.current = currentUid;
+          setLanguage(prof.language);
+          setTheme(prof.theme);
+          setPreferredCurrency(prof.preferredCurrency);
+          try {
+            localStorage.setItem(LOCAL_LANG_KEY, prof.language);
+            localStorage.setItem(LOCAL_THEME_KEY, prof.theme);
+            localStorage.setItem(LOCAL_CURRENCY_KEY, prof.preferredCurrency);
+          } catch {
+            // Ignore storage errors
+          }
+        }
+      },
+      onQuota
+    );
+    const unsubWallets = subscribeClientWallets(currentUid, setClientWallets, onQuota);
+    const unsubNotifs = subscribeClientNotifications(currentUid, setClientNotifications, onQuota);
+    return () => {
+      unsubProfile();
+      unsubWallets();
+      unsubNotifs();
+    };
+  }, [authReady, currentUid, listenerLatches.clientCore]);
+
+  // Focused latched listener 8: Client Wallet tab (deposits + ledger)
+  useEffect(() => {
+    if (!authReady || !currentUid || !listenerLatches.clientWalletData) return;
+    const onQuota = () => setQuotaWarning(true);
+    const unsubDep = subscribeClientDeposits(currentUid, setClientDeposits, onQuota);
+    const unsubLedger = subscribeClientLedger(currentUid, setClientLedger, onQuota);
+    return () => {
+      unsubDep();
+      unsubLedger();
+    };
+  }, [authReady, currentUid, listenerLatches.clientWalletData]);
+
+  // Focused latched listener 9: Client Orders tab
+  useEffect(() => {
+    if (!authReady || !currentUid || !listenerLatches.clientOrdersData) return;
+    return subscribeClientOrders(currentUid, setClientOrders, () => setQuotaWarning(true));
+  }, [authReady, currentUid, listenerLatches.clientOrdersData]);
+
+  // Focused latched listener 10: Client Account tab (sessions)
+  useEffect(() => {
+    if (!authReady || !currentUid || !listenerLatches.clientAccountData) return;
+    return subscribeClientSessions(currentUid, setClientSessions, () => setQuotaWarning(true));
+  }, [authReady, currentUid, listenerLatches.clientAccountData]);
+
+  // Focused latched listener 11: Shared E-Wallet cards (never destroyed on Admin <-> Client toggle)
+  useEffect(() => {
+    if (!authReady || !currentUid || !listenerLatches.walletCards) return;
+    return subscribeWalletCards(
+      currentUid,
       (cloudCards) => {
         setWalletCards(cloudCards);
         setWalletCloudReady(true);
 
-        if (migratedLocalWalletUidRef.current !== user.uid) {
-          migratedLocalWalletUidRef.current = user.uid;
+        if (migratedLocalWalletUidRef.current !== currentUid) {
+          migratedLocalWalletUidRef.current = currentUid;
           const guestCards = loadLocalWallet();
           const missingGuestCards = guestCards.filter(
             (localCard) =>
@@ -539,7 +944,7 @@ export default function App() {
           );
           if (missingGuestCards.length > 0) {
             void Promise.all(
-              missingGuestCards.map((card) => addWalletCardInFirestore(user.uid, card))
+              missingGuestCards.map((card) => addWalletCardInFirestore(currentUid, card))
             )
               .then(() => {
                 try {
@@ -549,7 +954,8 @@ export default function App() {
                 }
               })
               .catch((err) => {
-                console.error('Guest wallet migration error:', err);
+                if (isFirestoreQuotaError(err)) setQuotaWarning(true);
+                else console.error('Guest wallet migration error:', err);
               });
           } else if (guestCards.length > 0) {
             try {
@@ -561,29 +967,12 @@ export default function App() {
         }
       },
       (err) => {
-        console.error('Wallet subscription error:', err);
+        if (isFirestoreQuotaError(err)) setQuotaWarning(true);
+        else console.error('Wallet subscription error:', err);
         setWalletCloudReady(true);
       }
     );
-
-    return () => {
-      unsubCatalog();
-      unsubOrders();
-      unsubAdminDeposits();
-      unsubAdminOrders();
-      unsubPromos();
-      unsubAllClients();
-      unsubAdminHexz();
-      unsubProfile();
-      unsubClientWallets();
-      unsubClientDeposits();
-      unsubClientOrders();
-      unsubClientLedger();
-      unsubClientNotifs();
-      unsubClientSessions();
-      unsubWallet();
-    };
-  }, [authReady, user, isAdmin]);
+  }, [authReady, currentUid, listenerLatches.walletCards]);
 
   // If a non-admin explicitly requested ?admin=1 while signed in, inform clearly
   useEffect(() => {
@@ -744,12 +1133,18 @@ export default function App() {
 
   const handleSelectCatalogItem = (itemId: string) => {
     if (!itemId) {
-      setForm((prev) => ({ ...prev, catalogItemId: '' }));
+      setForm((prev) => ({ ...prev, catalogItemId: '', category: undefined }));
       return;
     }
 
     const found = catalog.find((c) => c.id === itemId);
     if (!found) return;
+
+    const matchedPub = publicCatalog.find(
+      (p) =>
+        p.brand.toLowerCase() === found.brand.toLowerCase() &&
+        p.productName.toLowerCase() === found.productName.toLowerCase()
+    );
 
     setForm((prev) => {
       const pvu =
@@ -763,6 +1158,7 @@ export default function App() {
         ...prev,
         catalogItemId: found.id,
         isManualProduct: false,
+        category: matchedPub?.category,
         brand: found.brand,
         productName: found.productName,
         faceValue: found.faceValue !== null ? String(found.faceValue) : '',
@@ -781,8 +1177,17 @@ export default function App() {
     scan: ScanExtractionResult,
     focusManual: boolean
   ) => {
+    setEditingOrderId(null);
+    setEditingOrderDateIso(null);
     setForm((prev) => {
       const matchedCatalog = catalog.find(
+        (item) =>
+          scan.brand &&
+          scan.productName &&
+          item.brand.toLowerCase() === scan.brand.toLowerCase() &&
+          item.productName.toLowerCase() === scan.productName.toLowerCase()
+      );
+      const matchedPub = publicCatalog.find(
         (item) =>
           scan.brand &&
           scan.productName &&
@@ -814,6 +1219,7 @@ export default function App() {
         ...prev,
         catalogItemId: matchedCatalog?.id ?? '',
         isManualProduct: focusManual || !matchedCatalog,
+        category: scan.category ?? matchedPub?.category ?? undefined,
         brand: scan.brand ?? '',
         productName: scan.productName ?? '',
         faceValue: scan.faceValue !== null ? String(scan.faceValue) : '',
@@ -843,77 +1249,203 @@ export default function App() {
     setTimeout(() => setSaveFeedback(null), 5000);
   };
 
-  const handleSaveOrder = async () => {
+  const persistOrderRecord = async (isAutoOnExport: boolean) => {
     const errors = validateOrderForm(form);
     if (errors.length > 0) return;
 
-    setIsSavingOrder(true);
-    setSaveFeedback(null);
-
-    const totals = computeOrderTotals({
-      quantity: form.quantity,
-      unitSellingPrice: form.unitSellingPrice,
-      extraFees: form.extraFees,
-      supplierPurchasePrice: form.supplierPurchasePrice,
-      saleCurrency: form.saleCurrency,
-    });
-
-    const nowIso = new Date().toISOString();
-    const orderRecord: SavedOrder = {
-      id: `ord-${form.receiptNumber.replace(/[^a-zA-Z0-9_-]/g, '')}-${Date.now()}`,
-      receiptNumber: form.receiptNumber.trim(),
-      customerName: form.customerName.trim(),
-      customerWhatsapp: form.customerWhatsapp.trim(),
-      customerEmail: form.customerEmail.trim(),
-      customerOrderId: form.customerOrderId.trim(),
-      brand: form.brand.trim(),
-      productName: form.productName.trim(),
-      faceValue: parseOptionalNumber(form.faceValue),
-      currency: form.currency.trim() || 'USD',
-      region: form.region.trim(),
-      quantity: totals.quantity,
-      giftCardCode: form.giftCardCode.trim(),
-      supplierPurchasePrice: totals.supplierUnitCost,
-      unitSellingPrice: totals.unitSellingPrice,
-      extraFees: totals.extraFees,
-      totalAmount: totals.totalAmount,
-      saleCurrency: form.saleCurrency.trim() || 'USD',
-      paymentMethod: form.paymentMethod,
-      paymentStatus: form.paymentStatus,
-      paymentReference: form.paymentReference.trim(),
-      note: form.note.trim(),
-      supplierOrderRef: form.supplierOrderRef.trim(),
-      supplierOrderDate: form.supplierOrderDate.trim(),
-      showSupplierRef: form.receiptOptions.showSupplierRef,
-      showRegionNotice: form.receiptOptions.showRegionNotice,
-      showWhatsappContact: form.receiptOptions.showWhatsappContact,
-      showUnitBreakdown: form.receiptOptions.showUnitBreakdown,
-      showGiftCardCode: form.receiptOptions.showGiftCardCode,
-      customFooterNote: form.receiptOptions.customFooterNote.trim(),
-      createdAtIso: nowIso,
-      updatedAtIso: nowIso,
-    };
+    if (isAutoOnExport) {
+      if (autoSaveInFlightRef.current) return;
+      autoSaveInFlightRef.current = true;
+    } else {
+      setIsSavingOrder(true);
+      setSaveFeedback(null);
+    }
 
     try {
+      const totals = computeOrderTotals({
+        quantity: form.quantity,
+        unitSellingPrice: form.unitSellingPrice,
+        extraFees: form.extraFees,
+        supplierPurchasePrice: form.supplierPurchasePrice,
+        saleCurrency: form.saleCurrency,
+      });
+
+      const currentExisting = editingOrderId
+        ? ordersRef.current.find((o) => o.id === editingOrderId) ?? null
+        : null;
+
+      const trimmedReceipt = form.receiptNumber.trim();
+      const trimmedBrand = form.brand.trim();
+      const trimmedProduct = form.productName.trim();
+      const parsedFace = parseOptionalNumber(form.faceValue);
+      const trimmedCurrency = form.currency.trim() || 'USD';
+      const trimmedRegion = form.region.trim();
+      const trimmedSaleCurrency = form.saleCurrency.trim() || 'USD';
+      const trimmedSupplierRef = form.supplierOrderRef.trim();
+      const trimmedSupplierDate = form.supplierOrderDate.trim();
+
+      const immutableChanged =
+        !currentExisting ||
+        currentExisting.receiptNumber !== trimmedReceipt ||
+        currentExisting.brand !== trimmedBrand ||
+        currentExisting.productName !== trimmedProduct ||
+        currentExisting.faceValue !== parsedFace ||
+        currentExisting.currency !== trimmedCurrency ||
+        currentExisting.region !== trimmedRegion ||
+        currentExisting.quantity !== totals.quantity ||
+        currentExisting.supplierPurchasePrice !== totals.supplierUnitCost ||
+        currentExisting.unitSellingPrice !== totals.unitSellingPrice ||
+        currentExisting.extraFees !== totals.extraFees ||
+        currentExisting.totalAmount !== totals.totalAmount ||
+        currentExisting.saleCurrency !== trimmedSaleCurrency ||
+        currentExisting.supplierOrderRef !== trimmedSupplierRef ||
+        currentExisting.supplierOrderDate !== trimmedSupplierDate;
+
+      const isUpdatingExisting = Boolean(currentExisting && !immutableChanged);
+      const nowIso = new Date().toISOString();
+      const targetId = isUpdatingExisting
+        ? currentExisting!.id
+        : `ord-${trimmedReceipt.replace(/[^a-zA-Z0-9_-]/g, '')}-${Date.now()}`;
+
+      const orderRecord: SavedOrder = {
+        id: targetId,
+        receiptNumber: trimmedReceipt,
+        customerName: form.customerName.trim(),
+        customerWhatsapp: form.customerWhatsapp.trim(),
+        customerEmail: form.customerEmail.trim(),
+        customerOrderId: form.customerOrderId.trim(),
+        category: form.category,
+        brand: trimmedBrand,
+        productName: trimmedProduct,
+        faceValue: parsedFace,
+        currency: trimmedCurrency,
+        region: trimmedRegion,
+        quantity: totals.quantity,
+        giftCardCode: form.giftCardCode.trim(),
+        supplierPurchasePrice: totals.supplierUnitCost,
+        unitSellingPrice: totals.unitSellingPrice,
+        extraFees: totals.extraFees,
+        totalAmount: totals.totalAmount,
+        saleCurrency: trimmedSaleCurrency,
+        paymentMethod: form.paymentMethod,
+        paymentStatus: form.paymentStatus,
+        paymentReference: form.paymentReference.trim(),
+        note: form.note.trim(),
+        supplierOrderRef: trimmedSupplierRef,
+        supplierOrderDate: trimmedSupplierDate,
+        showSupplierRef: form.receiptOptions.showSupplierRef,
+        showRegionNotice: form.receiptOptions.showRegionNotice,
+        showWhatsappContact: form.receiptOptions.showWhatsappContact,
+        showUnitBreakdown: form.receiptOptions.showUnitBreakdown,
+        showGiftCardCode: form.receiptOptions.showGiftCardCode,
+        customFooterNote: form.receiptOptions.customFooterNote.trim(),
+        createdAtIso: isUpdatingExisting ? currentExisting!.createdAtIso : nowIso,
+        updatedAtIso: nowIso,
+      };
+
+      const nextOrders = isUpdatingExisting
+        ? ordersRef.current.map((o) => (o.id === orderRecord.id ? orderRecord : o))
+        : [orderRecord, ...ordersRef.current];
+      ordersRef.current = nextOrders;
+      setOrders(nextOrders);
+      setEditingOrderId(orderRecord.id);
+      setEditingOrderDateIso(orderRecord.createdAtIso);
+
       if (user) {
-        await saveOrderToFirestore(user.uid, orderRecord);
-        setSaveFeedback(`Commande ${orderRecord.receiptNumber} enregistrée dans le cloud.`);
-      } else {
-        setOrders((prev) => [orderRecord, ...prev]);
-        setSaveFeedback(
-          `Commande ${orderRecord.receiptNumber} enregistrée localement.`
+        await saveOrderToFirestore(
+          user.uid,
+          orderRecord,
+          isUpdatingExisting ? currentExisting : null
         );
+        if (!isAutoOnExport) {
+          setSaveFeedback(
+            isUpdatingExisting
+              ? `Reçu ${orderRecord.receiptNumber} mis à jour dans le cloud.`
+              : `Commande ${orderRecord.receiptNumber} enregistrée dans le cloud.`
+          );
+        }
+      } else if (!isAutoOnExport) {
+        setSaveFeedback(
+          isUpdatingExisting
+            ? `Reçu ${orderRecord.receiptNumber} mis à jour localement.`
+            : `Commande ${orderRecord.receiptNumber} enregistrée localement.`
+        );
+      }
+
+      if (isAutoOnExport && !isUpdatingExisting) {
+        setSaveFeedback(`Reçu ${orderRecord.receiptNumber} enregistré automatiquement.`);
       }
       setTimeout(() => setSaveFeedback(null), 4000);
     } catch (err) {
-      setSaveFeedback(
-        err instanceof Error
-          ? `Erreur d'enregistrement : ${err.message}`
-          : "Impossible d'enregistrer la commande."
-      );
+      if (!isAutoOnExport) {
+        setSaveFeedback(
+          err instanceof Error
+            ? `Erreur d'enregistrement : ${err.message}`
+            : "Impossible d'enregistrer la commande."
+        );
+      }
     } finally {
-      setIsSavingOrder(false);
+      if (isAutoOnExport) {
+        autoSaveInFlightRef.current = false;
+      } else {
+        setIsSavingOrder(false);
+      }
     }
+  };
+
+  const handleSaveOrder = async () => {
+    await persistOrderRecord(false);
+  };
+
+  const handleAutoSaveOrderOnExport = async () => {
+    await persistOrderRecord(true);
+  };
+
+  const upsertAutoSavedReceipt = async (
+    record: SavedOrder
+  ): Promise<SavedOrder> => {
+    const existing = ordersRef.current.find((o) => o.id === record.id) ?? null;
+    const mergedRecord: SavedOrder = existing
+      ? {
+          ...record,
+          createdAtIso: existing.createdAtIso,
+        }
+      : record;
+
+    const nextOrders = existing
+      ? ordersRef.current.map((o) => (o.id === mergedRecord.id ? mergedRecord : o))
+      : [mergedRecord, ...ordersRef.current];
+    ordersRef.current = nextOrders;
+    setOrders(nextOrders);
+
+    if (user && isAdmin) {
+      try {
+        await saveOrderToFirestore(user.uid, mergedRecord, existing);
+      } catch (err) {
+        console.error('Auto-save receipt Firestore error:', err);
+      }
+    }
+    return mergedRecord;
+  };
+
+  const handleAutoSaveHexzOrder = async (
+    hexzOrder: HexzOrderDetail,
+    section?: string | null
+  ): Promise<SavedOrder> => {
+    const record = buildSavedOrderFromHexzOrder(hexzOrder, {
+      catalog,
+      publicCatalog,
+      settings: storeSettings,
+      section,
+    });
+    return upsertAutoSavedReceipt(record);
+  };
+
+  const handleAutoSaveHexzLikesOrder = async (
+    likesOrder: HexzLikesOrder
+  ): Promise<SavedOrder> => {
+    const record = buildSavedOrderFromHexzLikesOrder(likesOrder);
+    return upsertAutoSavedReceipt(record);
   };
 
   const handleUpdateCatalogItem = async (updated: CatalogItem) => {
@@ -1022,6 +1554,8 @@ export default function App() {
   };
 
   const handleLoadOrderIntoForm = (order: SavedOrder) => {
+    setEditingOrderId(order.id);
+    setEditingOrderDateIso(order.createdAtIso);
     setForm({
       receiptNumber: order.receiptNumber,
       customerName: order.customerName,
@@ -1030,6 +1564,7 @@ export default function App() {
       customerOrderId: order.customerOrderId,
       catalogItemId: '',
       isManualProduct: true,
+      category: order.category,
       brand: order.brand,
       productName: order.productName,
       faceValue: order.faceValue !== null ? String(order.faceValue) : '',
@@ -1070,16 +1605,41 @@ export default function App() {
         (form.receiptOptions.showGiftCardCode ? form.giftCardCode.trim() : '')
   );
 
-  const resolvedPublicPlatforms = reconcilePublicPlatformsFromCatalog(
-    publicCatalog,
-    publicPlatforms,
-    derivePlatformsFromCatalogItems
-  );
+  const resolvedPublicPlatforms = fullCatalogLoaded
+    ? reconcilePublicPlatformsFromCatalog(
+        publicCatalog,
+        publicPlatforms,
+        derivePlatformsFromCatalogItems
+      )
+    : mergePublicPlatformsProgressive(
+        publicCatalog,
+        publicPlatforms,
+        derivePlatformsFromCatalogItems
+      );
 
   // If NOT in Admin Workspace mode, render full Customer Platform (<ClientPortal />)
   if (!renderAdminShell) {
     return (
       <>
+        {quotaWarning && (
+          <div
+            role="status"
+            className="no-print bg-amber-950/90 border-b border-amber-500/40 text-amber-100 text-xs px-4 py-2 flex items-center justify-between gap-4"
+          >
+            <span>
+              {language === 'es'
+                ? 'Límite diario gratuito de lecturas Firestore alcanzado (se reinicia a medianoche hora del Pacífico). Mostrando catálogo en caché.'
+                : 'Quota journalier gratuit de lectures Firestore atteint (réinitialisation à minuit heure du Pacifique). Affichage du catalogue en cache.'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setQuotaWarning(false)}
+              className="underline text-amber-300 cursor-pointer shrink-0"
+            >
+              {language === 'es' ? 'Cerrar' : 'Fermer'}
+            </button>
+          </div>
+        )}
         {authError && (
           <div className="no-print bg-rose-950/90 border-b border-rose-500/40 text-rose-100 text-xs px-4 py-2 flex items-center justify-between gap-4">
             <span>{authError}</span>
@@ -1115,6 +1675,16 @@ export default function App() {
           walletError={walletError}
           initialTab={clientInitialTab}
           initialWalletSubTab={clientInitialWalletSubTab}
+          catalogFromCache={catalogFromCache}
+          forceLiveVerification={quotaWarning}
+          platformHasMore={platformHasMore}
+          onVerifiedCatalogItem={handleVerifiedCatalogItem}
+          onTabChange={setClientActiveTab}
+          onLoadPlatformOffers={handleLoadPlatformOffers}
+          loadingPlatformKey={loadingPlatformKey}
+          onLoadCatalogSegment={handleLoadCatalogSegment}
+          hasMoreCatalogOffers={hasMoreCatalogOffers}
+          loadingMoreOffers={loadingMoreOffers}
           onChangeLanguage={handleChangeLanguage}
           onChangeTheme={handleChangeTheme}
           onChangeCurrency={handleChangeCurrency}
@@ -1311,6 +1881,34 @@ export default function App() {
         </nav>
       </header>
 
+      {quotaWarning && (
+        <div className="no-print max-w-[1440px] w-full mx-auto px-4 sm:px-6 pt-4">
+          <div
+            role="status"
+            className="text-xs bg-amber-950/60 border border-amber-500/40 text-amber-200 rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-4"
+          >
+            <span>
+              Quota journalier gratuit de lectures Firestore atteint (réinitialisation à minuit heure du Pacifique). Le mode cache reste actif.{' '}
+              <a
+                href="https://console.firebase.google.com/project/fabled-harbor-cghtt/firestore/databases/ai-studio-71a1401b-a53b-4b3d-81eb-31d0f845f3d9/data?openUpgradeDialog=true"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline text-amber-300 hover:text-amber-100"
+              >
+                Gérer le quota dans Firebase Console
+              </a>
+            </span>
+            <button
+              type="button"
+              onClick={() => setQuotaWarning(false)}
+              className="underline text-amber-300 cursor-pointer shrink-0"
+            >
+              Fermer
+            </button>
+          </div>
+        </div>
+      )}
+
       {authError && (
         <div className="no-print max-w-[1440px] w-full mx-auto px-4 sm:px-6 pt-4">
           <div
@@ -1342,6 +1940,8 @@ export default function App() {
                 onSelectCatalogItem={handleSelectCatalogItem}
                 onReset={() => {
                   setForm(createInitialOrderForm());
+                  setEditingOrderId(null);
+                  setEditingOrderDateIso(null);
                   setSaveFeedback(null);
                 }}
                 onOpenScanner={() => setIsScanModalOpen(true)}
@@ -1359,7 +1959,10 @@ export default function App() {
             >
               <ReceiptPreview
                 form={form}
+                catalogRef={publicCatalog}
+                dateIso={editingOrderDateIso ?? undefined}
                 onSaveOrder={handleSaveOrder}
+                onAutoSaveOnExport={handleAutoSaveOrderOnExport}
                 isSaving={isSavingOrder}
                 saveFeedback={saveFeedback}
                 onAddToWallet={async (payload) => {
@@ -1385,6 +1988,8 @@ export default function App() {
             onSyncHexz={handleSyncHexzCatalog}
             hexzStatus={hexzStatus}
             onUseProductInOrder={(item) => {
+              setEditingOrderId(null);
+              setEditingOrderDateIso(null);
               handleSelectCatalogItem(item.id);
               setActiveView('order');
             }}
@@ -1394,11 +1999,14 @@ export default function App() {
         {activeView === 'history' && (
           <OrdersHistoryView
             orders={orders}
+            catalogRef={publicCatalog}
             onLoadOrder={handleLoadOrderIntoForm}
             onUpdateStatus={handleUpdateOrderStatus}
             onDeleteOrder={handleDeleteOrder}
             onCreateNew={() => {
               setForm(createInitialOrderForm());
+              setEditingOrderId(null);
+              setEditingOrderDateIso(null);
               setActiveView('order');
             }}
           />
@@ -1416,6 +2024,8 @@ export default function App() {
             clientOrders={adminClientOrders}
             promoCodes={promoCodes}
             clients={adminClients}
+            onStorefrontMutated={() => refreshStorefrontAndAdminCatalog(true)}
+            onSubTabChange={setAdminOpsSubTab}
           />
         )}
 
@@ -1461,6 +2071,8 @@ export default function App() {
         onStatusChange={setHexzStatus}
         onClose={() => setIsHexzModalOpen(false)}
         onApplyOrderToReceipt={(extraction) => handleApplyScanToForm(extraction, true)}
+        onAutoSaveHexzOrder={handleAutoSaveHexzOrder}
+        onAutoSaveHexzLikesOrder={handleAutoSaveHexzLikesOrder}
       />
     </div>
   );

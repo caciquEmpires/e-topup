@@ -1,7 +1,15 @@
 import QRCode from 'qrcode';
 import type { GiftCardOrderForm } from '../types/receipt';
-import { computeOrderTotals, formatMoney, getStatusVisual } from './orderMath';
+import { computeOrderTotals, formatMoney, getStatusVisual, roundMoney } from './orderMath';
+import { resolveReceiptCategoryLabel } from './receiptCategory';
 import { encodeWalletQrUrl } from './walletQr';
+
+export interface ReceiptPngExportOptions {
+  categoryLabel?: string;
+  discountAmount?: number;
+  promoCode?: string;
+  paymentMethodLabel?: string;
+}
 
 function loadImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
@@ -35,17 +43,31 @@ function wrapNoteText(text: string, maxCharsPerLine = 68): string[] {
 
 /**
  * Generates and downloads a crisp 2x PNG electronic receipt using native HTML5 Canvas.
- * Embeds the official E-TOPUP logo, gift card code panel (when enabled), and a real scannable E-Wallet QR code.
+ * Embeds the official E-TOPUP logo, dynamic storefront category header, PIN panel (when enabled), and a real scannable E-Wallet QR code.
  */
 export async function downloadReceiptAsPng(
   form: GiftCardOrderForm,
-  dateLabel: string
+  dateLabel: string,
+  options?: ReceiptPngExportOptions
 ): Promise<void> {
+  const categoryLabel =
+    options?.categoryLabel?.trim() ||
+    resolveReceiptCategoryLabel({
+      category: form.category,
+      catalogItemId: form.catalogItemId,
+      brand: form.brand,
+      productName: form.productName,
+    });
+  const discountAmount = Math.max(0, options?.discountAmount ?? 0);
+  const promoCode = options?.promoCode?.trim() || '';
+  const paymentMethodDisplay = options?.paymentMethodLabel?.trim() || form.paymentMethod;
+
   const hasCodePanel = Boolean(form.receiptOptions.showGiftCardCode && form.giftCardCode.trim());
   const noteLines = form.note.trim() ? wrapNoteText(form.note.trim(), 68) : [];
   const noteExtraHeight = noteLines.length > 0 ? 34 + noteLines.length * 20 : 0;
+  const discountExtraHeight = discountAmount > 0 ? 28 : 0;
   const width = 920;
-  const height = (hasCodePanel ? 1440 : 1330) + noteExtraHeight;
+  const height = (hasCodePanel ? 1440 : 1330) + noteExtraHeight + discountExtraHeight;
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -60,6 +82,7 @@ export async function downloadReceiptAsPng(
     supplierPurchasePrice: form.supplierPurchasePrice,
     saleCurrency: form.saleCurrency,
   });
+  const finalTotal = Math.max(0, roundMoney(totals.totalAmount - discountAmount));
   const statusVis = getStatusVisual(form.paymentStatus);
 
   const walletUrl = encodeWalletQrUrl(form);
@@ -95,21 +118,23 @@ export async function downloadReceiptAsPng(
   ctx.fillStyle = '#d4af37';
   ctx.fillRect(pad, pad + 180, cardW, 4);
 
+  const headerSubtitle = `Reçu électronique : ${categoryLabel}`;
+
   // Official E-TOPUP Logo in header
   if (logoImg && logoImg.naturalWidth > 0) {
     const targetH = 44;
     const targetW = Math.min(220, (logoImg.naturalWidth / logoImg.naturalHeight) * targetH);
     ctx.drawImage(logoImg, pad + 36, pad + 34, targetW, targetH);
     ctx.fillStyle = '#d4af37';
-    ctx.font = '600 13px DM Sans, sans-serif';
-    ctx.fillText('GIFT CARD RECEIPT · REÇU ÉLECTRONIQUE', pad + 36, pad + 98);
+    ctx.font = '600 14px DM Sans, sans-serif';
+    ctx.fillText(headerSubtitle, pad + 36, pad + 98);
   } else {
     ctx.fillStyle = '#ffffff';
     ctx.font = '700 28px Outfit, sans-serif';
     ctx.fillText('e-topup', pad + 36, pad + 66);
     ctx.fillStyle = '#d4af37';
-    ctx.font = '600 13px DM Sans, sans-serif';
-    ctx.fillText('GIFT CARD RECEIPT · REÇU ÉLECTRONIQUE', pad + 36, pad + 92);
+    ctx.font = '600 14px DM Sans, sans-serif';
+    ctx.fillText(headerSubtitle, pad + 36, pad + 92);
   }
 
   // Receipt number & date on right of header
@@ -126,7 +151,7 @@ export async function downloadReceiptAsPng(
 
   // Status badge inside header bottom-left
   ctx.textAlign = 'left';
-  const badgeW = 160;
+  const badgeW = 190;
   const badgeH = 30;
   ctx.fillStyle = statusVis.receiptBgColor;
   roundRect(ctx, pad + 36, pad + 128, badgeW, badgeH, 6);
@@ -167,13 +192,15 @@ export async function downloadReceiptAsPng(
   drawDivider(ctx, leftX, rightX, y);
   y += 30;
 
-  // Section 2: Gift Card Details
+  // Section 2: Digital Product Details
   ctx.fillStyle = '#71717a';
   ctx.font = '700 12px DM Sans, sans-serif';
-  ctx.fillText('DÉTAILS DE LA CARTE CADEAU', leftX, y);
+  ctx.fillText('DÉTAILS DU PRODUIT NUMÉRIQUE', leftX, y);
   y += 26;
 
-  drawKeyValue(ctx, leftX, rightX, y, 'Marque', form.brand || '—');
+  drawKeyValue(ctx, leftX, rightX, y, 'Catégorie', categoryLabel);
+  y += 28;
+  drawKeyValue(ctx, leftX, rightX, y, 'Plateforme / Marque', form.brand || '—');
   y += 28;
   drawKeyValue(ctx, leftX, rightX, y, 'Produit', form.productName || '—');
   y += 28;
@@ -219,6 +246,18 @@ export async function downloadReceiptAsPng(
     y += 28;
   }
 
+  if (discountAmount > 0) {
+    drawKeyValue(
+      ctx,
+      leftX,
+      rightX,
+      y,
+      promoCode ? `Remise promo (${promoCode})` : 'Remise promo',
+      `-${formatMoney(discountAmount, form.saleCurrency)}`
+    );
+    y += 28;
+  }
+
   y += 8;
   // Total Highlight Box
   ctx.fillStyle = '#0d0e12';
@@ -236,12 +275,12 @@ export async function downloadReceiptAsPng(
   ctx.fillStyle = '#ffffff';
   ctx.font = '700 26px "JetBrains Mono", monospace';
   ctx.textAlign = 'right';
-  ctx.fillText(formatMoney(totals.totalAmount, form.saleCurrency), rightX - 20, y + 41);
+  ctx.fillText(formatMoney(finalTotal, form.saleCurrency), rightX - 20, y + 41);
 
   y += 86;
   ctx.textAlign = 'left';
 
-  // Gift Card Activation Code Box (when visible)
+  // Activation Code / PIN Box (when visible)
   if (hasCodePanel) {
     ctx.fillStyle = '#fffbeb';
     roundRect(ctx, leftX, y, rightX - leftX, 82, 10);
@@ -252,7 +291,7 @@ export async function downloadReceiptAsPng(
 
     ctx.fillStyle = '#92400e';
     ctx.font = '700 11px DM Sans, sans-serif';
-    ctx.fillText("CODE D'ACTIVATION / PIN CARTE CADEAU", leftX + 18, y + 26);
+    ctx.fillText("CODE D'ACTIVATION / PIN", leftX + 18, y + 26);
 
     ctx.fillStyle = '#09090b';
     ctx.font = '700 22px "JetBrains Mono", monospace';
@@ -266,7 +305,7 @@ export async function downloadReceiptAsPng(
   ctx.fillText('PAIEMENT & RÉFÉRENCES', leftX, y);
   y += 26;
 
-  drawKeyValue(ctx, leftX, rightX, y, 'Moyen de paiement', form.paymentMethod);
+  drawKeyValue(ctx, leftX, rightX, y, 'Moyen de paiement', paymentMethodDisplay);
   y += 28;
   if (form.paymentReference.trim()) {
     drawKeyValue(ctx, leftX, rightX, y, 'Référence paiement', form.paymentReference.trim());
@@ -323,7 +362,7 @@ export async function downloadReceiptAsPng(
     ctx.fillStyle = '#52525b';
     ctx.font = '400 12px DM Sans, sans-serif';
     ctx.fillText(
-      'Scannez ce QR Code pour importer la carte',
+      'Scannez ce QR Code pour enregistrer ce produit',
       qrX + qrSize + 28,
       qrY + 52
     );

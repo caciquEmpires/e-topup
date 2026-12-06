@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
-  Clock,
   Flame,
   Search,
   ShieldCheck,
@@ -30,6 +29,7 @@ interface ClientHomeViewProps {
   catalog: PublicCatalogItem[];
   wallets: Record<WalletCurrency, ClientWallet> | null;
   isSignedIn: boolean;
+  isCatalogCached?: boolean;
   onNavigateShop: (opts?: { category?: ServiceCategoryId; filter?: 'all' | 'promo' | 'new' | 'popular'; query?: string }) => void;
   onNavigateWallet: () => void;
   onSelectProduct: (item: PublicCatalogItem) => void;
@@ -42,12 +42,12 @@ export const ClientHomeView: React.FC<ClientHomeViewProps> = ({
   catalog,
   wallets,
   isSignedIn,
+  isCatalogCached = false,
   onNavigateShop,
   onNavigateWallet,
   onSelectProduct,
 }) => {
   const [searchInput, setSearchInput] = useState('');
-  const [unavailableToast, setUnavailableToast] = useState<string | null>(null);
 
   const popularItems = useMemo(
     () => catalog.filter((i) => i.published && i.isPopular).slice(0, 4),
@@ -66,12 +66,7 @@ export const ClientHomeView: React.FC<ClientHomeViewProps> = ({
 
   const activeBalance = wallets ? wallets[currency]?.balance ?? 0 : 0;
 
-  const handleCategoryClick = (catId: ServiceCategoryId, active: boolean) => {
-    if (!active) {
-      setUnavailableToast(t(lang, 'catNotPurchasable'));
-      setTimeout(() => setUnavailableToast(null), 4500);
-      return;
-    }
+  const handleCategoryClick = (catId: ServiceCategoryId) => {
     onNavigateShop({ category: catId });
   };
 
@@ -204,8 +199,14 @@ export const ClientHomeView: React.FC<ClientHomeViewProps> = ({
                     c.category === 'gift_cards' &&
                     (c.brand.toLowerCase().includes(ql) || c.productName.toLowerCase().includes(ql))
                 ).length;
+                const matchedCategory =
+                  giftMatches === 0 && gameMatches === 0
+                    ? undefined
+                    : giftMatches > gameMatches
+                    ? 'gift_cards'
+                    : 'topup_game';
                 onNavigateShop({
-                  category: giftMatches > gameMatches ? 'gift_cards' : 'topup_game',
+                  category: matchedCategory,
                   query: q,
                 });
               }}
@@ -289,16 +290,6 @@ export const ClientHomeView: React.FC<ClientHomeViewProps> = ({
           </div>
         </div>
 
-        {unavailableToast && (
-          <div
-            role="status"
-            className="text-xs font-medium px-4 py-2.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-900 dark:text-amber-200 flex items-center gap-2"
-          >
-            <Clock className="w-4 h-4 text-amber-500 shrink-0" />
-            <span>{unavailableToast}</span>
-          </div>
-        )}
-
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {SERVICE_CATEGORIES.map((cat) => {
             const title = lang === 'es' ? cat.labelEs : cat.labelFr;
@@ -313,12 +304,11 @@ export const ClientHomeView: React.FC<ClientHomeViewProps> = ({
               <button
                 key={cat.id}
                 type="button"
-                onClick={() => handleCategoryClick(cat.id, cat.active)}
-                aria-disabled={!cat.active}
-                className={`text-left rounded-xl p-4 border transition-all flex items-start gap-3.5 ${
+                onClick={() => handleCategoryClick(cat.id)}
+                className={`text-left rounded-xl p-4 border transition-all flex items-start gap-3.5 cursor-pointer ${
                   cat.active
-                    ? 'bg-white dark:bg-[#111216] border-zinc-200 dark:border-zinc-800 hover:border-amber-500 cursor-pointer shadow-xs dark:shadow-none'
-                    : 'bg-zinc-100/70 dark:bg-[#0D0E12] border-zinc-200/80 dark:border-zinc-800/70 opacity-75 cursor-not-allowed'
+                    ? 'bg-white dark:bg-[#111216] border-zinc-200 dark:border-zinc-800 hover:border-amber-500 shadow-xs dark:shadow-none'
+                    : 'bg-zinc-100/70 dark:bg-[#0D0E12] border-zinc-200/80 dark:border-zinc-800/70 opacity-85 hover:border-amber-500/50 hover:opacity-100'
                 }`}
               >
                 <div
@@ -358,11 +348,21 @@ export const ClientHomeView: React.FC<ClientHomeViewProps> = ({
       {/* Popular Section */}
       {(popularItems.length > 0 || fallbackShowcase.length > 0) && (
         <section className="space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-lg sm:text-xl font-bold text-zinc-950 dark:text-white flex items-center gap-2">
-              <Flame className="w-5 h-5 text-amber-500" />
-              <span>{t(lang, 'popularTitle')}</span>
-            </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="font-display text-lg sm:text-xl font-bold text-zinc-950 dark:text-white flex items-center gap-2">
+                <Flame className="w-5 h-5 text-amber-500" />
+                <span>{t(lang, 'popularTitle')}</span>
+              </h2>
+              {isCatalogCached && (
+                <span
+                  data-testid="home-price-unconfirmed"
+                  className="px-2 py-0.5 rounded bg-amber-500/12 border border-amber-500/35 text-amber-700 dark:text-amber-300 font-mono text-[10px] font-semibold"
+                >
+                  {t(lang, 'priceUnconfirmedBadge')}
+                </span>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => onNavigateShop({ filter: 'popular' })}

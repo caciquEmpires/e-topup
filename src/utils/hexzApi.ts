@@ -1627,7 +1627,8 @@ export function formatHexzDateForReceipt(iso: string | null): string | null {
 }
 
 export function mapHexzOrderToScanExtraction(
-  order: HexzOrderDetail
+  order: HexzOrderDetail,
+  section?: string | null
 ): ScanExtractionResult {
   const firstLine = order.items[0];
   const productName = firstLine?.productName ?? null;
@@ -1652,7 +1653,16 @@ export function mapHexzOrderToScanExtraction(
     ? `Joueur : ${firstLine.playerName}`
     : null;
 
+  const secNorm = (section || '').trim().toLowerCase();
+  const category =
+    secNorm === 'gift_card'
+      ? 'gift_cards'
+      : secNorm === 'recharge' || secNorm === 'evo' || secNorm === 'pass' || secNorm === 'pin'
+      ? 'topup_game'
+      : null;
+
   return {
+    category,
     brand,
     productName,
     faceValue,
@@ -1677,6 +1687,7 @@ export function mapHexzLikesOrderToScanExtraction(
   likesOrder: HexzLikesOrder
 ): ScanExtractionResult {
   return {
+    category: 'topup_game',
     brand: 'Free Fire',
     productName: `Free Fire ${likesOrder.quantity} Likes`,
     faceValue: null,

@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { EmailAuthProvider, GoogleAuthProvider, reauthenticateWithPopup, type User } from 'firebase/auth';
 import {
   AlertTriangle,
   CheckCircle2,
+  Download,
   Loader2,
   Lock,
+  RefreshCw,
   ShieldCheck,
   Tag,
   UserCheck,
@@ -16,6 +18,7 @@ import {
   fulfillClientOrderServer,
   lookupPromoCode,
   validateClientPlayerId,
+  verifyCatalogItemLiveServer,
 } from '../../services/clientFirestore';
 import type {
   AppLanguage,
@@ -27,7 +30,15 @@ import type {
   TargetSchemaField,
   WalletCurrency,
 } from '../../types/client';
+import type { GiftCardOrderForm } from '../../types/receipt';
 import {
+  CheckoutValidationError,
+  generateCheckoutIdempotencyKey,
+  isCatalogPriceUnconfirmed,
+} from '../../utils/checkoutSecurity';
+import {
+  computeLoyaltyConversionCredit,
+  computeLoyaltyPointsEarned,
   formatCurrencyAmount,
   getPublicItemPricing,
   hashSecurityPin,
@@ -35,6 +46,8 @@ import {
   validateAndComputePromo,
 } from '../../utils/clientMath';
 import { t } from '../../utils/i18n';
+import { resolveReceiptCategoryLabel } from '../../utils/receiptCategory';
+import { downloadReceiptAsPng } from '../../utils/receiptCanvasExport';
 import { useOnlineStatus } from '../OfflineIndicator';
 import { PlatformLogoBadge } from './PlatformLogoBadge';
 
@@ -46,11 +59,17 @@ interface ProductCheckoutModalProps {
   wallets: Record<WalletCurrency, ClientWallet> | null;
   settings: StoreSettings;
   defaultCurrency: WalletCurrency;
+  isCatalogCached?: boolean;
+  forceLiveVerification?: boolean;
+  onVerifiedCatalogItem?: (liveItem: PublicCatalogItem) => void;
   onClose: () => void;
   onRequireSignIn: () => void;
   onGoToWalletDeposit: (currency: WalletCurrency) => void;
   onOrderCompleted: (orderId: string) => void;
 }
+
+const TAB_INSTANCE_ID = generateCheckoutIdempotencyKey();
+const CROSS_TAB_LOCK_TTL_MS = 45_000;
 
 export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
   item,
@@ -60,6 +79,9 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
   wallets,
   settings,
   defaultCurrency,
+  isCatalogCached = false,
+  forceLiveVerification = false,
+  onVerifiedCatalogItem,
   onClose,
   onRequireSignIn,
   onGoToWalletDeposit,
@@ -80,15 +102,68 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
   } | null>(null);
   const [validatingPlayer, setValidatingPlayer] = useState(false);
 
+  const [verifiedItemOverride, setVerifiedItemOverride] = useState<PublicCatalogItem | null>(null);
+  const [verificationState, setVerificationState] = useState<
+    'idle' | 'verifying' | 'verified' | 'error'
+  >('idle');
+  const [verificationError, setVerificationError] = useState<string | null>(null);
+
   const [step, setStep] = useState<'details' | 'security' | 'processing' | 'done'>('details');
   const [pinInput, setPinInput] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [createdInfo, setCreatedInfo] = useState<{
     orderId: string;
     receiptNumber: string;
     fulfillmentStatus: string;
     codes: string[];
   } | null>(null);
+
+  const submitLockRef = useRef(false);
+  const idempotencyKeyRef = useRef<string>(generateCheckoutIdempotencyKey());
+  const onVerifiedCatalogItemRef = useRef(onVerifiedCatalogItem);
+  onVerifiedCatalogItemRef.current = onVerifiedCatalogItem;
+
+  const mustVerifyLiveServer = isCatalogCached || forceLiveVerification || !isOnline;
+
+  const runLiveServerVerification = useCallback(
+    async (targetItem: PublicCatalogItem) => {
+      if (!navigator.onLine) {
+        setVerificationState('error');
+        setVerificationError(t(lang, 'verificationFailedRetry'));
+        return;
+      }
+      setVerificationState('verifying');
+      setVerificationError(null);
+      try {
+        const live = await verifyCatalogItemLiveServer(targetItem.id);
+        if (!live || !live.published || live.hexzRemoved || !live.inStock) {
+          if (live) {
+            setVerifiedItemOverride(live);
+            onVerifiedCatalogItemRef.current?.(live);
+          }
+          setVerificationState('error');
+          setVerificationError(
+            lang === 'es'
+              ? 'Este producto ya no está disponible o se encuentra agotado.'
+              : 'Ce produit n’est plus disponible ou est en rupture de stock.'
+          );
+          return;
+        }
+        setVerifiedItemOverride(live);
+        onVerifiedCatalogItemRef.current?.(live);
+        setVerificationState('verified');
+      } catch (err) {
+        setVerificationState('error');
+        setVerificationError(
+          err instanceof Error && err.message
+            ? `${t(lang, 'verificationFailedRetry')} (${err.message})`
+            : t(lang, 'verificationFailedRetry')
+        );
+      }
+    },
+    [lang]
+  );
 
   useEffect(() => {
     if (item) {
@@ -104,23 +179,48 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
       setPinInput('');
       setErrorMsg(null);
       setCreatedInfo(null);
+      setVerifiedItemOverride(null);
+      setVerificationError(null);
+      setIsSubmitting(false);
+      submitLockRef.current = false;
+      idempotencyKeyRef.current = generateCheckoutIdempotencyKey();
+
+      if (mustVerifyLiveServer) {
+        void runLiveServerVerification(item);
+      } else {
+        setVerificationState('idle');
+      }
     }
-  }, [item, defaultCurrency]);
+  }, [item?.id, defaultCurrency, mustVerifyLiveServer, runLiveServerVerification]);
 
   useEffect(() => {
     if (!item) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && step !== 'processing') {
+      if (e.key === 'Escape' && step !== 'processing' && !isSubmitting) {
         onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [item, step, onClose]);
+  }, [item, step, isSubmitting, onClose]);
 
   if (!item) return null;
 
-  const pricing = getPublicItemPricing(item, saleCurrency);
+  const effectiveItem =
+    verifiedItemOverride && verifiedItemOverride.id === item.id ? verifiedItemOverride : item;
+
+  const priceUnconfirmed = isCatalogPriceUnconfirmed({
+    fromCache: isCatalogCached || forceLiveVerification,
+    isOnline,
+    serverVerifiedForItem: verificationState === 'verified',
+  });
+  const verificationLocked =
+    (mustVerifyLiveServer && verificationState !== 'verified') ||
+    !effectiveItem.inStock ||
+    !effectiveItem.published ||
+    effectiveItem.hexzRemoved;
+
+  const pricing = getPublicItemPricing(effectiveItem, saleCurrency);
   const subtotal = roundForCurrency(pricing.effectivePrice * quantity, saleCurrency);
   const promoEval = appliedPromo
     ? validateAndComputePromo(subtotal, appliedPromo, saleCurrency)
@@ -131,24 +231,33 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
   const walletBalance = wallets ? wallets[saleCurrency]?.balance ?? 0 : 0;
   const balanceAfter = roundForCurrency(walletBalance - totalAmount, saleCurrency);
   const hasEnoughFunds = walletBalance >= totalAmount;
+  const estimatedLoyaltyPts = computeLoyaltyPointsEarned(totalAmount, saleCurrency, settings);
+  const estimatedLoyaltyCredit =
+    estimatedLoyaltyPts >= 10
+      ? computeLoyaltyConversionCredit(estimatedLoyaltyPts, saleCurrency, settings)
+      : roundForCurrency(estimatedLoyaltyPts / (settings.loyaltyRedeemPtsPerUnit || 100), saleCurrency);
 
   const resolvedTargetSchema: TargetSchemaField[] = (() => {
-    const schema = Array.isArray(item.targetSchema) ? item.targetSchema : [];
+    const schema = Array.isArray(effectiveItem.targetSchema) ? effectiveItem.targetSchema : [];
     if (schema.length > 0) {
       return schema;
     }
-    if (item.requiresTarget && item.targetFields.length > 0) {
-      return item.targetFields.map((key) => ({
+    if (effectiveItem.requiresTarget && effectiveItem.targetFields.length > 0) {
+      return effectiveItem.targetFields.map((key) => ({
         key,
-        label: (lang === 'es' ? item.targetFieldLabelEs : item.targetFieldLabelFr) || key,
+        label:
+          (lang === 'es' ? effectiveItem.targetFieldLabelEs : effectiveItem.targetFieldLabelFr) ||
+          key,
         type: 'text',
       }));
     }
-    if (item.requiresTarget) {
+    if (effectiveItem.requiresTarget) {
       return [
         {
           key: 'player_id',
-          label: (lang === 'es' ? item.targetFieldLabelEs : item.targetFieldLabelFr) || 'Player ID',
+          label:
+            (lang === 'es' ? effectiveItem.targetFieldLabelEs : effectiveItem.targetFieldLabelFr) ||
+            'Player ID',
           type: 'text',
         },
       ];
@@ -182,12 +291,12 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
       onRequireSignIn();
       return;
     }
-    if (!item.hexzProductId) return;
+    if (!effectiveItem.hexzProductId) return;
     setErrorMsg(null);
     setValidatingPlayer(true);
     try {
       const res = await validateClientPlayerId(user, {
-        productId: item.hexzProductId,
+        productId: effectiveItem.hexzProductId,
         targetPayload: targetFieldsMap,
       });
       setPlayerValidation({
@@ -210,6 +319,15 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
     }
     if (!isOnline) {
       setErrorMsg(t(lang, 'offlineNotice'));
+      return;
+    }
+    if (verificationLocked) {
+      setErrorMsg(
+        verificationError ||
+          (verificationState === 'verifying'
+            ? t(lang, 'verifyingLivePrice')
+            : t(lang, 'verificationFailedRetry'))
+      );
       return;
     }
     if (profile?.accountStatus === 'SUSPENDU') {
@@ -253,15 +371,40 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
 
   const executeAtomicOrderAndFulfill = async () => {
     if (!user || !profile) return;
+    if (submitLockRef.current || isSubmitting || verificationLocked) return;
+
+    const crossTabLockKey = `etopup_tx_inflight_${user.uid}_${effectiveItem.id}`;
+    let acquiredCrossTabLock = false;
+    try {
+      const rawExisting = localStorage.getItem(crossTabLockKey);
+      if (rawExisting) {
+        const parsed = JSON.parse(rawExisting) as { tabId?: string; startedAt?: number };
+        const ageMs = Date.now() - Number(parsed.startedAt ?? 0);
+        if (parsed.tabId && parsed.tabId !== TAB_INSTANCE_ID && ageMs < CROSS_TAB_LOCK_TTL_MS) {
+          setErrorMsg(t(lang, 'doubleTabCheckoutBlocked'));
+          return;
+        }
+      }
+      localStorage.setItem(
+        crossTabLockKey,
+        JSON.stringify({ tabId: TAB_INSTANCE_ID, startedAt: Date.now() })
+      );
+      acquiredCrossTabLock = true;
+    } catch {
+      // Ignore localStorage unavailability; Firestore runTransaction still guarantees server atomicity
+    }
+
+    submitLockRef.current = true;
+    setIsSubmitting(true);
     setStep('processing');
     setErrorMsg(null);
 
     try {
-      const { orderId, receiptNumber } = await createClientOrderAtomic({
+      const { orderId, receiptNumber, alreadyExists } = await createClientOrderAtomic({
         uid: user.uid,
         clientEmail: user.email || profile.email,
         clientName: profile.displayName || user.displayName || 'Client E-TOPUP',
-        item,
+        item: effectiveItem,
         saleCurrency,
         quantity,
         unitPrice: pricing.effectivePrice,
@@ -269,16 +412,18 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
         discountAmount,
         totalAmount,
         currentWalletBalance: walletBalance,
-        currentLoyaltyPoints: profile.loyaltyPoints,
+        profile,
         settings,
+        idempotencyKey: idempotencyKeyRef.current,
         targetPayload: targetKeys.length > 0 ? targetFieldsMap : undefined,
         giftMessage: giftMessage.trim() || undefined,
       });
 
-      let fulfillmentStatus = item.hexzProductId && settings.autoFulfillHexz ? 'EN_COURS' : 'EN_ATTENTE';
+      let fulfillmentStatus =
+        effectiveItem.hexzProductId && settings.autoFulfillHexz ? 'EN_COURS' : 'EN_ATTENTE';
       let codes: string[] = [];
 
-      if (item.hexzProductId && settings.autoFulfillHexz) {
+      if (!alreadyExists && effectiveItem.hexzProductId && settings.autoFulfillHexz) {
         try {
           const fulfillRes = await fulfillClientOrderServer(user, orderId);
           fulfillmentStatus = fulfillRes.fulfillmentStatus;
@@ -289,7 +434,6 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
                 : fulfillRes.hexzOrder.items.flatMap((l) => l.codes);
           }
         } catch (fulfillErr) {
-          // Order payment succeeded; fulfillment is logged as ECHEC on order so Admin can retry/refund
           fulfillmentStatus = 'ECHEC';
           setErrorMsg(
             fulfillErr instanceof Error
@@ -302,12 +446,33 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
       setCreatedInfo({ orderId, receiptNumber, fulfillmentStatus, codes });
       setStep('done');
     } catch (err) {
+      if (err instanceof CheckoutValidationError) {
+        if (err.code === 'PRICE_CHANGED') {
+          idempotencyKeyRef.current = generateCheckoutIdempotencyKey();
+          void runLiveServerVerification(effectiveItem);
+        } else if (err.code === 'PROMO_INVALID') {
+          setAppliedPromo(null);
+          setPromoMsg(t(lang, 'promoInvalid'));
+          idempotencyKeyRef.current = generateCheckoutIdempotencyKey();
+        }
+      }
       setStep('details');
       setErrorMsg(err instanceof Error ? err.message : 'Erreur lors du paiement.');
+    } finally {
+      submitLockRef.current = false;
+      setIsSubmitting(false);
+      if (acquiredCrossTabLock) {
+        try {
+          localStorage.removeItem(crossTabLockKey);
+        } catch {
+          // Ignore storage errors
+        }
+      }
     }
   };
 
   const handleConfirmWithPin = async () => {
+    if (submitLockRef.current || isSubmitting || verificationLocked) return;
     if (!user || !profile?.hasSecurityPin || !profile.securityPinHash) return;
     setErrorMsg(null);
     const hashed = await hashSecurityPin(pinInput, user.uid);
@@ -319,19 +484,24 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
   };
 
   const handleConfirmWithGoogle = async () => {
+    if (submitLockRef.current || isSubmitting || verificationLocked) return;
     if (!user) return;
     setErrorMsg(null);
+    submitLockRef.current = true;
+    setIsSubmitting(true);
     try {
       const provider = new GoogleAuthProvider();
       await reauthenticateWithPopup(user, provider);
+      submitLockRef.current = false;
+      setIsSubmitting(false);
       await executeAtomicOrderAndFulfill();
     } catch (err) {
-      // Fallback: if popup blocked or already fresh auth (< 5 mins), check auth metadata or show error
+      submitLockRef.current = false;
+      setIsSubmitting(false);
       if (err instanceof Error && err.message.includes('popup-closed')) {
         setErrorMsg(lang === 'es' ? 'Verificación cancelada.' : 'Vérification Google annulée.');
         return;
       }
-      // Also allow EmailAuthProvider guard check? No, Google accounts always use GoogleAuthProvider.
       void EmailAuthProvider;
       setErrorMsg(err instanceof Error ? err.message : 'Re-authentification impossible.');
     }
@@ -342,36 +512,79 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
       className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
-      aria-label={item.productName}
+      aria-label={effectiveItem.productName}
     >
       <div className="bg-white dark:bg-[#111216] border border-zinc-200 dark:border-zinc-800 rounded-2xl max-w-xl w-full p-5 sm:p-6 space-y-5 shadow-2xl my-8">
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 pb-4">
           <div className="flex items-center gap-3">
             <PlatformLogoBadge
-              logoUrl={item.logoUrl}
-              badgeEmoji={item.badgeEmoji || '🎁'}
-              alt={item.brand}
+              logoUrl={effectiveItem.logoUrl}
+              badgeEmoji={effectiveItem.badgeEmoji || '🎁'}
+              alt={effectiveItem.brand}
               size="md"
             />
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                {item.brand} · {item.region}
+                {effectiveItem.brand} · {effectiveItem.region}
               </p>
               <h2 className="font-display text-lg font-bold text-zinc-950 dark:text-white">
-                {item.productName}
+                {effectiveItem.productName}
               </h2>
             </div>
           </div>
           <button
             type="button"
+            disabled={isSubmitting || step === 'processing'}
             onClick={onClose}
             aria-label="Fermer"
-            className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+            className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {/* Live Price / Cache Verification Gate */}
+        {(priceUnconfirmed || verificationState === 'verifying' || verificationState === 'verified' || verificationState === 'error') &&
+          step !== 'done' && (
+            <div
+              data-testid="checkout-verification-banner"
+              className={`text-xs px-3.5 py-2.5 rounded-lg border flex flex-wrap items-center justify-between gap-2 ${
+                verificationState === 'verified'
+                  ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
+                  : verificationState === 'error'
+                  ? 'bg-rose-500/10 border-rose-500/35 text-rose-700 dark:text-rose-200'
+                  : 'bg-amber-500/10 border-amber-500/35 text-amber-800 dark:text-amber-200'
+              }`}
+            >
+              <div className="flex items-center gap-2 font-medium min-w-0">
+                {verificationState === 'verifying' ? (
+                  <Loader2 className="w-4 h-4 shrink-0 animate-spin text-amber-500" />
+                ) : verificationState === 'verified' ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
+                )}
+                <span>
+                  {verificationState === 'verifying'
+                    ? `${t(lang, 'priceUnconfirmedBadge')} — ${t(lang, 'verifyingLivePrice')}`
+                    : verificationState === 'verified'
+                    ? t(lang, 'priceVerifiedBadge')
+                    : verificationError || t(lang, 'priceUnconfirmedCheckout')}
+                </span>
+              </div>
+              {verificationState === 'error' && (
+                <button
+                  type="button"
+                  onClick={() => void runLiveServerVerification(item)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500 text-zinc-950 font-semibold text-[11px] hover:bg-amber-400 cursor-pointer shrink-0"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>{t(lang, 'retryVerificationBtn')}</span>
+                </button>
+              )}
+            </div>
+          )}
 
         {errorMsg && (
           <div
@@ -386,9 +599,9 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
         {step === 'details' && (
           <div className="space-y-4">
             {/* Instructions */}
-            {(lang === 'es' ? item.instructionsEs : item.instructionsFr) && (
+            {(lang === 'es' ? effectiveItem.instructionsEs : effectiveItem.instructionsFr) && (
               <p className="text-xs text-zinc-600 dark:text-zinc-400 bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg px-3.5 py-2.5">
-                {lang === 'es' ? item.instructionsEs : item.instructionsFr}
+                {lang === 'es' ? effectiveItem.instructionsEs : effectiveItem.instructionsFr}
               </p>
             )}
 
@@ -422,18 +635,18 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
-                  {t(lang, 'quantityLabel')} ({item.minQuantity}-{item.maxQuantity})
+                  {t(lang, 'quantityLabel')} ({effectiveItem.minQuantity}-{effectiveItem.maxQuantity})
                 </label>
                 <input
                   type="number"
-                  min={item.minQuantity}
-                  max={item.maxQuantity}
+                  min={effectiveItem.minQuantity}
+                  max={effectiveItem.maxQuantity}
                   value={quantity}
                   onChange={(e) =>
                     setQuantity(
                       Math.min(
-                        item.maxQuantity,
-                        Math.max(item.minQuantity, Math.round(Number(e.target.value) || 1))
+                        effectiveItem.maxQuantity,
+                        Math.max(effectiveItem.minQuantity, Math.round(Number(e.target.value) || 1))
                       )
                     )
                   }
@@ -493,7 +706,7 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
                   );
                 })}
 
-                {item.hexzProductId && (
+                {effectiveItem.hexzProductId && (
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <button
                       type="button"
@@ -530,7 +743,7 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
             )}
 
             {/* Optional Gift Message */}
-            {item.acceptsGiftMessage && (
+            {effectiveItem.acceptsGiftMessage && (
               <div>
                 <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
                   {t(lang, 'giftMessageLabel')}
@@ -633,6 +846,18 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
                         : t(lang, 'insufficientBalance')}
                     </span>
                   </div>
+                  {estimatedLoyaltyPts > 0 && (
+                    <div className="flex justify-between text-amber-600 dark:text-amber-400 pt-1">
+                      <span>
+                        {lang === 'es'
+                          ? `Fidelidad ganada (${settings.loyaltyCashbackPercent ?? 1}%)`
+                          : `Fidélité gagnée (${settings.loyaltyCashbackPercent ?? 1}%)`}
+                      </span>
+                      <span className="font-mono font-semibold">
+                        +{estimatedLoyaltyPts} pts ({formatCurrencyAmount(estimatedLoyaltyCredit, saleCurrency, lang)})
+                      </span>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -642,10 +867,16 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
               {!user ? (
                 <button
                   type="button"
+                  disabled={verificationLocked}
                   onClick={onRequireSignIn}
-                  className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 transition-colors cursor-pointer"
+                  data-testid="checkout-submit-btn"
+                  className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
-                  {t(lang, 'signInGoogle')}
+                  {verificationState === 'verifying'
+                    ? t(lang, 'verifyingLivePrice')
+                    : verificationLocked
+                    ? t(lang, 'priceUnconfirmedBadge')
+                    : t(lang, 'signInGoogle')}
                 </button>
               ) : !hasEnoughFunds ? (
                 <button
@@ -662,13 +893,26 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
               ) : (
                 <button
                   type="button"
+                  disabled={verificationLocked || isSubmitting}
                   onClick={handleContinueToConfirm}
-                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 transition-colors cursor-pointer"
+                  data-testid="checkout-submit-btn"
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
-                  <ShieldCheck className="w-4 h-4" />
+                  {verificationState === 'verifying' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="w-4 h-4" />
+                  )}
                   <span>
-                    {t(lang, 'confirmPurchaseBtn')} ·{' '}
-                    {formatCurrencyAmount(totalAmount, saleCurrency, lang)}
+                    {verificationState === 'verifying'
+                      ? t(lang, 'verifyingLivePrice')
+                      : verificationLocked
+                      ? t(lang, 'priceUnconfirmedBadge')
+                      : `${t(lang, 'confirmPurchaseBtn')} · ${formatCurrencyAmount(
+                          totalAmount,
+                          saleCurrency,
+                          lang
+                        )}`}
                   </span>
                 </button>
               )}
@@ -699,15 +943,16 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
                     inputMode="numeric"
                     maxLength={6}
                     value={pinInput}
+                    disabled={isSubmitting}
                     onChange={(e) => setPinInput(e.target.value.replace(/[^0-9]/g, ''))}
                     placeholder="••••••"
                     className="flex-1 bg-zinc-50 dark:bg-[#09090B] border border-zinc-300 dark:border-zinc-700 rounded-lg px-3 py-2 text-sm font-mono tracking-widest text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
                   />
                   <button
                     type="button"
-                    disabled={pinInput.length < 4}
+                    disabled={pinInput.length < 4 || isSubmitting || verificationLocked}
                     onClick={() => void handleConfirmWithPin()}
-                    className="px-4 py-2 rounded-lg text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 disabled:opacity-40 cursor-pointer"
+                    className="px-4 py-2 rounded-lg text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                   >
                     {t(lang, 'verifyWithPinBtn')}
                   </button>
@@ -718,16 +963,18 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
             <div className="flex flex-col sm:flex-row gap-2.5">
               <button
                 type="button"
+                disabled={isSubmitting || verificationLocked}
                 onClick={() => void handleConfirmWithGoogle()}
-                className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-semibold bg-zinc-900 dark:bg-zinc-800 text-white hover:bg-zinc-800 border border-zinc-700 cursor-pointer"
+                className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-semibold bg-zinc-900 dark:bg-zinc-800 text-white hover:bg-zinc-800 border border-zinc-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
               >
                 <ShieldCheck className="w-4 h-4 text-amber-400" />
                 <span>{t(lang, 'verifyWithGoogleBtn')}</span>
               </button>
               <button
                 type="button"
+                disabled={isSubmitting}
                 onClick={() => setStep('details')}
-                className="px-4 py-2.5 rounded-xl text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+                className="px-4 py-2.5 rounded-xl text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 cursor-pointer"
               >
                 {lang === 'es' ? 'Volver' : 'Retour'}
               </button>
@@ -752,7 +999,12 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
                 <span>{t(lang, 'orderSuccessTitle')}</span>
               </div>
               <p className="text-xs text-zinc-700 dark:text-zinc-300 font-mono">
-                {createdInfo.receiptNumber} · {createdInfo.fulfillmentStatus}
+                {createdInfo.receiptNumber} · PAYÉ · {createdInfo.fulfillmentStatus}
+              </p>
+              <p className="text-[11px] text-emerald-700 dark:text-emerald-300">
+                {lang === 'es'
+                  ? 'Recibo electrónico registrado automáticamente en tu historial.'
+                  : 'Reçu électronique enregistré automatiquement dans votre historique.'}
               </p>
               {createdInfo.codes.length > 0 && (
                 <div className="mt-2 bg-white dark:bg-[#09090B] border border-emerald-500/30 rounded-lg p-3 space-y-1">
@@ -766,16 +1018,87 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                onOrderCompleted(createdInfo.orderId);
-                onClose();
-              }}
-              className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 cursor-pointer"
-            >
-              {t(lang, 'navOrders')}
-            </button>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const categoryLabel = resolveReceiptCategoryLabel({
+                    category: effectiveItem.category,
+                    catalogItemId: effectiveItem.id,
+                    brand: effectiveItem.brand,
+                    productName: effectiveItem.productName,
+                  });
+                  const codeDisplay = createdInfo.codes.join(' · ');
+                  const targetEntries = Object.entries(targetFieldsMap)
+                    .filter(([, v]) => v.trim().length > 0)
+                    .map(([k, v]) => `${k} : ${v.trim()}`);
+                  const noteLines = [...targetEntries];
+                  if (giftMessage.trim()) noteLines.push(`Message : ${giftMessage.trim()}`);
+                  if (appliedPromo && discountAmount > 0) {
+                    noteLines.push(`Code promo appliqué : ${appliedPromo.code}`);
+                  }
+                  const receiptForm: GiftCardOrderForm = {
+                    receiptNumber: createdInfo.receiptNumber,
+                    customerName: profile?.displayName || user?.displayName || 'Client E-TOPUP',
+                    customerWhatsapp: '',
+                    customerEmail: user?.email || profile?.email || '',
+                    customerOrderId: createdInfo.orderId,
+                    catalogItemId: effectiveItem.id,
+                    isManualProduct: false,
+                    category: effectiveItem.category,
+                    brand: effectiveItem.brand,
+                    productName: effectiveItem.productName,
+                    faceValue: effectiveItem.faceValue !== null ? String(effectiveItem.faceValue) : '',
+                    currency: effectiveItem.faceCurrency || saleCurrency,
+                    region: effectiveItem.region || 'Global',
+                    quantity,
+                    giftCardCode: codeDisplay,
+                    supplierPurchasePrice: '',
+                    unitSellingPrice: String(pricing.effectivePrice),
+                    extraFees: '0',
+                    saleCurrency,
+                    paymentMethod: 'Autre',
+                    paymentStatus: 'PAYÉ',
+                    paymentReference: createdInfo.orderId,
+                    note: noteLines.join('\n'),
+                    supplierOrderRef: '',
+                    supplierOrderDate: '',
+                    receiptOptions: {
+                      showSupplierRef: false,
+                      showRegionNotice: true,
+                      showWhatsappContact: false,
+                      showUnitBreakdown: true,
+                      showGiftCardCode: Boolean(codeDisplay),
+                      customFooterNote: 'Merci pour votre confiance · E-TOPUP',
+                    },
+                  };
+                  void downloadReceiptAsPng(
+                    receiptForm,
+                    new Date().toLocaleDateString(lang === 'es' ? 'es-ES' : 'fr-FR'),
+                    {
+                      categoryLabel,
+                      discountAmount,
+                      promoCode: appliedPromo?.code,
+                      paymentMethodLabel: 'Portefeuille E-TOPUP (SOLDE)',
+                    }
+                  );
+                }}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl text-xs font-semibold bg-zinc-900 dark:bg-zinc-800 text-white border border-zinc-700 hover:border-amber-500 cursor-pointer"
+              >
+                <Download className="w-4 h-4 text-amber-400" />
+                <span>{lang === 'es' ? 'Descargar PNG' : 'Télécharger PNG'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onOrderCompleted(createdInfo.orderId);
+                  onClose();
+                }}
+                className="flex-1 py-2.5 px-4 rounded-xl text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 cursor-pointer"
+              >
+                {t(lang, 'viewReceiptBtn')}
+              </button>
+            </div>
           </div>
         )}
       </div>

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   Check,
@@ -10,7 +10,6 @@ import {
   FileText,
   Loader2,
   MessageCircle,
-  Printer,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
@@ -24,6 +23,7 @@ import {
 import type {
   AppLanguage,
   ClientOrder,
+  PublicCatalogItem,
   StoreSettings,
 } from '../../types/client';
 import {
@@ -31,7 +31,12 @@ import {
   formatCurrencyAmount,
 } from '../../utils/clientMath';
 import { t } from '../../utils/i18n';
+import {
+  buildClientOrderReceiptData,
+  resolveReceiptCategoryLabel,
+} from '../../utils/receiptCategory';
 import { useOnlineStatus } from '../OfflineIndicator';
+import { ReceiptPreview } from '../ReceiptPreview';
 import { maskGiftCardCode } from '../../utils/maskCode';
 
 interface ClientOrdersViewProps {
@@ -39,6 +44,8 @@ interface ClientOrdersViewProps {
   user: User | null;
   orders: ClientOrder[];
   settings: StoreSettings;
+  catalog?: PublicCatalogItem[];
+  initialReceiptOrderId?: string | null;
   onRequireSignIn: () => void;
 }
 
@@ -47,6 +54,8 @@ export const ClientOrdersView: React.FC<ClientOrdersViewProps> = ({
   user,
   orders,
   settings,
+  catalog,
+  initialReceiptOrderId,
   onRequireSignIn,
 }) => {
   const isOnline = useOnlineStatus();
@@ -59,6 +68,18 @@ export const ClientOrdersView: React.FC<ClientOrdersViewProps> = ({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [revealedCodes, setRevealedCodes] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const handledInitialOrderRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!initialReceiptOrderId || handledInitialOrderRef.current === initialReceiptOrderId) {
+      return;
+    }
+    const found = orders.find((o) => o.id === initialReceiptOrderId);
+    if (found) {
+      handledInitialOrderRef.current = initialReceiptOrderId;
+      setSelectedReceipt(found);
+    }
+  }, [initialReceiptOrderId, orders]);
 
   const filteredOrders = useMemo(() => {
     if (statusFilter === 'ALL') return orders;
@@ -189,6 +210,13 @@ export const ClientOrdersView: React.FC<ClientOrdersViewProps> = ({
                 ? order.deliveredCodes.join(' · ')
                 : order.giftCardCode;
             const isRevealed = Boolean(revealedCodes[order.id]);
+            const categoryLabel = resolveReceiptCategoryLabel({
+              category: order.category,
+              catalogItemId: order.catalogItemId,
+              brand: order.brand,
+              productName: order.productName,
+              catalog,
+            });
 
             return (
               <article
@@ -200,6 +228,9 @@ export const ClientOrdersView: React.FC<ClientOrdersViewProps> = ({
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
                         {order.receiptNumber}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 font-mono text-[10px] font-semibold text-zinc-700 dark:text-zinc-300">
+                        {categoryLabel}
                       </span>
                       <span className="text-zinc-400">·</span>
                       <span className="text-zinc-500 font-mono">
@@ -358,99 +389,60 @@ export const ClientOrdersView: React.FC<ClientOrdersViewProps> = ({
       )}
 
       {/* Official Receipt Modal */}
-      {selectedReceipt && (
-        <div
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="bg-white dark:bg-[#111216] border border-zinc-200 dark:border-zinc-800 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3">
-              <div>
-                <p className="font-mono text-xs font-bold text-amber-600 dark:text-amber-400">
-                  E-TOPUP OFFICIAL RECEIPT
-                </p>
-                <h3 className="font-mono text-base font-bold text-zinc-950 dark:text-white">
-                  {selectedReceipt.receiptNumber}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedReceipt(null)}
-                className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-950 dark:hover:text-white cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="space-y-2 text-xs tabular-nums">
-              <div className="flex justify-between">
-                <span className="text-zinc-500">Client</span>
-                <span className="font-semibold text-zinc-900 dark:text-white">
-                  {selectedReceipt.clientName}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-zinc-500">Produit</span>
-                <span className="font-semibold text-zinc-900 dark:text-white">
-                  {selectedReceipt.productName} × {selectedReceipt.quantity}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-zinc-500">Région</span>
-                <span>{selectedReceipt.region}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-zinc-500">Paiement</span>
-                <span>WALLET ({selectedReceipt.saleCurrency})</span>
-              </div>
-              {selectedReceipt.discountAmount > 0 && (
-                <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
-                  <span>Promo ({selectedReceipt.promoCode})</span>
-                  <span>
-                    -{formatCurrencyAmount(selectedReceipt.discountAmount, selectedReceipt.saleCurrency, lang)}
-                  </span>
+      {selectedReceipt && (() => {
+        const receiptData = buildClientOrderReceiptData(selectedReceipt, catalog);
+        const fulfillmentTone =
+          selectedReceipt.fulfillmentStatus === 'LIVRE'
+            ? ('emerald' as const)
+            : selectedReceipt.fulfillmentStatus === 'ECHEC'
+            ? ('rose' as const)
+            : ('amber' as const);
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Reçu électronique ${selectedReceipt.receiptNumber}`}
+          >
+            <div className="bg-[#0D0E12] border border-zinc-800 rounded-2xl max-w-lg w-full p-4 sm:p-5 space-y-3 shadow-2xl my-auto">
+              <div className="flex items-center justify-between border-b border-zinc-800 pb-3 no-print">
+                <div className="min-w-0">
+                  <p className="font-mono text-[11px] font-bold text-amber-400 truncate">
+                    Reçu électronique : {receiptData.categoryLabel}
+                  </p>
+                  <h3 className="font-mono text-sm font-bold text-white truncate">
+                    {selectedReceipt.receiptNumber}
+                  </h3>
                 </div>
-              )}
-              <div className="flex justify-between pt-2 border-t border-zinc-200 dark:border-zinc-800 text-sm font-bold">
-                <span>Total</span>
-                <span className="font-mono text-amber-600 dark:text-amber-400">
-                  {formatCurrencyAmount(selectedReceipt.totalAmount, selectedReceipt.saleCurrency, lang)}
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedReceipt(null)}
+                  aria-label="Fermer le reçu"
+                  className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 cursor-pointer shrink-0"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-            </div>
 
-            {(selectedReceipt.giftCardCode || selectedReceipt.deliveredCodes.length > 0) && (
-              <div className="bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg p-3 space-y-1">
-                <p className="text-[10px] font-semibold uppercase text-zinc-500">Code / PIN</p>
-                <code className="block font-mono text-xs font-bold text-amber-600 dark:text-amber-300 break-all">
-                  {selectedReceipt.deliveredCodes.length > 0
-                    ? selectedReceipt.deliveredCodes.join('\n')
-                    : selectedReceipt.giftCardCode}
-                </code>
-              </div>
-            )}
-
-            <div className="flex gap-2 pt-2 no-print">
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 cursor-pointer"
-              >
-                <Printer className="w-4 h-4" />
-                <span>{t(lang, 'printPdfBtn')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedReceipt(null)}
-                className="px-4 py-2.5 rounded-xl text-xs font-medium bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 cursor-pointer"
-              >
-                Fermer
-              </button>
+              <ReceiptPreview
+                form={receiptData.form}
+                categoryLabelOverride={receiptData.categoryLabel}
+                catalogRef={catalog}
+                dateIso={receiptData.dateIso}
+                discountAmount={receiptData.discountAmount}
+                promoCode={receiptData.promoCode}
+                paymentMethodLabel="Portefeuille E-TOPUP (SOLDE)"
+                fulfillmentBadge={{
+                  label: t(lang, `fulfillmentStatus_${selectedReceipt.fulfillmentStatus}`),
+                  tone: fulfillmentTone,
+                }}
+                hideSaveButton
+                hideWalletAction
+              />
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Refund Request Modal */}
       {refundTarget && (

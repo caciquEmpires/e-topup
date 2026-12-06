@@ -6,7 +6,7 @@ const TRANSLATIONS = {
     navHome: 'Accueil',
     navTopupGame: 'TOPUP GAME',
     navGiftCards: 'GIFT CARDS',
-    navShop: 'Catalogue',
+    navShop: 'Boutique',
     navWallet: 'Portefeuille',
     navOrders: 'Mes commandes',
     navRewards: 'Fidélité',
@@ -50,6 +50,9 @@ const TRANSLATIONS = {
     noHexzProductsHint:
       'Les produits apparaîtront ici dès la synchronisation complète du catalogue fournisseur.',
     matchingOffersTitle: 'Offres correspondantes',
+    loadingOffers: 'Chargement des offres de la plateforme...',
+    loadMoreOffers: 'Afficher plus d’offres',
+    loadMorePlatforms: 'Charger plus de plateformes',
     categoriesTitle: 'Catégories de services',
     categoriesSubtitle: '6 univers structurés — Topup Game et Gift Cards rigoureusement séparés',
     catActive: 'Disponible',
@@ -57,6 +60,14 @@ const TRANSLATIONS = {
     catInPrep: 'En préparation',
     catNotPurchasable:
       'Ce service est en cours d’intégration avec nos partenaires et ne peut pas encore être acheté.',
+    shopCategoriesTitle: 'Boutique — Catégories de services',
+    shopCategoriesSubtitle:
+      'Choisissez un univers. TOPUP GAME et GIFT CARDS sont strictement séparés.',
+    comingSoonTitle: 'Service en préparation',
+    comingSoonDesc:
+      'Cette catégorie est en cours d’intégration et sera bientôt disponible à l’achat. En attendant, explorez nos univers actifs :',
+    exploreTopupGameBtn: 'Voir TOPUP GAME',
+    exploreGiftCardsBtn: 'Voir GIFT CARDS',
     popularTitle: 'Produits populaires',
     newTitle: 'Nouveautés',
     promosTitle: 'Offres & Promotions',
@@ -149,9 +160,9 @@ const TRANSLATIONS = {
     rewardsTitle: 'Fidélité & Parrainage',
     rewardsSubtitle:
       'Cumulez des points sur chaque achat complété et convertissez-les directement dans votre portefeuille.',
-    loyaltyBalanceLabel: 'Solde de points',
+    loyaltyBalanceLabel: 'Soldes fidélité (1%)',
     convertPointsTitle: 'Convertir mes points en solde portefeuille',
-    pointsToConvertLabel: 'Nombre de points (min. 100)',
+    pointsToConvertLabel: 'Nombre de points (min. 10)',
     convertBtn: 'Convertir maintenant',
     referralTitle: 'Programme de parrainage',
     myReferralCodeLabel: 'Mon code de parrainage',
@@ -187,13 +198,24 @@ const TRANSLATIONS = {
     noNotifications: 'Aucune notification pour le moment.',
     offlineNotice:
       'Mode hors ligne actif : vous pouvez consulter vos données déjà chargées, mais les achats et dépôts nécessitent une connexion Internet.',
+    priceUnconfirmedBadge: 'Prix non confirmé (mode cache)',
+    priceUnconfirmedCheckout:
+      'Prix affiché depuis le cache local — prix non confirmé tant que le serveur n’a pas validé le tarif et le stock en direct.',
+    verifyingLivePrice: 'Vérification du prix et du stock en direct...',
+    priceVerifiedBadge: 'Prix & stock vérifiés en direct',
+    verificationFailedRetry:
+      'Impossible de confirmer le prix sur le serveur. Vérifiez votre connexion avant d’acheter.',
+    retryVerificationBtn: 'Réessayer la vérification',
+    loadMoreServerOffers: 'Charger la suite des offres depuis le serveur',
+    doubleTabCheckoutBlocked:
+      'Un achat pour ce produit est déjà en cours dans un autre onglet. Patientez quelques secondes.',
   },
   es: {
     brandTagline: 'Recargas digitales & Billetera multi-divisa',
     navHome: 'Inicio',
     navTopupGame: 'TOPUP GAME',
     navGiftCards: 'GIFT CARDS',
-    navShop: 'Catálogo',
+    navShop: 'Tienda',
     navWallet: 'Billetera',
     navOrders: 'Mis pedidos',
     navRewards: 'Fidelidad',
@@ -237,6 +259,9 @@ const TRANSLATIONS = {
     noHexzProductsHint:
       'Los productos aparecerán aquí tras la sincronización completa del catálogo proveedor.',
     matchingOffersTitle: 'Ofertas coincidentes',
+    loadingOffers: 'Cargando ofertas de la plataforma...',
+    loadMoreOffers: 'Ver más ofertas',
+    loadMorePlatforms: 'Cargar más plataformas',
     categoriesTitle: 'Categorías de servicios',
     categoriesSubtitle: '6 categorías claras — Topup Game y Gift Cards estrictamente separados',
     catActive: 'Disponible',
@@ -244,6 +269,14 @@ const TRANSLATIONS = {
     catInPrep: 'En preparación',
     catNotPurchasable:
       'Este servicio se está integrando con nuestros proveedores y aún no está disponible para compra.',
+    shopCategoriesTitle: 'Tienda — Categorías de servicios',
+    shopCategoriesSubtitle:
+      'Elige una categoría. TOPUP GAME y GIFT CARDS están estrictamente separados.',
+    comingSoonTitle: 'Servicio en preparación',
+    comingSoonDesc:
+      'Esta categoría se está integrando y estará disponible muy pronto. Mientras tanto, explora nuestros servicios activos:',
+    exploreTopupGameBtn: 'Ver TOPUP GAME',
+    exploreGiftCardsBtn: 'Ver GIFT CARDS',
     popularTitle: 'Productos populares',
     newTitle: 'Novedades',
     promosTitle: 'Ofertas y Promociones',
@@ -336,9 +369,9 @@ const TRANSLATIONS = {
     rewardsTitle: 'Fidelidad y Referidos',
     rewardsSubtitle:
       'Acumula puntos en cada compra completada y conviértelos directamente en saldo de billetera.',
-    loyaltyBalanceLabel: 'Saldo de puntos',
+    loyaltyBalanceLabel: 'Saldos de fidelidad (1%)',
     convertPointsTitle: 'Convertir puntos a saldo de billetera',
-    pointsToConvertLabel: 'Cantidad de puntos (mín. 100)',
+    pointsToConvertLabel: 'Cantidad de puntos (mín. 10)',
     convertBtn: 'Convertir ahora',
     referralTitle: 'Programa de referidos',
     myReferralCodeLabel: 'Mi código de referido',
@@ -374,6 +407,17 @@ const TRANSLATIONS = {
     noNotifications: 'No hay notificaciones por el momento.',
     offlineNotice:
       'Modo sin conexión activo: puedes consultar datos ya cargados, pero compras y depósitos requieren conexión a Internet.',
+    priceUnconfirmedBadge: 'Precio no confirmado (modo caché)',
+    priceUnconfirmedCheckout:
+      'Precio mostrado desde caché local — precio no confirmado hasta que el servidor valide tarifa y stock en vivo.',
+    verifyingLivePrice: 'Verificando precio y stock en vivo...',
+    priceVerifiedBadge: 'Precio y stock verificados en vivo',
+    verificationFailedRetry:
+      'No se pudo confirmar el precio en el servidor. Verifica tu conexión antes de comprar.',
+    retryVerificationBtn: 'Reintentar verificación',
+    loadMoreServerOffers: 'Cargar más ofertas del servidor',
+    doubleTabCheckoutBlocked:
+      'Ya hay una compra en curso para este producto en otra pestaña. Espera unos segundos.',
   },
 } as const;
 

@@ -5,17 +5,27 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
+  limit,
   onSnapshot,
+  orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
+  startAfter,
   Timestamp,
   updateDoc,
   where,
   writeBatch,
+  type DocumentData,
+  type Query,
+  type QueryConstraint,
+  type QueryDocumentSnapshot,
+  type QuerySnapshot,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, handleFirestoreError, isFirestoreQuotaError, OperationType } from '../firebase';
 import {
   buildFallbackPublicCatalog,
   DEFAULT_DEPOSIT_METHODS,
@@ -26,8 +36,11 @@ import {
   computeLoyaltyConversionCredit,
   computeLoyaltyPointsEarned,
   computeRetailPricesFromUsdCost,
+  evaluateReferralBonusEligibility,
   generateReferralCode,
+  getClientLoyaltyPointsByCurrency,
   getDeviceSessionMetadata,
+  MIN_LOYALTY_REDEEM_POINTS,
   parsePricingRegionRulesJson,
   parseTargetSchemaJson,
   roundForCurrency,
@@ -46,6 +59,37 @@ import {
   normalizePublicCatalogItem,
   serializeTargetPayloadSafe,
 } from '../utils/catalogNormalization';
+import { normalizeServiceCategoryId } from '../utils/receiptCategory';
+import {
+  clearAllStorefrontIdbCaches,
+  isStorefrontCacheEntryFresh,
+  readAdminHexzIdbCache,
+  readDepositMethodsIdbCache,
+  readHomeShowcaseIdbCache,
+  readPlatformOffersIdbCache,
+  readPublicPlatformsIdbCache,
+  readStorefrontIdbCache,
+  writeAdminHexzIdbCache,
+  writeDepositMethodsIdbCache,
+  writeHomeShowcaseIdbCache,
+  writePlatformOffersIdbCache,
+  writePublicPlatformsIdbCache,
+  writeStorefrontIdbCache,
+} from '../utils/storefrontCacheDb';
+import { HOME_SHOWCASE_LIMIT, mergeCatalogItems } from '../utils/listenerPlan';
+import {
+  buildDeterministicOrderId,
+  generateCheckoutIdempotencyKey,
+  validateServerOrderTransactionInputs,
+} from '../utils/checkoutSecurity';
+import {
+  recordFirestoreCacheHit,
+  recordFirestoreCacheMiss,
+  recordFirestoreError,
+  recordFirestoreRead,
+  recordFirestoreWrite,
+  registerActiveFirestoreListener,
+} from '../utils/firestoreMetrics';
 import type {
   AdminHexzItem,
   AppLanguage,
@@ -81,89 +125,1067 @@ function clamp(val: string | null | undefined, max: number): string {
   return (val ?? '').trim().slice(0, max);
 }
 
-// ==================== PUBLIC STOREFRONT SUBSCRIPTIONS ====================
+export function invalidateStorefrontCache(): void {
+  cachedAdminHexzItems = null;
+  void clearAllStorefrontIdbCaches();
+}
+
+async function touchStoreSettingsUpdatedAtAdmin(): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'storeSettings', 'public'), {
+      updatedAt: serverTimestamp(),
+    });
+    recordFirestoreWrite('storeSettings', 1, 'touchStoreSettingsUpdatedAtAdmin');
+  } catch {
+    // Best effort: ignore if storeSettings/public hasn't been created yet
+  }
+}
+
+function mapDepositMethodDoc(id: string, d: Record<string, unknown>): DepositMethod {
+  return {
+    id,
+    code: String(d.code ?? id),
+    nameFr: String(d.nameFr ?? ''),
+    nameEs: String(d.nameEs ?? ''),
+    kind: d.kind === 'gateway' ? 'gateway' : 'manual',
+    currency: (WALLET_CURRENCIES.includes(d.currency as WalletCurrency)
+      ? d.currency
+      : 'HTG') as WalletCurrency,
+    minAmount: Number(d.minAmount ?? 0),
+    maxAmount: Number(d.maxAmount ?? 100000),
+    feePercent: Number(d.feePercent ?? 0),
+    feeFixed: Number(d.feeFixed ?? 0),
+    instructionsFr: String(d.instructionsFr ?? ''),
+    instructionsEs: String(d.instructionsEs ?? ''),
+    accountLabel: String(d.accountLabel ?? ''),
+    accountValue: String(d.accountValue ?? ''),
+    active: Boolean(d.active),
+    isConfigured: Boolean(d.isConfigured),
+    visibleInClient: d.visibleInClient !== false,
+    sortOrder: Number(d.sortOrder ?? 0),
+    updatedAtIso: tsToIso(d.updatedAt),
+  };
+}
+
+function mapPublicCatalogDoc(id: string, d: Record<string, unknown>): PublicCatalogItem {
+  return normalizePublicCatalogItem({
+    id,
+    category: d.category === 'topup_game' ? 'topup_game' : 'gift_cards',
+    brand: String(d.brand ?? ''),
+    productName: String(d.productName ?? ''),
+    badgeEmoji: String(d.badgeEmoji ?? '🎁'),
+    logoUrl: String(d.logoUrl ?? ''),
+    faceValue: typeof d.faceValue === 'number' ? d.faceValue : null,
+    currency: String(d.currency ?? 'USD'),
+    faceCurrency: String(d.faceCurrency ?? d.currency ?? 'USD'),
+    region: String(d.region ?? 'US'),
+    hexzProductId: String(d.hexzProductId ?? ''),
+    hexzFamilyId: String(d.hexzFamilyId ?? ''),
+    hexzSection: String(d.hexzSection ?? 'gift_card'),
+    hexzType: String(d.hexzType ?? d.hexzSection ?? 'gift_card'),
+    priceUsd: Number(d.priceUsd ?? 0),
+    priceDop: Number(d.priceDop ?? 0),
+    priceHtg: Number(d.priceHtg ?? 0),
+    promoPriceUsd: typeof d.promoPriceUsd === 'number' ? d.promoPriceUsd : null,
+    promoPriceDop: typeof d.promoPriceDop === 'number' ? d.promoPriceDop : null,
+    promoPriceHtg: typeof d.promoPriceHtg === 'number' ? d.promoPriceHtg : null,
+    isPromo: Boolean(d.isPromo),
+    isPopular: Boolean(d.isPopular),
+    isNew: Boolean(d.isNew),
+    inStock: d.inStock !== false,
+    availableStock: typeof d.availableStock === 'number' ? d.availableStock : null,
+    published: d.published !== false,
+    customPriceOverride: Boolean(d.customPriceOverride),
+    hexzRemoved: Boolean(d.hexzRemoved),
+    requiresTarget: Boolean(d.requiresTarget),
+    targetFields: Array.isArray(d.targetFields)
+      ? d.targetFields.filter((x): x is string => typeof x === 'string')
+      : [],
+    targetSchema: parseTargetSchemaJson(d.targetSchemaJson),
+    targetFieldLabelFr: String(d.targetFieldLabelFr ?? ''),
+    targetFieldLabelEs: String(d.targetFieldLabelEs ?? ''),
+    acceptsGiftMessage: Boolean(d.acceptsGiftMessage),
+    descriptionFr: String(d.descriptionFr ?? ''),
+    descriptionEs: String(d.descriptionEs ?? ''),
+    instructionsFr: String(d.instructionsFr ?? ''),
+    instructionsEs: String(d.instructionsEs ?? ''),
+    minQuantity: typeof d.minQuantity === 'number' ? d.minQuantity : 1,
+    maxQuantity: typeof d.maxQuantity === 'number' ? d.maxQuantity : 10,
+    createdAtIso: tsToIso(d.createdAt),
+    updatedAtIso: tsToIso(d.updatedAt),
+  });
+}
+
+function mapPublicPlatformDoc(id: string, d: Record<string, unknown>): PublicPlatform {
+  return {
+    id,
+    category: d.category === 'topup_game' ? 'topup_game' : 'gift_cards',
+    familyId: String(d.familyId ?? ''),
+    brand: String(d.brand ?? ''),
+    logoUrl: String(d.logoUrl ?? ''),
+    badgeEmoji: String(d.badgeEmoji ?? (d.category === 'topup_game' ? '🎮' : '🎁')),
+    regions: Array.isArray(d.regions)
+      ? d.regions.filter((x): x is string => typeof x === 'string')
+      : [],
+    sections: Array.isArray(d.sections)
+      ? d.sections.filter((x): x is string => typeof x === 'string')
+      : [],
+    faceCurrencies: Array.isArray(d.faceCurrencies)
+      ? d.faceCurrencies.filter((x): x is string => typeof x === 'string')
+      : [],
+    productCount: Number(d.productCount ?? 0),
+    inStockCount: Number(d.inStockCount ?? 0),
+    minPriceUsd: typeof d.minPriceUsd === 'number' ? d.minPriceUsd : null,
+    minPriceDop: typeof d.minPriceDop === 'number' ? d.minPriceDop : null,
+    minPriceHtg: typeof d.minPriceHtg === 'number' ? d.minPriceHtg : null,
+    published: d.published !== false,
+    updatedAtIso: tsToIso(d.updatedAt),
+  };
+}
+
+function mapStoreSettingsDoc(d: Record<string, unknown>): StoreSettings {
+  return {
+    isPublic: d.isPublic !== false,
+    activeCurrencies: Array.isArray(d.activeCurrencies)
+      ? (d.activeCurrencies.filter((c): c is WalletCurrency =>
+          WALLET_CURRENCIES.includes(c as WalletCurrency)
+        ) as WalletCurrency[])
+      : ['HTG', 'DOP', 'USD'],
+    dopPerUsd: typeof d.dopPerUsd === 'number' && d.dopPerUsd > 0 ? d.dopPerUsd : 68,
+    htgPerUsd: typeof d.htgPerUsd === 'number' && d.htgPerUsd > 0 ? d.htgPerUsd : 148.99,
+    whatsappNumber: String(d.whatsappNumber ?? ''),
+    supportEmail: String(d.supportEmail ?? ''),
+    promoBannerActive: Boolean(d.promoBannerActive),
+    promoBannerFr: String(d.promoBannerFr ?? ''),
+    promoBannerEs: String(d.promoBannerEs ?? ''),
+    loyaltyCashbackPercent:
+      typeof d.loyaltyCashbackPercent === 'number' && d.loyaltyCashbackPercent >= 0
+        ? Math.min(10, d.loyaltyCashbackPercent)
+        : 1,
+    loyaltyRedeemPtsPerUnit:
+      typeof d.loyaltyRedeemPtsPerUnit === 'number' && d.loyaltyRedeemPtsPerUnit > 0
+        ? d.loyaltyRedeemPtsPerUnit
+        : 100,
+    referralBonusUsd:
+      typeof d.referralBonusUsd === 'number' && d.referralBonusUsd >= 0
+        ? Math.min(50, d.referralBonusUsd)
+        : 0.1,
+    referralMinOrderUsd:
+      typeof d.referralMinOrderUsd === 'number' && d.referralMinOrderUsd >= 0
+        ? Math.min(1000, d.referralMinOrderUsd)
+        : 10,
+    referralWindowDays:
+      typeof d.referralWindowDays === 'number' && d.referralWindowDays >= 1
+        ? Math.min(365, Math.round(d.referralWindowDays))
+        : 7,
+    loyaltyEarnPerUsd: typeof d.loyaltyEarnPerUsd === 'number' ? d.loyaltyEarnPerUsd : 1,
+    loyaltyRedeemPtsPerUsd:
+      typeof d.loyaltyRedeemPtsPerUsd === 'number' && d.loyaltyRedeemPtsPerUsd > 0
+        ? d.loyaltyRedeemPtsPerUsd
+        : 100,
+    loyaltyRedeemPtsPerDop:
+      typeof d.loyaltyRedeemPtsPerDop === 'number' && d.loyaltyRedeemPtsPerDop > 0
+        ? d.loyaltyRedeemPtsPerDop
+        : 100,
+    loyaltyRedeemPtsPerHtg:
+      typeof d.loyaltyRedeemPtsPerHtg === 'number' && d.loyaltyRedeemPtsPerHtg > 0
+        ? d.loyaltyRedeemPtsPerHtg
+        : 100,
+    referralBonusPts: typeof d.referralBonusPts === 'number' ? d.referralBonusPts : 10,
+    autoFulfillHexz: d.autoFulfillHexz !== false,
+    pricingPercentMargin:
+      typeof d.pricingPercentMargin === 'number' && d.pricingPercentMargin >= 0
+        ? d.pricingPercentMargin
+        : 11,
+    pricingFixedMarginUsd:
+      typeof d.pricingFixedMarginUsd === 'number' && d.pricingFixedMarginUsd >= 0
+        ? d.pricingFixedMarginUsd
+        : 0,
+    pricingRoundingMode:
+      d.pricingRoundingMode === 'integer' ||
+      d.pricingRoundingMode === 'point_99' ||
+      d.pricingRoundingMode === 'none'
+        ? d.pricingRoundingMode
+        : 'half_dollar',
+    pricingRegionRules: parsePricingRegionRulesJson(d.pricingRegionRulesJson),
+    lastHexzSyncAtIso: typeof d.lastHexzSyncAtIso === 'string' ? d.lastHexzSyncAtIso : '',
+    lastSyncTotalProducts:
+      typeof d.lastSyncTotalProducts === 'number' ? d.lastSyncTotalProducts : 0,
+    lastSyncTopupCount:
+      typeof d.lastSyncTopupCount === 'number' ? d.lastSyncTopupCount : 0,
+    lastSyncGiftCardCount:
+      typeof d.lastSyncGiftCardCount === 'number' ? d.lastSyncGiftCardCount : 0,
+    updatedAtIso:
+      d.updatedAt instanceof Timestamp
+        ? d.updatedAt.toDate().toISOString()
+        : typeof d.updatedAt === 'string'
+        ? d.updatedAt
+        : '',
+  };
+}
+
+function mapAdminHexzDoc(id: string, d: Record<string, unknown>): AdminHexzItem {
+  return {
+    id,
+    publicItemId: String(d.publicItemId ?? id),
+    hexzProductId: String(d.hexzProductId ?? ''),
+    sku: String(d.sku ?? ''),
+    category: d.category === 'topup_game' ? 'topup_game' : 'gift_cards',
+    familyId: String(d.familyId ?? ''),
+    familyName: String(d.familyName ?? ''),
+    productName: String(d.productName ?? ''),
+    region: String(d.region ?? ''),
+    section: String(d.section ?? ''),
+    hexzType: String(d.hexzType ?? ''),
+    supplierPriceUsd: typeof d.supplierPriceUsd === 'number' ? d.supplierPriceUsd : null,
+    supplierCurrency: String(d.supplierCurrency ?? 'USD'),
+    availableStock: typeof d.availableStock === 'number' ? d.availableStock : null,
+    inStock: d.inStock !== false,
+    hexzStatus: String(d.hexzStatus ?? 'active'),
+    hexzRemoved: Boolean(d.hexzRemoved),
+    hexzUpdatedAt: String(d.hexzUpdatedAt ?? ''),
+    priceUpdatedAt: String(d.priceUpdatedAt ?? ''),
+    lastSyncedAtIso: String(d.lastSyncedAtIso ?? ''),
+    updatedAtIso: tsToIso(d.updatedAt),
+  };
+}
+
+function mapClientProfileDoc(id: string, d: Record<string, unknown>): ClientProfile {
+  return {
+    uid: id,
+    email: String(d.email ?? ''),
+    displayName: String(d.displayName ?? ''),
+    photoUrl: String(d.photoUrl ?? ''),
+    phone: String(d.phone ?? ''),
+    country: String(d.country ?? ''),
+    language: d.language === 'es' ? 'es' : 'fr',
+    theme: d.theme === 'light' ? 'light' : 'dark',
+    preferredCurrency: (WALLET_CURRENCIES.includes(d.preferredCurrency as WalletCurrency)
+      ? d.preferredCurrency
+      : 'USD') as WalletCurrency,
+    referralCode: String(d.referralCode ?? generateReferralCode(id)),
+    referredByUid: String(d.referredByUid ?? ''),
+    referralRewarded: Boolean(d.referralRewarded),
+    loyaltyPoints: Number(d.loyaltyPoints ?? 0),
+    loyaltyPointsUsd: Number(d.loyaltyPointsUsd ?? 0),
+    loyaltyPointsDop: Number(d.loyaltyPointsDop ?? 0),
+    loyaltyPointsHtg: Number(d.loyaltyPointsHtg ?? 0),
+    lastReferralOrderId: String(d.lastReferralOrderId ?? ''),
+    hasSecurityPin: Boolean(d.hasSecurityPin),
+    securityPinHash: String(d.securityPinHash ?? ''),
+    accountStatus:
+      d.accountStatus === 'SUPPRESSION_DEMANDEE'
+        ? 'SUPPRESSION_DEMANDEE'
+        : d.accountStatus === 'SUSPENDU'
+        ? 'SUSPENDU'
+        : 'ACTIF',
+    deletionReason: String(d.deletionReason ?? ''),
+    createdAtIso: tsToIso(d.createdAt),
+    updatedAtIso: tsToIso(d.updatedAt),
+  };
+}
+
+function mapPromoCodeDoc(id: string, d: Record<string, unknown>): PromoCode {
+  return {
+    id,
+    code: String(d.code ?? id),
+    discountType: d.discountType === 'fixed' ? 'fixed' : 'percent',
+    discountValue: Number(d.discountValue ?? 0),
+    currency: (d.currency as PromoCode['currency']) || 'ALL',
+    minOrderAmount: Number(d.minOrderAmount ?? 0),
+    maxUses: Number(d.maxUses ?? 1),
+    usedCount: Number(d.usedCount ?? 0),
+    active: Boolean(d.active),
+    expiresAtIso: String(d.expiresAtIso ?? ''),
+    createdAtIso: tsToIso(d.createdAt),
+    updatedAtIso: tsToIso(d.updatedAt),
+  };
+}
+
+const CATALOG_PAGINATION_CHUNK = 1000;
+const CATALOG_MAX_PAGINATED_DOCS = 15000;
+
+async function fetchCollectionDocsPaginated(
+  collectionName: string,
+  baseConstraints: QueryConstraint[],
+  pageSize = CATALOG_PAGINATION_CHUNK,
+  maxDocs = CATALOG_MAX_PAGINATED_DOCS,
+  operation = 'fetchCollectionDocsPaginated'
+): Promise<QueryDocumentSnapshot<DocumentData>[]> {
+  const allDocs: QueryDocumentSnapshot<DocumentData>[] = [];
+  let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+
+  while (allDocs.length < maxDocs) {
+    const remaining = maxDocs - allDocs.length;
+    const chunkLimit = Math.min(pageSize, remaining);
+    const q: Query<DocumentData> = cursor
+      ? query(collection(db, collectionName), ...baseConstraints, startAfter(cursor), limit(chunkLimit))
+      : query(collection(db, collectionName), ...baseConstraints, limit(chunkLimit));
+    const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+    recordFirestoreRead(collectionName, snap.size || (allDocs.length === 0 ? 1 : 0), operation);
+    if (snap.empty) break;
+    allDocs.push(...snap.docs);
+    cursor = snap.docs[snap.docs.length - 1];
+    if (snap.docs.length < chunkLimit) break;
+  }
+
+  return allDocs;
+}
+
+const platformOfferCursors = new Map<
+  string,
+  {
+    lastDoc: QueryDocumentSnapshot<DocumentData> | null;
+    matchedBy: 'brand' | 'family';
+    hasMore: boolean;
+  }
+>();
+
+let cachedAdminHexzItems: AdminHexzItem[] | null = null;
+let cachedAdminHexzVersionKey: string | null = null;
+
+export async function loadPublicStorefrontCached(params: {
+  isAdminMode: boolean;
+  catalogVersionKey: string;
+  settingsVersionKey: string;
+  forceRefresh?: boolean;
+  onQuotaError?: (err: unknown) => void;
+}): Promise<{
+  catalog: PublicCatalogItem[];
+  platforms: PublicPlatform[];
+  depositMethods: DepositMethod[];
+  fromCache: boolean;
+  cachedAtMs?: number;
+}> {
+  const cached = await readStorefrontIdbCache(params.isAdminMode);
+  const cacheFresh = isStorefrontCacheEntryFresh(
+    cached,
+    params.catalogVersionKey,
+    Boolean(params.forceRefresh)
+  );
+
+  if (cacheFresh && cached) {
+    recordFirestoreCacheHit('publicCatalog', cached.catalog.length, 'loadPublicStorefrontCached');
+    recordFirestoreCacheHit('publicPlatforms', cached.platforms.length, 'loadPublicStorefrontCached');
+
+    let depositMethods = cached.depositMethods;
+    if (cached.depositMethodsVersionKey === params.settingsVersionKey) {
+      recordFirestoreCacheHit('depositMethods', depositMethods.length, 'loadPublicStorefrontCached');
+    } else {
+      const dmRes = await loadDepositMethodsCached({
+        isAdminMode: params.isAdminMode,
+        settingsVersionKey: params.settingsVersionKey,
+        forceRefresh: Boolean(params.forceRefresh),
+        onQuotaError: params.onQuotaError,
+      });
+      depositMethods = dmRes.depositMethods;
+      await writeStorefrontIdbCache(params.isAdminMode, {
+        ...cached,
+        depositMethodsVersionKey: params.settingsVersionKey,
+        depositMethods,
+      });
+    }
+
+    return {
+      catalog: cached.catalog,
+      platforms: cached.platforms,
+      depositMethods,
+      fromCache: true,
+      cachedAtMs: cached.cachedAtMs,
+    };
+  }
+
+  recordFirestoreCacheMiss('publicCatalog', 'loadPublicStorefrontCached');
+
+  try {
+    const methodsQ = params.isAdminMode
+      ? query(collection(db, 'depositMethods'), limit(50))
+      : query(collection(db, 'depositMethods'), where('visibleInClient', '==', true), limit(50));
+
+    const platformsQ = params.isAdminMode
+      ? query(collection(db, 'publicPlatforms'), limit(250))
+      : query(collection(db, 'publicPlatforms'), where('published', '==', true), limit(250));
+
+    const catalogConstraints: QueryConstraint[] = params.isAdminMode
+      ? []
+      : [where('published', '==', true)];
+
+    const [methodsSnap, catalogDocs, platformsSnap] = await Promise.all([
+      getDocs(methodsQ),
+      fetchCollectionDocsPaginated(
+        'publicCatalog',
+        catalogConstraints,
+        CATALOG_PAGINATION_CHUNK,
+        CATALOG_MAX_PAGINATED_DOCS,
+        'loadPublicStorefrontCached'
+      ),
+      getDocs(platformsQ),
+    ]);
+
+    recordFirestoreRead('depositMethods', methodsSnap.size || 1, 'loadPublicStorefrontCached');
+    recordFirestoreRead('publicPlatforms', platformsSnap.size || 1, 'loadPublicStorefrontCached');
+
+    const depositMethods = methodsSnap.empty
+      ? DEFAULT_DEPOSIT_METHODS
+      : methodsSnap.docs
+          .map((d) => mapDepositMethodDoc(d.id, d.data() as Record<string, unknown>))
+          .sort((a, b) => a.sortOrder - b.sortOrder);
+
+    const catalog =
+      catalogDocs.length === 0 && !params.isAdminMode
+        ? buildFallbackPublicCatalog()
+        : catalogDocs.map((d) =>
+            mapPublicCatalogDoc(d.id, d.data() as Record<string, unknown>)
+          );
+
+    const platforms = platformsSnap.empty
+      ? []
+      : platformsSnap.docs
+          .map((d) => mapPublicPlatformDoc(d.id, d.data() as Record<string, unknown>))
+          .sort((a, b) => a.brand.localeCompare(b.brand));
+
+    const cachedAtMs = Date.now();
+    await writeStorefrontIdbCache(params.isAdminMode, {
+      versionKey: params.catalogVersionKey,
+      depositMethodsVersionKey: params.settingsVersionKey,
+      cachedAtMs,
+      catalog,
+      platforms,
+      depositMethods,
+    });
+
+    return { catalog, platforms, depositMethods, fromCache: false, cachedAtMs };
+  } catch (err) {
+    const isQuota = isFirestoreQuotaError(err);
+    recordFirestoreError('publicCatalog', isQuota, 'loadPublicStorefrontCached');
+    if (isQuota) {
+      params.onQuotaError?.(err);
+    } else {
+      console.error('loadPublicStorefrontCached error:', err);
+    }
+    if (cached) {
+      return {
+        catalog: cached.catalog,
+        platforms: cached.platforms,
+        depositMethods: cached.depositMethods,
+        fromCache: true,
+        cachedAtMs: cached.cachedAtMs,
+      };
+    }
+    const fallback = buildFallbackPublicCatalog();
+    return {
+      catalog: params.isAdminMode ? [] : fallback,
+      platforms: params.isAdminMode ? [] : derivePlatformsFromCatalogItems(fallback),
+      depositMethods: DEFAULT_DEPOSIT_METHODS,
+      fromCache: true,
+    };
+  }
+}
+
+export async function loadClientHomeShowcaseCached(params: {
+  catalogVersionKey: string;
+  forceRefresh?: boolean;
+  onQuotaError?: (err: unknown) => void;
+}): Promise<{
+  items: PublicCatalogItem[];
+  fromCache: boolean;
+}> {
+  const fullCached = await readStorefrontIdbCache(false);
+  if (
+    isStorefrontCacheEntryFresh(
+      fullCached,
+      params.catalogVersionKey,
+      Boolean(params.forceRefresh)
+    ) &&
+    fullCached
+  ) {
+    const sliced = fullCached.catalog.slice(0, HOME_SHOWCASE_LIMIT);
+    recordFirestoreCacheHit('publicCatalog', sliced.length, 'loadClientHomeShowcaseCached');
+    return { items: sliced, fromCache: true };
+  }
+
+  const homeCached = await readHomeShowcaseIdbCache();
+  if (
+    isStorefrontCacheEntryFresh(
+      homeCached,
+      params.catalogVersionKey,
+      Boolean(params.forceRefresh)
+    ) &&
+    homeCached
+  ) {
+    recordFirestoreCacheHit(
+      'publicCatalog',
+      homeCached.items.length,
+      'loadClientHomeShowcaseCached'
+    );
+    return { items: homeCached.items, fromCache: true };
+  }
+
+  recordFirestoreCacheMiss('publicCatalog', 'loadClientHomeShowcaseCached');
+  try {
+    const q = query(
+      collection(db, 'publicCatalog'),
+      where('published', '==', true),
+      limit(HOME_SHOWCASE_LIMIT)
+    );
+    const snap = await getDocs(q);
+    recordFirestoreRead('publicCatalog', snap.size || 1, 'loadClientHomeShowcaseCached');
+    const items = snap.empty
+      ? buildFallbackPublicCatalog().slice(0, HOME_SHOWCASE_LIMIT)
+      : snap.docs.map((d) => mapPublicCatalogDoc(d.id, d.data() as Record<string, unknown>));
+
+    await writeHomeShowcaseIdbCache({
+      versionKey: params.catalogVersionKey,
+      cachedAtMs: Date.now(),
+      items,
+    });
+    return { items, fromCache: false };
+  } catch (err) {
+    const isQuota = isFirestoreQuotaError(err);
+    recordFirestoreError('publicCatalog', isQuota, 'loadClientHomeShowcaseCached');
+    if (isQuota) params.onQuotaError?.(err);
+    else console.error('loadClientHomeShowcaseCached error:', err);
+    if (homeCached) return { items: homeCached.items, fromCache: true };
+    if (fullCached) return { items: fullCached.catalog.slice(0, HOME_SHOWCASE_LIMIT), fromCache: true };
+    return { items: buildFallbackPublicCatalog().slice(0, HOME_SHOWCASE_LIMIT), fromCache: true };
+  }
+}
+
+export async function loadPublicPlatformsCached(params: {
+  isAdminMode: boolean;
+  catalogVersionKey: string;
+  forceRefresh?: boolean;
+  onQuotaError?: (err: unknown) => void;
+}): Promise<{
+  platforms: PublicPlatform[];
+  fromCache: boolean;
+}> {
+  const fullCached = await readStorefrontIdbCache(params.isAdminMode);
+  if (
+    isStorefrontCacheEntryFresh(
+      fullCached,
+      params.catalogVersionKey,
+      Boolean(params.forceRefresh)
+    ) &&
+    fullCached &&
+    fullCached.platforms.length > 0
+  ) {
+    recordFirestoreCacheHit(
+      'publicPlatforms',
+      fullCached.platforms.length,
+      'loadPublicPlatformsCached'
+    );
+    return { platforms: fullCached.platforms, fromCache: true };
+  }
+
+  const cached = await readPublicPlatformsIdbCache(params.isAdminMode);
+  if (
+    isStorefrontCacheEntryFresh(cached, params.catalogVersionKey, Boolean(params.forceRefresh)) &&
+    cached
+  ) {
+    recordFirestoreCacheHit('publicPlatforms', cached.platforms.length, 'loadPublicPlatformsCached');
+    return { platforms: cached.platforms, fromCache: true };
+  }
+
+  recordFirestoreCacheMiss('publicPlatforms', 'loadPublicPlatformsCached');
+  try {
+    const q = params.isAdminMode
+      ? query(collection(db, 'publicPlatforms'), limit(250))
+      : query(collection(db, 'publicPlatforms'), where('published', '==', true), limit(250));
+    const snap = await getDocs(q);
+    recordFirestoreRead('publicPlatforms', snap.size || 1, 'loadPublicPlatformsCached');
+    const platforms = snap.empty
+      ? []
+      : snap.docs
+          .map((d) => mapPublicPlatformDoc(d.id, d.data() as Record<string, unknown>))
+          .sort((a, b) => a.brand.localeCompare(b.brand));
+
+    await writePublicPlatformsIdbCache(params.isAdminMode, {
+      versionKey: params.catalogVersionKey,
+      cachedAtMs: Date.now(),
+      platforms,
+    });
+    return { platforms, fromCache: false };
+  } catch (err) {
+    const isQuota = isFirestoreQuotaError(err);
+    recordFirestoreError('publicPlatforms', isQuota, 'loadPublicPlatformsCached');
+    if (isQuota) params.onQuotaError?.(err);
+    else console.error('loadPublicPlatformsCached error:', err);
+    if (cached) return { platforms: cached.platforms, fromCache: true };
+    if (fullCached) return { platforms: fullCached.platforms, fromCache: true };
+    return {
+      platforms: params.isAdminMode ? [] : derivePlatformsFromCatalogItems(buildFallbackPublicCatalog()),
+      fromCache: true,
+    };
+  }
+}
+
+export async function loadDepositMethodsCached(params: {
+  isAdminMode: boolean;
+  settingsVersionKey: string;
+  forceRefresh?: boolean;
+  onQuotaError?: (err: unknown) => void;
+}): Promise<{
+  depositMethods: DepositMethod[];
+  fromCache: boolean;
+}> {
+  const fullCached = await readStorefrontIdbCache(params.isAdminMode);
+  if (
+    fullCached &&
+    !params.forceRefresh &&
+    fullCached.depositMethods.length > 0 &&
+    fullCached.depositMethodsVersionKey === params.settingsVersionKey &&
+    Date.now() - fullCached.cachedAtMs < 6 * 60 * 60 * 1000
+  ) {
+    recordFirestoreCacheHit(
+      'depositMethods',
+      fullCached.depositMethods.length,
+      'loadDepositMethodsCached'
+    );
+    return { depositMethods: fullCached.depositMethods, fromCache: true };
+  }
+
+  const cached = await readDepositMethodsIdbCache(params.isAdminMode);
+  if (
+    isStorefrontCacheEntryFresh(cached, params.settingsVersionKey, Boolean(params.forceRefresh)) &&
+    cached
+  ) {
+    recordFirestoreCacheHit(
+      'depositMethods',
+      cached.depositMethods.length,
+      'loadDepositMethodsCached'
+    );
+    return { depositMethods: cached.depositMethods, fromCache: true };
+  }
+
+  recordFirestoreCacheMiss('depositMethods', 'loadDepositMethodsCached');
+  try {
+    const q = params.isAdminMode
+      ? query(collection(db, 'depositMethods'), limit(50))
+      : query(collection(db, 'depositMethods'), where('visibleInClient', '==', true), limit(50));
+    const snap = await getDocs(q);
+    recordFirestoreRead('depositMethods', snap.size || 1, 'loadDepositMethodsCached');
+    const depositMethods = snap.empty
+      ? DEFAULT_DEPOSIT_METHODS
+      : snap.docs
+          .map((d) => mapDepositMethodDoc(d.id, d.data() as Record<string, unknown>))
+          .sort((a, b) => a.sortOrder - b.sortOrder);
+
+    await writeDepositMethodsIdbCache(params.isAdminMode, {
+      versionKey: params.settingsVersionKey,
+      cachedAtMs: Date.now(),
+      depositMethods,
+    });
+    return { depositMethods, fromCache: false };
+  } catch (err) {
+    const isQuota = isFirestoreQuotaError(err);
+    recordFirestoreError('depositMethods', isQuota, 'loadDepositMethodsCached');
+    if (isQuota) params.onQuotaError?.(err);
+    else console.error('loadDepositMethodsCached error:', err);
+    return {
+      depositMethods: cached?.depositMethods ?? fullCached?.depositMethods ?? DEFAULT_DEPOSIT_METHODS,
+      fromCache: true,
+    };
+  }
+}
+
+export async function loadPlatformOffersCached(params: {
+  platform: PublicPlatform;
+  catalogVersionKey: string;
+  forceRefresh?: boolean;
+  loadMore?: boolean;
+  pageSize?: number;
+  onQuotaError?: (err: unknown) => void;
+}): Promise<{
+  items: PublicCatalogItem[];
+  fromCache: boolean;
+  hasMore: boolean;
+}> {
+  const {
+    platform,
+    catalogVersionKey,
+    forceRefresh,
+    loadMore = false,
+    pageSize = 150,
+    onQuotaError,
+  } = params;
+  const cursorKey = `${platform.id}|${catalogVersionKey}`;
+
+  const fullCached = await readStorefrontIdbCache(false);
+  if (
+    isStorefrontCacheEntryFresh(fullCached, catalogVersionKey, Boolean(forceRefresh)) &&
+    fullCached
+  ) {
+    const matched = fullCached.catalog.filter(
+      (item) =>
+        item.category === platform.category &&
+        !item.hexzRemoved &&
+        (buildPlatformBucketKey(platform.category, item.hexzFamilyId, item.brand) === platform.id ||
+          (platform.familyId && item.hexzFamilyId === platform.familyId) ||
+          item.brand.trim().toLowerCase() === platform.brand.trim().toLowerCase())
+    );
+    if (matched.length > 0) {
+      recordFirestoreCacheHit('publicCatalog', matched.length, 'loadPlatformOffersCached_full');
+      return { items: matched, fromCache: true, hasMore: false };
+    }
+  }
+
+  const platCached = await readPlatformOffersIdbCache(platform.id);
+  const platCacheFresh =
+    isStorefrontCacheEntryFresh(platCached, catalogVersionKey, Boolean(forceRefresh)) &&
+    Boolean(platCached);
+
+  if (!loadMore && platCacheFresh && platCached) {
+    recordFirestoreCacheHit('publicCatalog', platCached.items.length, 'loadPlatformOffersCached');
+    const inferredHasMore =
+      typeof platCached.hasMore === 'boolean'
+        ? platCached.hasMore
+        : platform.productCount > platCached.items.length;
+    return {
+      items: platCached.items,
+      fromCache: true,
+      hasMore: inferredHasMore,
+    };
+  }
+
+  recordFirestoreCacheMiss(
+    'publicCatalog',
+    `${loadMore ? 'loadPlatformOffersMore' : 'loadPlatformOffersCached'}:${platform.brand}`
+  );
+  try {
+    const safePageSize = Math.max(1, Math.min(250, pageSize));
+    let matchedBy: 'brand' | 'family' = platCached?.matchedBy ?? 'brand';
+    let cursorSnap: QueryDocumentSnapshot<DocumentData> | null = null;
+    const baseItems: PublicCatalogItem[] = loadMore && platCacheFresh && platCached ? platCached.items : [];
+
+    if (loadMore) {
+      const memCursor = platformOfferCursors.get(cursorKey);
+      if (memCursor?.lastDoc) {
+        cursorSnap = memCursor.lastDoc;
+        matchedBy = memCursor.matchedBy;
+      } else if (platCached?.lastDocId) {
+        const refSnap = await getDoc(doc(db, 'publicCatalog', platCached.lastDocId));
+        recordFirestoreRead('publicCatalog', 1, 'loadPlatformOffersCursorResume');
+        if (refSnap.exists()) {
+          cursorSnap = refSnap as QueryDocumentSnapshot<DocumentData>;
+        }
+      }
+      if (!cursorSnap && baseItems.length > 0) {
+        const lastKnownId = baseItems[baseItems.length - 1].id;
+        const refSnap = await getDoc(doc(db, 'publicCatalog', lastKnownId));
+        recordFirestoreRead('publicCatalog', 1, 'loadPlatformOffersCursorFallback');
+        if (refSnap.exists()) {
+          cursorSnap = refSnap as QueryDocumentSnapshot<DocumentData>;
+        }
+      }
+    }
+
+    const buildPlatformQuery = (by: 'brand' | 'family', cur: QueryDocumentSnapshot<DocumentData> | null) => {
+      const fieldConstraint =
+        by === 'family'
+          ? where('hexzFamilyId', '==', platform.familyId)
+          : where('brand', '==', platform.brand);
+      return cur
+        ? query(
+            collection(db, 'publicCatalog'),
+            where('published', '==', true),
+            fieldConstraint,
+            startAfter(cur),
+            limit(safePageSize)
+          )
+        : query(
+            collection(db, 'publicCatalog'),
+            where('published', '==', true),
+            fieldConstraint,
+            limit(safePageSize)
+          );
+    };
+
+    let snap = await getDocs(buildPlatformQuery(matchedBy, cursorSnap));
+    recordFirestoreRead(
+      'publicCatalog',
+      snap.size || 1,
+      loadMore ? 'loadPlatformOffersMore' : 'loadPlatformOffersCached'
+    );
+
+    if (!loadMore && snap.empty && platform.familyId && matchedBy !== 'family') {
+      matchedBy = 'family';
+      snap = await getDocs(buildPlatformQuery('family', null));
+      recordFirestoreRead('publicCatalog', snap.size || 1, 'loadPlatformOffersCached_family');
+    }
+
+    const pageItems = snap.docs
+      .map((d) => mapPublicCatalogDoc(d.id, d.data() as Record<string, unknown>))
+      .filter((item) => item.category === platform.category && !item.hexzRemoved);
+
+    const mergedItems = loadMore ? mergeCatalogItems(baseItems, pageItems) : pageItems;
+    const nextCursor = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+    const hasMore =
+      snap.docs.length === safePageSize &&
+      (platform.productCount <= 0 || mergedItems.length < platform.productCount);
+
+    platformOfferCursors.set(cursorKey, {
+      lastDoc: nextCursor,
+      matchedBy,
+      hasMore,
+    });
+
+    if (mergedItems.length > 0) {
+      await writePlatformOffersIdbCache({
+        versionKey: catalogVersionKey,
+        cachedAtMs: Date.now(),
+        platformKey: platform.id,
+        items: mergedItems,
+        hasMore,
+        lastDocId: nextCursor?.id ?? platCached?.lastDocId ?? null,
+        matchedBy,
+      });
+    }
+    return { items: mergedItems, fromCache: false, hasMore };
+  } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code ?? '')
+        : '';
+    if (code === 'failed-precondition') {
+      const fullRes = await loadPublicStorefrontCached({
+        isAdminMode: false,
+        catalogVersionKey,
+        settingsVersionKey: catalogVersionKey,
+        onQuotaError,
+      });
+      const matched = fullRes.catalog.filter(
+        (item) =>
+          item.category === platform.category &&
+          !item.hexzRemoved &&
+          (buildPlatformBucketKey(platform.category, item.hexzFamilyId, item.brand) ===
+            platform.id ||
+            (platform.familyId && item.hexzFamilyId === platform.familyId) ||
+            item.brand.trim().toLowerCase() === platform.brand.trim().toLowerCase())
+      );
+      return { items: matched, fromCache: fullRes.fromCache, hasMore: false };
+    }
+
+    const isQuota = isFirestoreQuotaError(err);
+    recordFirestoreError('publicCatalog', isQuota, 'loadPlatformOffersCached');
+    if (isQuota) onQuotaError?.(err);
+    else console.error('loadPlatformOffersCached error:', err);
+    return {
+      items: platCached?.items ?? [],
+      fromCache: true,
+      hasMore: Boolean(platCached?.hasMore),
+    };
+  }
+}
+
+export async function verifyCatalogItemLiveServer(
+  itemId: string
+): Promise<PublicCatalogItem | null> {
+  const cleanId = sanitizeId(itemId, 'pub');
+  const snap = await getDoc(doc(db, 'publicCatalog', cleanId));
+  recordFirestoreRead('publicCatalog', 1, 'verifyCatalogItemLiveServer');
+  if (!snap.exists()) return null;
+  return mapPublicCatalogDoc(snap.id, snap.data() as Record<string, unknown>);
+}
+
+export async function loadCatalogOffersPage(params: {
+  pageSize?: number;
+  cursor?: QueryDocumentSnapshot<DocumentData> | null;
+  segment?: 'all' | 'promo' | 'new' | 'popular';
+  onQuotaError?: (err: unknown) => void;
+}): Promise<{
+  items: PublicCatalogItem[];
+  lastDoc: QueryDocumentSnapshot<DocumentData> | null;
+  hasMore: boolean;
+}> {
+  const pageSize = Math.max(1, Math.min(100, params.pageSize ?? 24));
+  const seg = params.segment ?? 'all';
+  try {
+    const buildQuery = (useSegmentFilter: boolean) => {
+      if (useSegmentFilter && seg === 'promo') {
+        return params.cursor
+          ? query(
+              collection(db, 'publicCatalog'),
+              where('published', '==', true),
+              where('isPromo', '==', true),
+              startAfter(params.cursor),
+              limit(pageSize)
+            )
+          : query(
+              collection(db, 'publicCatalog'),
+              where('published', '==', true),
+              where('isPromo', '==', true),
+              limit(pageSize)
+            );
+      }
+      if (useSegmentFilter && seg === 'new') {
+        return params.cursor
+          ? query(
+              collection(db, 'publicCatalog'),
+              where('published', '==', true),
+              where('isNew', '==', true),
+              startAfter(params.cursor),
+              limit(pageSize)
+            )
+          : query(
+              collection(db, 'publicCatalog'),
+              where('published', '==', true),
+              where('isNew', '==', true),
+              limit(pageSize)
+            );
+      }
+      if (useSegmentFilter && seg === 'popular') {
+        return params.cursor
+          ? query(
+              collection(db, 'publicCatalog'),
+              where('published', '==', true),
+              where('isPopular', '==', true),
+              startAfter(params.cursor),
+              limit(pageSize)
+            )
+          : query(
+              collection(db, 'publicCatalog'),
+              where('published', '==', true),
+              where('isPopular', '==', true),
+              limit(pageSize)
+            );
+      }
+      return params.cursor
+        ? query(
+            collection(db, 'publicCatalog'),
+            where('published', '==', true),
+            startAfter(params.cursor),
+            limit(pageSize)
+          )
+        : query(
+            collection(db, 'publicCatalog'),
+            where('published', '==', true),
+            limit(pageSize)
+          );
+    };
+
+    let snap;
+    try {
+      snap = await getDocs(buildQuery(seg !== 'all'));
+    } catch (innerErr) {
+      const code =
+        typeof innerErr === 'object' && innerErr !== null && 'code' in innerErr
+          ? String((innerErr as { code?: unknown }).code ?? '')
+          : '';
+      if (code === 'failed-precondition' && seg !== 'all') {
+        snap = await getDocs(buildQuery(false));
+      } else {
+        throw innerErr;
+      }
+    }
+
+    recordFirestoreRead('publicCatalog', snap.size || 1, `loadCatalogOffersPage:${seg}`);
+    const items = snap.docs
+      .map((d) => mapPublicCatalogDoc(d.id, d.data() as Record<string, unknown>))
+      .filter((item) => !item.hexzRemoved);
+    const lastDoc = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+    return {
+      items,
+      lastDoc,
+      hasMore: snap.docs.length === pageSize,
+    };
+  } catch (err) {
+    const isQuota = isFirestoreQuotaError(err);
+    recordFirestoreError('publicCatalog', isQuota, 'loadCatalogOffersPage');
+    if (isQuota) params.onQuotaError?.(err);
+    else console.error('loadCatalogOffersPage error:', err);
+    return { items: [], lastDoc: null, hasMore: false };
+  }
+}
+
+export async function fetchAdminHexzCatalogOnce(
+  forceRefresh = false,
+  onQuotaError?: (err: unknown) => void,
+  versionKey = 'default'
+): Promise<AdminHexzItem[]> {
+  if (!forceRefresh && cachedAdminHexzItems !== null && cachedAdminHexzVersionKey === versionKey) {
+    recordFirestoreCacheHit('adminHexzCatalog', cachedAdminHexzItems.length, 'fetchAdminHexzCatalogOnce_mem');
+    return cachedAdminHexzItems;
+  }
+
+  const idbCached = await readAdminHexzIdbCache();
+  if (isStorefrontCacheEntryFresh(idbCached, versionKey, forceRefresh) && idbCached) {
+    cachedAdminHexzItems = idbCached.items;
+    cachedAdminHexzVersionKey = versionKey;
+    recordFirestoreCacheHit('adminHexzCatalog', idbCached.items.length, 'fetchAdminHexzCatalogOnce_idb');
+    return idbCached.items;
+  }
+
+  recordFirestoreCacheMiss('adminHexzCatalog', 'fetchAdminHexzCatalogOnce');
+  try {
+    const docs = await fetchCollectionDocsPaginated(
+      'adminHexzCatalog',
+      [],
+      CATALOG_PAGINATION_CHUNK,
+      CATALOG_MAX_PAGINATED_DOCS,
+      'fetchAdminHexzCatalogOnce'
+    );
+    const list: AdminHexzItem[] = docs.map((docSnap) =>
+      mapAdminHexzDoc(docSnap.id, docSnap.data() as Record<string, unknown>)
+    );
+    cachedAdminHexzItems = list;
+    cachedAdminHexzVersionKey = versionKey;
+    await writeAdminHexzIdbCache({
+      versionKey,
+      cachedAtMs: Date.now(),
+      items: list,
+    });
+    return list;
+  } catch (err) {
+    const isQuota = isFirestoreQuotaError(err);
+    recordFirestoreError('adminHexzCatalog', isQuota, 'fetchAdminHexzCatalogOnce');
+    if (isQuota) {
+      onQuotaError?.(err);
+    } else {
+      console.error('fetchAdminHexzCatalogOnce error:', err);
+    }
+    return cachedAdminHexzItems ?? idbCached?.items ?? [];
+  }
+}
 
 export function subscribeStoreSettings(
-  onData: (settings: StoreSettings) => void,
+  onData: (settings: StoreSettings, loadedFromCloud: boolean) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
   const path = 'storeSettings/public';
-  return onSnapshot(
+  const release = registerActiveFirestoreListener('subscribeStoreSettings');
+  const unsub = onSnapshot(
     doc(db, 'storeSettings', 'public'),
     (snap) => {
+      if (!snap.metadata.fromCache) {
+        recordFirestoreRead('storeSettings', 1, 'subscribeStoreSettings');
+      }
       if (!snap.exists()) {
-        onData(DEFAULT_STORE_SETTINGS);
+        onData(DEFAULT_STORE_SETTINGS, true);
         return;
       }
-      const d = snap.data();
-      onData({
-        isPublic: d.isPublic !== false,
-        activeCurrencies: Array.isArray(d.activeCurrencies)
-          ? (d.activeCurrencies.filter((c): c is WalletCurrency =>
-              WALLET_CURRENCIES.includes(c as WalletCurrency)
-            ) as WalletCurrency[])
-          : ['HTG', 'DOP', 'USD'],
-        dopPerUsd: typeof d.dopPerUsd === 'number' && d.dopPerUsd > 0 ? d.dopPerUsd : 68,
-        htgPerUsd: typeof d.htgPerUsd === 'number' && d.htgPerUsd > 0 ? d.htgPerUsd : 148.99,
-        whatsappNumber: String(d.whatsappNumber ?? ''),
-        supportEmail: String(d.supportEmail ?? ''),
-        promoBannerActive: Boolean(d.promoBannerActive),
-        promoBannerFr: String(d.promoBannerFr ?? ''),
-        promoBannerEs: String(d.promoBannerEs ?? ''),
-        loyaltyEarnPerUsd: typeof d.loyaltyEarnPerUsd === 'number' ? d.loyaltyEarnPerUsd : 10,
-        loyaltyRedeemPtsPerUsd:
-          typeof d.loyaltyRedeemPtsPerUsd === 'number' && d.loyaltyRedeemPtsPerUsd > 0
-            ? d.loyaltyRedeemPtsPerUsd
-            : 100,
-        loyaltyRedeemPtsPerDop:
-          typeof d.loyaltyRedeemPtsPerDop === 'number' && d.loyaltyRedeemPtsPerDop > 0
-            ? d.loyaltyRedeemPtsPerDop
-            : 1.5,
-        loyaltyRedeemPtsPerHtg:
-          typeof d.loyaltyRedeemPtsPerHtg === 'number' && d.loyaltyRedeemPtsPerHtg > 0
-            ? d.loyaltyRedeemPtsPerHtg
-            : 0.7,
-        referralBonusPts: typeof d.referralBonusPts === 'number' ? d.referralBonusPts : 50,
-        autoFulfillHexz: d.autoFulfillHexz !== false,
-        pricingPercentMargin:
-          typeof d.pricingPercentMargin === 'number' && d.pricingPercentMargin >= 0
-            ? d.pricingPercentMargin
-            : 11,
-        pricingFixedMarginUsd:
-          typeof d.pricingFixedMarginUsd === 'number' && d.pricingFixedMarginUsd >= 0
-            ? d.pricingFixedMarginUsd
-            : 0,
-        pricingRoundingMode:
-          d.pricingRoundingMode === 'integer' ||
-          d.pricingRoundingMode === 'point_99' ||
-          d.pricingRoundingMode === 'none'
-            ? d.pricingRoundingMode
-            : 'half_dollar',
-        pricingRegionRules: parsePricingRegionRulesJson(d.pricingRegionRulesJson),
-        lastHexzSyncAtIso: typeof d.lastHexzSyncAtIso === 'string' ? d.lastHexzSyncAtIso : '',
-        lastSyncTotalProducts:
-          typeof d.lastSyncTotalProducts === 'number' ? d.lastSyncTotalProducts : 0,
-        lastSyncTopupCount:
-          typeof d.lastSyncTopupCount === 'number' ? d.lastSyncTopupCount : 0,
-        lastSyncGiftCardCount:
-          typeof d.lastSyncGiftCardCount === 'number' ? d.lastSyncGiftCardCount : 0,
-        updatedAtIso: tsToIso(d.updatedAt),
-      });
+      onData(mapStoreSettingsDoc(snap.data() as Record<string, unknown>), true);
     },
     (err) => {
+      recordFirestoreError('storeSettings', isFirestoreQuotaError(err), 'subscribeStoreSettings');
       if (onError) onError(err);
       else console.error(path, err);
     }
   );
+  return () => {
+    unsub();
+    release();
+  };
 }
 
 export function subscribeDepositMethods(
   isAdminMode: boolean,
-  onData: (methods: DepositMethod[]) => void
+  onData: (methods: DepositMethod[]) => void,
+  onQuotaError?: (err: unknown) => void
 ): Unsubscribe {
   const q = isAdminMode
-    ? query(collection(db, 'depositMethods'))
-    : query(collection(db, 'depositMethods'), where('visibleInClient', '==', true));
+    ? query(collection(db, 'depositMethods'), limit(50))
+    : query(collection(db, 'depositMethods'), where('visibleInClient', '==', true), limit(50));
 
   return onSnapshot(
     q,
@@ -172,37 +1194,17 @@ export function subscribeDepositMethods(
         onData(DEFAULT_DEPOSIT_METHODS);
         return;
       }
-      const list: DepositMethod[] = snap.docs.map((docSnap) => {
-        const d = docSnap.data();
-        return {
-          id: docSnap.id,
-          code: String(d.code ?? docSnap.id),
-          nameFr: String(d.nameFr ?? ''),
-          nameEs: String(d.nameEs ?? ''),
-          kind: d.kind === 'gateway' ? 'gateway' : 'manual',
-          currency: (WALLET_CURRENCIES.includes(d.currency as WalletCurrency)
-            ? d.currency
-            : 'HTG') as WalletCurrency,
-          minAmount: Number(d.minAmount ?? 0),
-          maxAmount: Number(d.maxAmount ?? 100000),
-          feePercent: Number(d.feePercent ?? 0),
-          feeFixed: Number(d.feeFixed ?? 0),
-          instructionsFr: String(d.instructionsFr ?? ''),
-          instructionsEs: String(d.instructionsEs ?? ''),
-          accountLabel: String(d.accountLabel ?? ''),
-          accountValue: String(d.accountValue ?? ''),
-          active: Boolean(d.active),
-          isConfigured: Boolean(d.isConfigured),
-          visibleInClient: d.visibleInClient !== false,
-          sortOrder: Number(d.sortOrder ?? 0),
-          updatedAtIso: tsToIso(d.updatedAt),
-        };
-      });
-      list.sort((a, b) => a.sortOrder - b.sortOrder);
+      const list = snap.docs
+        .map((docSnap) => mapDepositMethodDoc(docSnap.id, docSnap.data() as Record<string, unknown>))
+        .sort((a, b) => a.sortOrder - b.sortOrder);
       onData(list);
     },
     (err) => {
-      console.error('depositMethods subscription error:', err);
+      if (isFirestoreQuotaError(err)) {
+        onQuotaError?.(err);
+      } else {
+        console.error('depositMethods subscription error:', err);
+      }
       onData(DEFAULT_DEPOSIT_METHODS);
     }
   );
@@ -210,11 +1212,12 @@ export function subscribeDepositMethods(
 
 export function subscribePublicCatalog(
   isAdminMode: boolean,
-  onData: (items: PublicCatalogItem[]) => void
+  onData: (items: PublicCatalogItem[]) => void,
+  onQuotaError?: (err: unknown) => void
 ): Unsubscribe {
   const q = isAdminMode
-    ? query(collection(db, 'publicCatalog'))
-    : query(collection(db, 'publicCatalog'), where('published', '==', true));
+    ? query(collection(db, 'publicCatalog'), limit(2500))
+    : query(collection(db, 'publicCatalog'), where('published', '==', true), limit(2500));
 
   return onSnapshot(
     q,
@@ -223,59 +1226,17 @@ export function subscribePublicCatalog(
         onData(buildFallbackPublicCatalog());
         return;
       }
-      const list: PublicCatalogItem[] = snap.docs.map((docSnap) => {
-        const d = docSnap.data();
-        return normalizePublicCatalogItem({
-          id: docSnap.id,
-          category: d.category === 'topup_game' ? 'topup_game' : 'gift_cards',
-          brand: String(d.brand ?? ''),
-          productName: String(d.productName ?? ''),
-          badgeEmoji: String(d.badgeEmoji ?? '🎁'),
-          logoUrl: String(d.logoUrl ?? ''),
-          faceValue: typeof d.faceValue === 'number' ? d.faceValue : null,
-          currency: String(d.currency ?? 'USD'),
-          faceCurrency: String(d.faceCurrency ?? d.currency ?? 'USD'),
-          region: String(d.region ?? 'US'),
-          hexzProductId: String(d.hexzProductId ?? ''),
-          hexzFamilyId: String(d.hexzFamilyId ?? ''),
-          hexzSection: String(d.hexzSection ?? 'gift_card'),
-          hexzType: String(d.hexzType ?? d.hexzSection ?? 'gift_card'),
-          priceUsd: Number(d.priceUsd ?? 0),
-          priceDop: Number(d.priceDop ?? 0),
-          priceHtg: Number(d.priceHtg ?? 0),
-          promoPriceUsd: typeof d.promoPriceUsd === 'number' ? d.promoPriceUsd : null,
-          promoPriceDop: typeof d.promoPriceDop === 'number' ? d.promoPriceDop : null,
-          promoPriceHtg: typeof d.promoPriceHtg === 'number' ? d.promoPriceHtg : null,
-          isPromo: Boolean(d.isPromo),
-          isPopular: Boolean(d.isPopular),
-          isNew: Boolean(d.isNew),
-          inStock: d.inStock !== false,
-          availableStock: typeof d.availableStock === 'number' ? d.availableStock : null,
-          published: d.published !== false,
-          customPriceOverride: Boolean(d.customPriceOverride),
-          hexzRemoved: Boolean(d.hexzRemoved),
-          requiresTarget: Boolean(d.requiresTarget),
-          targetFields: Array.isArray(d.targetFields)
-            ? d.targetFields.filter((x): x is string => typeof x === 'string')
-            : [],
-          targetSchema: parseTargetSchemaJson(d.targetSchemaJson),
-          targetFieldLabelFr: String(d.targetFieldLabelFr ?? ''),
-          targetFieldLabelEs: String(d.targetFieldLabelEs ?? ''),
-          acceptsGiftMessage: Boolean(d.acceptsGiftMessage),
-          descriptionFr: String(d.descriptionFr ?? ''),
-          descriptionEs: String(d.descriptionEs ?? ''),
-          instructionsFr: String(d.instructionsFr ?? ''),
-          instructionsEs: String(d.instructionsEs ?? ''),
-          minQuantity: typeof d.minQuantity === 'number' ? d.minQuantity : 1,
-          maxQuantity: typeof d.maxQuantity === 'number' ? d.maxQuantity : 10,
-          createdAtIso: tsToIso(d.createdAt),
-          updatedAtIso: tsToIso(d.updatedAt),
-        });
-      });
+      const list = snap.docs.map((docSnap) =>
+        mapPublicCatalogDoc(docSnap.id, docSnap.data() as Record<string, unknown>)
+      );
       onData(list);
     },
     (err) => {
-      console.error('publicCatalog subscription error:', err);
+      if (isFirestoreQuotaError(err)) {
+        onQuotaError?.(err);
+      } else {
+        console.error('publicCatalog subscription error:', err);
+      }
       if (!isAdminMode) onData(buildFallbackPublicCatalog());
     }
   );
@@ -283,11 +1244,12 @@ export function subscribePublicCatalog(
 
 export function subscribePublicPlatforms(
   isAdminMode: boolean,
-  onData: (platforms: PublicPlatform[]) => void
+  onData: (platforms: PublicPlatform[]) => void,
+  onQuotaError?: (err: unknown) => void
 ): Unsubscribe {
   const q = isAdminMode
-    ? query(collection(db, 'publicPlatforms'))
-    : query(collection(db, 'publicPlatforms'), where('published', '==', true));
+    ? query(collection(db, 'publicPlatforms'), limit(250))
+    : query(collection(db, 'publicPlatforms'), where('published', '==', true), limit(250));
 
   return onSnapshot(
     q,
@@ -296,48 +1258,28 @@ export function subscribePublicPlatforms(
         onData([]);
         return;
       }
-      const list: PublicPlatform[] = snap.docs.map((docSnap) => {
-        const d = docSnap.data();
-        return {
-          id: docSnap.id,
-          category: d.category === 'topup_game' ? 'topup_game' : 'gift_cards',
-          familyId: String(d.familyId ?? ''),
-          brand: String(d.brand ?? ''),
-          logoUrl: String(d.logoUrl ?? ''),
-          badgeEmoji: String(d.badgeEmoji ?? (d.category === 'topup_game' ? '🎮' : '🎁')),
-          regions: Array.isArray(d.regions)
-            ? d.regions.filter((x): x is string => typeof x === 'string')
-            : [],
-          sections: Array.isArray(d.sections)
-            ? d.sections.filter((x): x is string => typeof x === 'string')
-            : [],
-          faceCurrencies: Array.isArray(d.faceCurrencies)
-            ? d.faceCurrencies.filter((x): x is string => typeof x === 'string')
-            : [],
-          productCount: Number(d.productCount ?? 0),
-          inStockCount: Number(d.inStockCount ?? 0),
-          minPriceUsd: typeof d.minPriceUsd === 'number' ? d.minPriceUsd : null,
-          minPriceDop: typeof d.minPriceDop === 'number' ? d.minPriceDop : null,
-          minPriceHtg: typeof d.minPriceHtg === 'number' ? d.minPriceHtg : null,
-          published: d.published !== false,
-          updatedAtIso: tsToIso(d.updatedAt),
-        };
-      });
-      list.sort((a, b) => a.brand.localeCompare(b.brand));
+      const list = snap.docs
+        .map((docSnap) => mapPublicPlatformDoc(docSnap.id, docSnap.data() as Record<string, unknown>))
+        .sort((a, b) => a.brand.localeCompare(b.brand));
       onData(list);
     },
     (err) => {
-      console.error('publicPlatforms subscription error:', err);
+      if (isFirestoreQuotaError(err)) {
+        onQuotaError?.(err);
+      } else {
+        console.error('publicPlatforms subscription error:', err);
+      }
       onData([]);
     }
   );
 }
 
 export function subscribeAdminHexzCatalog(
-  onData: (items: AdminHexzItem[]) => void
+  onData: (items: AdminHexzItem[]) => void,
+  onQuotaError?: (err: unknown) => void
 ): Unsubscribe {
   return onSnapshot(
-    query(collection(db, 'adminHexzCatalog')),
+    query(collection(db, 'adminHexzCatalog'), limit(2500)),
     (snap) => {
       const list: AdminHexzItem[] = snap.docs.map((docSnap) => {
         const d = docSnap.data();
@@ -365,9 +1307,16 @@ export function subscribeAdminHexzCatalog(
           updatedAtIso: tsToIso(d.updatedAt),
         };
       });
+      cachedAdminHexzItems = list;
       onData(list);
     },
-    (err) => console.error('subscribeAdminHexzCatalog error:', err)
+    (err) => {
+      if (isFirestoreQuotaError(err)) {
+        onQuotaError?.(err);
+      } else {
+        console.error('subscribeAdminHexzCatalog error:', err);
+      }
+    }
   );
 }
 
@@ -379,9 +1328,20 @@ export async function ensureClientProfileAndWallets(
 ): Promise<void> {
   if (!user.emailVerified) return;
   const uid = user.uid;
+  const sessionDoneKey = `etopup_profile_ensured_${uid}`;
+  try {
+    if (sessionStorage.getItem(sessionDoneKey) === '1') {
+      return;
+    }
+  } catch {
+    // Ignore sessionStorage unavailable
+  }
+
   const profileRef = doc(db, 'clients', uid);
   try {
     const snap = await getDoc(profileRef);
+    recordFirestoreRead('clients', 1, 'ensureClientProfileAndWallets');
+    let myReferralCode = generateReferralCode(uid);
     if (!snap.exists()) {
       await setDoc(profileRef, {
         uid,
@@ -393,11 +1353,15 @@ export async function ensureClientProfileAndWallets(
         language: defaults.language,
         theme: defaults.theme,
         preferredCurrency: defaults.preferredCurrency,
-        referralCode: generateReferralCode(uid),
+        referralCode: myReferralCode,
         referredByUid: '',
         referralRewarded: false,
         loyaltyPoints: 0,
+        loyaltyPointsUsd: 0,
+        loyaltyPointsDop: 0,
+        loyaltyPointsHtg: 0,
         lastOrderId: '',
+        lastReferralOrderId: '',
         lastLoyaltyTxId: '',
         lastLoyaltyCurrency: '',
         hasSecurityPin: false,
@@ -407,6 +1371,25 @@ export async function ensureClientProfileAndWallets(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      recordFirestoreWrite('clients', 1, 'ensureClientProfileAndWallets');
+    } else {
+      const existingCode = String(snap.data()?.referralCode ?? '').trim();
+      if (existingCode) myReferralCode = existingCode;
+    }
+
+    // Ensure non-PII referral lookup index exists for this user's referral code
+    if (myReferralCode) {
+      const refCodeRef = doc(db, 'referralCodes', myReferralCode);
+      const refCodeSnap = await getDoc(refCodeRef);
+      recordFirestoreRead('referralCodes', 1, 'ensureClientProfileAndWallets');
+      if (!refCodeSnap.exists()) {
+        await setDoc(refCodeRef, {
+          code: myReferralCode,
+          ownerUid: uid,
+          createdAt: serverTimestamp(),
+        });
+        recordFirestoreWrite('referralCodes', 1, 'ensureClientProfileAndWallets');
+      }
     }
 
     // Initialize independent currency wallets at 0 balance if absent
@@ -414,6 +1397,7 @@ export async function ensureClientProfileAndWallets(
       const walletId = `${uid}_${currency}`;
       const walletRef = doc(db, 'clientWallets', walletId);
       const wSnap = await getDoc(walletRef);
+      recordFirestoreRead('clientWallets', 1, 'ensureClientProfileAndWallets');
       if (!wSnap.exists()) {
         await setDoc(walletRef, {
           ownerUid: uid,
@@ -423,6 +1407,7 @@ export async function ensureClientProfileAndWallets(
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        recordFirestoreWrite('clientWallets', 1, 'ensureClientProfileAndWallets');
       }
     }
 
@@ -430,6 +1415,7 @@ export async function ensureClientProfileAndWallets(
     const meta = getDeviceSessionMetadata();
     const sessRef = doc(db, 'clients', uid, 'sessions', meta.sessionId);
     const sSnap = await getDoc(sessRef);
+    recordFirestoreRead('sessions', 1, 'ensureClientProfileAndWallets');
     const nowIso = new Date().toISOString();
     if (!sSnap.exists()) {
       await setDoc(sessRef, {
@@ -443,6 +1429,7 @@ export async function ensureClientProfileAndWallets(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      recordFirestoreWrite('sessions', 1, 'ensureClientProfileAndWallets');
     } else {
       await updateDoc(sessRef, {
         active: true,
@@ -452,65 +1439,66 @@ export async function ensureClientProfileAndWallets(
         isPwa: meta.isPwa,
         updatedAt: serverTimestamp(),
       });
+      recordFirestoreWrite('sessions', 1, 'ensureClientProfileAndWallets');
+    }
+
+    try {
+      sessionStorage.setItem(sessionDoneKey, '1');
+    } catch {
+      // Ignore storage errors
     }
   } catch (err) {
+    recordFirestoreError('clients', isFirestoreQuotaError(err), 'ensureClientProfileAndWallets');
+    if (isFirestoreQuotaError(err)) {
+      throw err;
+    }
     handleFirestoreError(err, OperationType.WRITE, `clients/${uid}`);
   }
 }
 
 export function subscribeClientProfile(
   uid: string,
-  onData: (profile: ClientProfile | null) => void
+  onData: (profile: ClientProfile | null) => void,
+  onQuotaError?: (err: unknown) => void
 ): Unsubscribe {
-  return onSnapshot(
+  const release = registerActiveFirestoreListener('subscribeClientProfile');
+  const unsub = onSnapshot(
     doc(db, 'clients', uid),
     (snap) => {
+      if (!snap.metadata.fromCache) {
+        recordFirestoreRead('clients', 1, 'subscribeClientProfile');
+      }
       if (!snap.exists()) {
         onData(null);
         return;
       }
-      const d = snap.data();
-      onData({
-        uid: snap.id,
-        email: String(d.email ?? ''),
-        displayName: String(d.displayName ?? ''),
-        photoUrl: String(d.photoUrl ?? ''),
-        phone: String(d.phone ?? ''),
-        country: String(d.country ?? ''),
-        language: d.language === 'es' ? 'es' : 'fr',
-        theme: d.theme === 'light' ? 'light' : 'dark',
-        preferredCurrency: (WALLET_CURRENCIES.includes(d.preferredCurrency as WalletCurrency)
-          ? d.preferredCurrency
-          : 'USD') as WalletCurrency,
-        referralCode: String(d.referralCode ?? generateReferralCode(snap.id)),
-        referredByUid: String(d.referredByUid ?? ''),
-        referralRewarded: Boolean(d.referralRewarded),
-        loyaltyPoints: Number(d.loyaltyPoints ?? 0),
-        hasSecurityPin: Boolean(d.hasSecurityPin),
-        securityPinHash: String(d.securityPinHash ?? ''),
-        accountStatus:
-          d.accountStatus === 'SUPPRESSION_DEMANDEE'
-            ? 'SUPPRESSION_DEMANDEE'
-            : d.accountStatus === 'SUSPENDU'
-            ? 'SUSPENDU'
-            : 'ACTIF',
-        deletionReason: String(d.deletionReason ?? ''),
-        createdAtIso: tsToIso(d.createdAt),
-        updatedAtIso: tsToIso(d.updatedAt),
-      });
+      onData(mapClientProfileDoc(snap.id, snap.data() as Record<string, unknown>));
     },
-    (err) => console.error('subscribeClientProfile error:', err)
+    (err) => {
+      recordFirestoreError('clients', isFirestoreQuotaError(err), 'subscribeClientProfile');
+      if (isFirestoreQuotaError(err)) onQuotaError?.(err);
+      else console.error('subscribeClientProfile error:', err);
+    }
   );
+  return () => {
+    unsub();
+    release();
+  };
 }
 
 export function subscribeClientWallets(
   uid: string,
-  onData: (wallets: Record<WalletCurrency, ClientWallet>) => void
+  onData: (wallets: Record<WalletCurrency, ClientWallet>) => void,
+  onQuotaError?: (err: unknown) => void
 ): Unsubscribe {
-  const q = query(collection(db, 'clientWallets'), where('ownerUid', '==', uid));
-  return onSnapshot(
+  const q = query(collection(db, 'clientWallets'), where('ownerUid', '==', uid), limit(10));
+  const release = registerActiveFirestoreListener('subscribeClientWallets');
+  const unsub = onSnapshot(
     q,
     (snap) => {
+      if (!snap.metadata.fromCache) {
+        recordFirestoreRead('clientWallets', snap.docChanges().length || snap.size, 'subscribeClientWallets');
+      }
       const map: Record<WalletCurrency, ClientWallet> = {
         HTG: { id: `${uid}_HTG`, ownerUid: uid, currency: 'HTG', balance: 0, lastTxId: '', updatedAtIso: '' },
         DOP: { id: `${uid}_DOP`, ownerUid: uid, currency: 'DOP', balance: 0, lastTxId: '', updatedAtIso: '' },
@@ -532,20 +1520,33 @@ export function subscribeClientWallets(
       }
       onData(map);
     },
-    (err) => console.error('subscribeClientWallets error:', err)
+    (err) => {
+      recordFirestoreError('clientWallets', isFirestoreQuotaError(err), 'subscribeClientWallets');
+      if (isFirestoreQuotaError(err)) onQuotaError?.(err);
+      else console.error('subscribeClientWallets error:', err);
+    }
   );
+  return () => {
+    unsub();
+    release();
+  };
 }
 
 export function subscribeClientDeposits(
   uid: string | null,
-  onData: (deposits: ClientDeposit[]) => void
+  onData: (deposits: ClientDeposit[]) => void,
+  onQuotaError?: (err: unknown) => void
 ): Unsubscribe {
   const q = uid
-    ? query(collection(db, 'clientDeposits'), where('ownerUid', '==', uid))
-    : query(collection(db, 'clientDeposits'));
-  return onSnapshot(
+    ? query(collection(db, 'clientDeposits'), where('ownerUid', '==', uid), limit(100))
+    : query(collection(db, 'clientDeposits'), orderBy('createdAt', 'desc'), limit(150));
+  const release = registerActiveFirestoreListener(uid ? 'subscribeClientDeposits' : 'subscribeAllDepositsAdmin');
+  const unsub = onSnapshot(
     q,
     (snap) => {
+      if (!snap.metadata.fromCache) {
+        recordFirestoreRead('clientDeposits', snap.docChanges().length || snap.size, 'subscribeClientDeposits');
+      }
       const items: ClientDeposit[] = snap.docs.map((docSnap) => {
         const d = docSnap.data();
         return {
@@ -578,21 +1579,34 @@ export function subscribeClientDeposits(
       items.sort((a, b) => Date.parse(b.createdAtIso) - Date.parse(a.createdAtIso));
       onData(items);
     },
-    (err) => console.error('subscribeClientDeposits error:', err)
+    (err) => {
+      recordFirestoreError('clientDeposits', isFirestoreQuotaError(err), 'subscribeClientDeposits');
+      if (isFirestoreQuotaError(err)) onQuotaError?.(err);
+      else console.error('subscribeClientDeposits error:', err);
+    }
   );
+  return () => {
+    unsub();
+    release();
+  };
 }
 
 export function subscribeClientOrders(
   uid: string | null,
-  onData: (orders: ClientOrder[]) => void
+  onData: (orders: ClientOrder[]) => void,
+  onQuotaError?: (err: unknown) => void
 ): Unsubscribe {
   const q = uid
-    ? query(collection(db, 'clientOrders'), where('ownerUid', '==', uid))
-    : query(collection(db, 'clientOrders'));
+    ? query(collection(db, 'clientOrders'), where('ownerUid', '==', uid), limit(100))
+    : query(collection(db, 'clientOrders'), orderBy('createdAt', 'desc'), limit(150));
 
-  return onSnapshot(
+  const release = registerActiveFirestoreListener(uid ? 'subscribeClientOrders' : 'subscribeAllOrdersAdmin');
+  const unsub = onSnapshot(
     q,
     (snap) => {
+      if (!snap.metadata.fromCache) {
+        recordFirestoreRead('clientOrders', snap.docChanges().length || snap.size, 'subscribeClientOrders');
+      }
       const items: ClientOrder[] = snap.docs.map((docSnap) => {
         const d = docSnap.data();
         return {
@@ -602,7 +1616,7 @@ export function subscribeClientOrders(
           clientEmail: String(d.clientEmail ?? ''),
           clientName: String(d.clientName ?? ''),
           catalogItemId: String(d.catalogItemId ?? ''),
-          category: d.category === 'topup_game' ? 'topup_game' : 'gift_cards',
+          category: normalizeServiceCategoryId(d.category),
           brand: String(d.brand ?? ''),
           productName: String(d.productName ?? ''),
           region: String(d.region ?? ''),
@@ -656,18 +1670,31 @@ export function subscribeClientOrders(
       items.sort((a, b) => Date.parse(b.createdAtIso) - Date.parse(a.createdAtIso));
       onData(items);
     },
-    (err) => console.error('subscribeClientOrders error:', err)
+    (err) => {
+      recordFirestoreError('clientOrders', isFirestoreQuotaError(err), 'subscribeClientOrders');
+      if (isFirestoreQuotaError(err)) onQuotaError?.(err);
+      else console.error('subscribeClientOrders error:', err);
+    }
   );
+  return () => {
+    unsub();
+    release();
+  };
 }
 
 export function subscribeClientLedger(
   uid: string,
-  onData: (entries: ClientLedgerEntry[]) => void
+  onData: (entries: ClientLedgerEntry[]) => void,
+  onQuotaError?: (err: unknown) => void
 ): Unsubscribe {
-  const q = query(collection(db, 'clientLedger'), where('ownerUid', '==', uid));
-  return onSnapshot(
+  const q = query(collection(db, 'clientLedger'), where('ownerUid', '==', uid), limit(100));
+  const release = registerActiveFirestoreListener('subscribeClientLedger');
+  const unsub = onSnapshot(
     q,
     (snap) => {
+      if (!snap.metadata.fromCache) {
+        recordFirestoreRead('clientLedger', snap.docChanges().length || snap.size, 'subscribeClientLedger');
+      }
       const items: ClientLedgerEntry[] = snap.docs.map((docSnap) => {
         const d = docSnap.data();
         return {
@@ -690,18 +1717,31 @@ export function subscribeClientLedger(
       items.sort((a, b) => Date.parse(b.createdAtIso) - Date.parse(a.createdAtIso));
       onData(items);
     },
-    (err) => console.error('subscribeClientLedger error:', err)
+    (err) => {
+      recordFirestoreError('clientLedger', isFirestoreQuotaError(err), 'subscribeClientLedger');
+      if (isFirestoreQuotaError(err)) onQuotaError?.(err);
+      else console.error('subscribeClientLedger error:', err);
+    }
   );
+  return () => {
+    unsub();
+    release();
+  };
 }
 
 export function subscribeClientNotifications(
   uid: string,
-  onData: (notifs: ClientNotification[]) => void
+  onData: (notifs: ClientNotification[]) => void,
+  onQuotaError?: (err: unknown) => void
 ): Unsubscribe {
-  const q = query(collection(db, 'clientNotifications'), where('ownerUid', '==', uid));
-  return onSnapshot(
+  const q = query(collection(db, 'clientNotifications'), where('ownerUid', '==', uid), limit(25));
+  const release = registerActiveFirestoreListener('subscribeClientNotifications');
+  const unsub = onSnapshot(
     q,
     (snap) => {
+      if (!snap.metadata.fromCache) {
+        recordFirestoreRead('clientNotifications', snap.docChanges().length || snap.size, 'subscribeClientNotifications');
+      }
       const items: ClientNotification[] = snap.docs.map((docSnap) => {
         const d = docSnap.data();
         return {
@@ -721,18 +1761,31 @@ export function subscribeClientNotifications(
       items.sort((a, b) => Date.parse(b.createdAtIso) - Date.parse(a.createdAtIso));
       onData(items);
     },
-    (err) => console.error('subscribeClientNotifications error:', err)
+    (err) => {
+      recordFirestoreError('clientNotifications', isFirestoreQuotaError(err), 'subscribeClientNotifications');
+      if (isFirestoreQuotaError(err)) onQuotaError?.(err);
+      else console.error('subscribeClientNotifications error:', err);
+    }
   );
+  return () => {
+    unsub();
+    release();
+  };
 }
 
 export function subscribeClientSessions(
   uid: string,
-  onData: (sessions: ClientSession[]) => void
+  onData: (sessions: ClientSession[]) => void,
+  onQuotaError?: (err: unknown) => void
 ): Unsubscribe {
-  const q = query(collection(db, 'clients', uid, 'sessions'), where('ownerUid', '==', uid));
-  return onSnapshot(
+  const q = query(collection(db, 'clients', uid, 'sessions'), where('ownerUid', '==', uid), limit(25));
+  const release = registerActiveFirestoreListener('subscribeClientSessions');
+  const unsub = onSnapshot(
     q,
     (snap) => {
+      if (!snap.metadata.fromCache) {
+        recordFirestoreRead('sessions', snap.docChanges().length || snap.size, 'subscribeClientSessions');
+      }
       const items: ClientSession[] = snap.docs.map((docSnap) => {
         const d = docSnap.data();
         return {
@@ -751,8 +1804,16 @@ export function subscribeClientSessions(
       items.sort((a, b) => Date.parse(b.lastSeenAtIso) - Date.parse(a.lastSeenAtIso));
       onData(items);
     },
-    (err) => console.error('subscribeClientSessions error:', err)
+    (err) => {
+      recordFirestoreError('sessions', isFirestoreQuotaError(err), 'subscribeClientSessions');
+      if (isFirestoreQuotaError(err)) onQuotaError?.(err);
+      else console.error('subscribeClientSessions error:', err);
+    }
   );
+  return () => {
+    unsub();
+    release();
+  };
 }
 
 // ==================== CLIENT MUTATIONS ====================
@@ -805,9 +1866,17 @@ export async function claimReferralCodeForClient(
   uid: string,
   referralCodeInput: string
 ): Promise<void> {
-  const code = clamp(referralCodeInput.toUpperCase(), 32);
+  const code = clamp(referralCodeInput.toUpperCase(), 32).replace(/[^A-Z0-9_-]/g, '');
   if (!code || code.length < 4) {
     throw new Error('Code de parrainage invalide.');
+  }
+  const refSnap = await getDoc(doc(db, 'referralCodes', code));
+  if (!refSnap.exists()) {
+    throw new Error('Code de parrainage introuvable. Vérifiez que votre parrain a activé son compte.');
+  }
+  const ownerUid = String(refSnap.data()?.ownerUid ?? '');
+  if (!ownerUid || ownerUid === uid) {
+    throw new Error('Vous ne pouvez pas utiliser votre propre code de parrainage.');
   }
   const path = `clients/${uid}`;
   try {
@@ -901,22 +1970,9 @@ export async function lookupPromoCode(codeRaw: string): Promise<PromoCode | null
   if (code.length < 2 || code.length > 40) return null;
   try {
     const snap = await getDoc(doc(db, 'promoCodes', code));
+    recordFirestoreRead('promoCodes', 1, 'lookupPromoCode');
     if (!snap.exists()) return null;
-    const d = snap.data();
-    return {
-      id: snap.id,
-      code: String(d.code ?? snap.id),
-      discountType: d.discountType === 'fixed' ? 'fixed' : 'percent',
-      discountValue: Number(d.discountValue ?? 0),
-      currency: (d.currency as PromoCode['currency']) || 'ALL',
-      minOrderAmount: Number(d.minOrderAmount ?? 0),
-      maxUses: Number(d.maxUses ?? 1),
-      usedCount: Number(d.usedCount ?? 0),
-      active: Boolean(d.active),
-      expiresAtIso: String(d.expiresAtIso ?? ''),
-      createdAtIso: tsToIso(d.createdAt),
-      updatedAtIso: tsToIso(d.updatedAt),
-    };
+    return mapPromoCodeDoc(snap.id, snap.data() as Record<string, unknown>);
   } catch {
     return null;
   }
@@ -934,127 +1990,265 @@ export async function createClientOrderAtomic(params: {
   discountAmount: number;
   totalAmount: number;
   currentWalletBalance: number;
-  currentLoyaltyPoints: number;
+  profile: ClientProfile;
   settings: StoreSettings;
+  idempotencyKey?: string;
   targetPayload?: Record<string, string>;
   giftMessage?: string;
-}): Promise<{ orderId: string; receiptNumber: string }> {
-  const orderId = sanitizeId(`ord-${params.uid.slice(0, 6)}-${Date.now()}`);
+}): Promise<{ orderId: string; receiptNumber: string; alreadyExists?: boolean }> {
+  const attemptKey = params.idempotencyKey || generateCheckoutIdempotencyKey();
+  const orderId = buildDeterministicOrderId(params.uid, attemptKey);
   const receiptNumber = `ETP-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${Math.floor(
     1000 + Math.random() * 9000
   )}`;
   const walletId = `${params.uid}_${params.saleCurrency}`;
-  const balanceAfter = roundForCurrency(
-    params.currentWalletBalance - params.totalAmount,
-    params.saleCurrency
-  );
-  if (balanceAfter < 0) {
-    throw new Error('Solde insuffisant pour cette devise.');
-  }
 
-  const loyaltyPointsEarned = computeLoyaltyPointsEarned(
-    params.totalAmount,
-    params.saleCurrency,
-    params.settings
-  );
-
-  const batch = writeBatch(db);
-  const hasHexzAuto = Boolean(params.item.hexzProductId && params.settings.autoFulfillHexz);
-
-  // 1. Update independent currency wallet balance
-  batch.update(doc(db, 'clientWallets', walletId), {
-    balance: balanceAfter,
-    lastTxId: orderId,
-    updatedAt: serverTimestamp(),
-  });
-
-  // 2. Create immutable ledger entry (docId === orderId so rules verify clientOrders existsAfter)
-  batch.set(doc(db, 'clientLedger', orderId), {
-    ownerUid: params.uid,
-    currency: params.saleCurrency,
-    type: 'PURCHASE',
-    direction: 'DEBIT',
-    amount: params.totalAmount,
-    balanceBefore: params.currentWalletBalance,
-    balanceAfter,
-    reference: receiptNumber,
-    descriptionFr: `Achat ${params.item.productName} (x${params.quantity})`,
-    descriptionEs: `Compra ${params.item.productName} (x${params.quantity})`,
-    createdAt: serverTimestamp(),
-  });
-
-  // 3. Create client order
-  batch.set(doc(db, 'clientOrders', orderId), {
-    ownerUid: params.uid,
-    receiptNumber,
-    clientEmail: clamp(params.clientEmail, 254),
-    clientName: clamp(params.clientName, 120) || 'Client E-TOPUP',
-    catalogItemId: params.item.id,
-    category: params.item.category,
-    brand: clamp(params.item.brand, 80),
-    productName: clamp(params.item.productName, 140),
-    region: clamp(params.item.region, 80),
-    hexzProductId: clamp(params.item.hexzProductId, 128),
-    quantity: params.quantity,
-    unitPrice: params.unitPrice,
-    promoCode: params.promo ? params.promo.code : '',
-    discountAmount: params.discountAmount,
-    totalAmount: params.totalAmount,
-    saleCurrency: params.saleCurrency,
-    paymentMethod: 'WALLET',
-    paymentStatus: 'PAYE',
-    fulfillmentStatus: hasHexzAuto ? 'EN_COURS' : 'EN_ATTENTE',
-    hexzOrderId: '',
-    hexzReferenceCode: '',
-    giftCardCode: '',
-    deliveredCodes: [],
-    targetPayloadJson: serializeTargetPayloadSafe(params.targetPayload, 400),
-    giftMessage: clamp(params.giftMessage, 140),
-    fulfillmentError: '',
-    loyaltyPointsEarned,
-    refundStatus: 'AUCUN',
-    refundReason: '',
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-
-  // 4. Credit loyalty points atomically if > 0
-  if (loyaltyPointsEarned > 0) {
-    batch.update(doc(db, 'clients', params.uid), {
-      loyaltyPoints: params.currentLoyaltyPoints + loyaltyPointsEarned,
-      lastOrderId: orderId,
-      updatedAt: serverTimestamp(),
-    });
-  }
-
-  // 5. Increment promo code usedCount if applied
-  if (params.promo) {
-    batch.update(doc(db, 'promoCodes', params.promo.code), {
-      usedCount: params.promo.usedCount + 1,
-      lastOrderId: orderId,
-      updatedAt: serverTimestamp(),
-    });
-  }
-
-  // 6. Create notification
-  const notifId = sanitizeId(`notif-${orderId}`);
-  batch.set(doc(db, 'clientNotifications', notifId), {
-    ownerUid: params.uid,
-    kind: 'order',
-    titleFr: `Commande ${receiptNumber} confirmée`,
-    titleEs: `Pedido ${receiptNumber} confirmado`,
-    bodyFr: `${params.item.productName} payé (${params.totalAmount} ${params.saleCurrency}).`,
-    bodyEs: `${params.item.productName} pagado (${params.totalAmount} ${params.saleCurrency}).`,
-    read: false,
-    linkView: 'orders',
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
+  let totalReads = 0;
+  let totalWrites = 0;
 
   try {
-    await batch.commit();
-    return { orderId, receiptNumber };
+    const txResult = await runTransaction(db, async (tx) => {
+      const orderRef = doc(db, 'clientOrders', orderId);
+      const existingOrderSnap = await tx.get(orderRef);
+      totalReads += 1;
+      if (existingOrderSnap.exists()) {
+        return {
+          orderId,
+          receiptNumber: String(existingOrderSnap.data()?.receiptNumber ?? receiptNumber),
+          alreadyExists: true,
+        };
+      }
+
+      const catalogRef = doc(db, 'publicCatalog', params.item.id);
+      const settingsRef = doc(db, 'storeSettings', 'public');
+      const walletRef = doc(db, 'clientWallets', walletId);
+      const clientRef = doc(db, 'clients', params.uid);
+      const promoRef = params.promo?.code
+        ? doc(db, 'promoCodes', params.promo.code.trim().toUpperCase())
+        : null;
+
+      const [catalogSnap, settingsSnap, walletSnap, clientSnap, promoSnap] = await Promise.all([
+        tx.get(catalogRef),
+        tx.get(settingsRef),
+        tx.get(walletRef),
+        tx.get(clientRef),
+        promoRef ? tx.get(promoRef) : Promise.resolve(null),
+      ]);
+      totalReads += promoRef ? 5 : 4;
+
+      const serverItem = catalogSnap.exists()
+        ? mapPublicCatalogDoc(catalogSnap.id, catalogSnap.data() as Record<string, unknown>)
+        : null;
+      const serverSettings = settingsSnap.exists()
+        ? mapStoreSettingsDoc(settingsSnap.data() as Record<string, unknown>)
+        : params.settings;
+      const serverWalletBalance = walletSnap.exists()
+        ? Number(walletSnap.data()?.balance ?? 0)
+        : 0;
+      const serverProfile = clientSnap.exists()
+        ? mapClientProfileDoc(clientSnap.id, clientSnap.data() as Record<string, unknown>)
+        : params.profile;
+      const serverPromo =
+        promoSnap && promoSnap.exists()
+          ? mapPromoCodeDoc(promoSnap.id, promoSnap.data() as Record<string, unknown>)
+          : null;
+
+      // Optional referral reads (must happen BEFORE any tx.set/tx.update)
+      let sponsorUid = '';
+      if (serverProfile.referredByUid && !serverProfile.referralRewarded) {
+        const refDoc = await tx.get(doc(db, 'referralCodes', serverProfile.referredByUid));
+        totalReads += 1;
+        if (refDoc.exists()) {
+          const ownerUid = String(refDoc.data()?.ownerUid ?? '').trim();
+          if (ownerUid && ownerUid !== params.uid) {
+            const sponsorSnap = await tx.get(doc(db, 'clients', ownerUid));
+            totalReads += 1;
+            if (sponsorSnap.exists()) {
+              sponsorUid = ownerUid;
+            }
+          }
+        }
+      }
+
+      const validated = validateServerOrderTransactionInputs({
+        serverItem,
+        serverWalletExists: walletSnap.exists(),
+        serverWalletBalance,
+        serverSettings,
+        serverPromo,
+        requestedPromoCode: params.promo?.code ?? null,
+        saleCurrency: params.saleCurrency,
+        quantity: params.quantity,
+        expectedUnitPrice: params.unitPrice,
+        expectedTotalAmount: params.totalAmount,
+        accountStatus: serverProfile.accountStatus,
+      });
+
+      const liveItem = serverItem!;
+      const referralEval = evaluateReferralBonusEligibility({
+        referredByUid: serverProfile.referredByUid,
+        referralRewarded: serverProfile.referralRewarded,
+        accountCreatedAtMs: Date.parse(serverProfile.createdAtIso),
+        orderCreatedAtMs: Date.now(),
+        orderTotalAmount: validated.serverTotalAmount,
+        orderCurrency: params.saleCurrency,
+        settings: serverSettings,
+      });
+      const qualifiedSponsorUid =
+        referralEval.eligible && referralEval.bonusUsdPoints > 0 && sponsorUid ? sponsorUid : '';
+
+      const hasHexzAuto = Boolean(liveItem.hexzProductId && serverSettings.autoFulfillHexz);
+      let writesInTx = 0;
+
+      // 1. Update independent currency wallet balance
+      tx.update(walletRef, {
+        balance: validated.serverBalanceAfter,
+        lastTxId: orderId,
+        updatedAt: serverTimestamp(),
+      });
+      writesInTx += 1;
+
+      // 2. Create immutable ledger entry (docId === orderId so rules verify clientOrders existsAfter)
+      tx.set(doc(db, 'clientLedger', orderId), {
+        ownerUid: params.uid,
+        currency: params.saleCurrency,
+        type: 'PURCHASE',
+        direction: 'DEBIT',
+        amount: validated.serverTotalAmount,
+        balanceBefore: validated.serverBalanceBefore,
+        balanceAfter: validated.serverBalanceAfter,
+        reference: receiptNumber,
+        descriptionFr: `Achat ${liveItem.productName} (x${params.quantity})`,
+        descriptionEs: `Compra ${liveItem.productName} (x${params.quantity})`,
+        createdAt: serverTimestamp(),
+      });
+      writesInTx += 1;
+
+      // 3. Create client order using server-verified pricing
+      tx.set(orderRef, {
+        ownerUid: params.uid,
+        receiptNumber,
+        clientEmail: clamp(params.clientEmail, 254),
+        clientName: clamp(params.clientName, 120) || 'Client E-TOPUP',
+        catalogItemId: liveItem.id,
+        category: liveItem.category,
+        brand: clamp(liveItem.brand, 80),
+        productName: clamp(liveItem.productName, 140),
+        region: clamp(liveItem.region, 80),
+        hexzProductId: clamp(liveItem.hexzProductId, 128),
+        quantity: params.quantity,
+        unitPrice: validated.serverUnitPrice,
+        promoCode: validated.validatedPromo ? validated.validatedPromo.code : '',
+        discountAmount: validated.serverDiscountAmount,
+        totalAmount: validated.serverTotalAmount,
+        saleCurrency: params.saleCurrency,
+        paymentMethod: 'WALLET',
+        paymentStatus: 'PAYE',
+        fulfillmentStatus: hasHexzAuto ? 'EN_COURS' : 'EN_ATTENTE',
+        hexzOrderId: '',
+        hexzReferenceCode: '',
+        giftCardCode: '',
+        deliveredCodes: [],
+        targetPayloadJson: serializeTargetPayloadSafe(params.targetPayload, 400),
+        giftMessage: clamp(params.giftMessage, 140),
+        fulfillmentError: '',
+        loyaltyPointsEarned: validated.loyaltyPointsEarned,
+        refundStatus: 'AUCUN',
+        refundReason: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      writesInTx += 1;
+
+      // 4. Credit 1% loyalty points strictly in matching currency bucket
+      if (validated.loyaltyPointsEarned > 0 || Boolean(qualifiedSponsorUid)) {
+        const currentBucket = getClientLoyaltyPointsByCurrency(serverProfile, params.saleCurrency);
+        const bucketField =
+          params.saleCurrency === 'USD'
+            ? 'loyaltyPointsUsd'
+            : params.saleCurrency === 'DOP'
+            ? 'loyaltyPointsDop'
+            : 'loyaltyPointsHtg';
+
+        const clientUpdatePayload: Record<string, unknown> = {
+          [bucketField]: currentBucket + validated.loyaltyPointsEarned,
+          lastOrderId: orderId,
+          updatedAt: serverTimestamp(),
+        };
+        if (qualifiedSponsorUid) {
+          clientUpdatePayload.referralRewarded = true;
+        }
+        tx.update(clientRef, clientUpdatePayload);
+        writesInTx += 1;
+      }
+
+      // 4b. Award sponsor $0.10 USD (10 USD points) atomically if referral qualified
+      if (qualifiedSponsorUid) {
+        tx.update(doc(db, 'clients', qualifiedSponsorUid), {
+          loyaltyPointsUsd: increment(referralEval.bonusUsdPoints),
+          lastReferralOrderId: orderId,
+          updatedAt: serverTimestamp(),
+        });
+        const minUsdLabel = serverSettings.referralMinOrderUsd || 10;
+        const winDaysLabel = serverSettings.referralWindowDays || 7;
+        tx.set(doc(db, 'clientNotifications', sanitizeId(`notif-ref-${orderId}`)), {
+          ownerUid: qualifiedSponsorUid,
+          kind: 'loyalty',
+          titleFr: `Bonus parrainage +${referralEval.bonusUsd.toFixed(2)} USD`,
+          titleEs: `Bono de referido +${referralEval.bonusUsd.toFixed(2)} USD`,
+          bodyFr: `Votre filleul a passé une commande > ${minUsdLabel} USD dans les ${winDaysLabel} jours (+${referralEval.bonusUsdPoints} pts USD).`,
+          bodyEs: `Tu referido realizó un pedido > ${minUsdLabel} USD dentro de ${winDaysLabel} días (+${referralEval.bonusUsdPoints} pts USD).`,
+          read: false,
+          linkView: 'rewards',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        writesInTx += 2;
+      }
+
+      // 5. Increment promo code usedCount if applied
+      if (validated.validatedPromo && promoRef) {
+        tx.update(promoRef, {
+          usedCount: validated.validatedPromo.usedCount + 1,
+          lastOrderId: orderId,
+          updatedAt: serverTimestamp(),
+        });
+        writesInTx += 1;
+      }
+
+      // 6. Create notification for buyer
+      const notifId = sanitizeId(`notif-${orderId}`);
+      tx.set(doc(db, 'clientNotifications', notifId), {
+        ownerUid: params.uid,
+        kind: 'order',
+        titleFr: `Commande ${receiptNumber} confirmée`,
+        titleEs: `Pedido ${receiptNumber} confirmado`,
+        bodyFr: `${liveItem.productName} payé (${validated.serverTotalAmount} ${params.saleCurrency}).`,
+        bodyEs: `${liveItem.productName} pagado (${validated.serverTotalAmount} ${params.saleCurrency}).`,
+        read: false,
+        linkView: 'orders',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      writesInTx += 1;
+
+      totalWrites = writesInTx;
+      return { orderId, receiptNumber, alreadyExists: false };
+    });
+
+    recordFirestoreRead('clientOrders', totalReads, 'createClientOrderAtomic_tx');
+    if (totalWrites > 0) {
+      recordFirestoreWrite('clientOrders', totalWrites, 'createClientOrderAtomic_tx');
+    }
+    return txResult;
   } catch (err) {
+    if (totalReads > 0) {
+      recordFirestoreRead('clientOrders', totalReads, 'createClientOrderAtomic_tx');
+    }
+    recordFirestoreError('clientOrders', isFirestoreQuotaError(err), 'createClientOrderAtomic_tx');
+    if (err instanceof Error && err.name === 'CheckoutValidationError') {
+      throw err;
+    }
     handleFirestoreError(err, OperationType.WRITE, `clientOrders/${orderId}`);
   }
 }
@@ -1062,7 +2256,7 @@ export async function createClientOrderAtomic(params: {
 export async function convertLoyaltyPointsAtomic(params: {
   uid: string;
   pointsToRedeem: number;
-  currentLoyaltyPoints: number;
+  currentCurrencyLoyaltyPoints: number;
   currency: WalletCurrency;
   currentWalletBalance: number;
   settings: StoreSettings;
@@ -1072,7 +2266,11 @@ export async function convertLoyaltyPointsAtomic(params: {
     params.currency,
     params.settings
   );
-  if (creditAmount <= 0 || params.pointsToRedeem > params.currentLoyaltyPoints) {
+  if (
+    creditAmount <= 0 ||
+    params.pointsToRedeem < MIN_LOYALTY_REDEEM_POINTS ||
+    params.pointsToRedeem > params.currentCurrencyLoyaltyPoints
+  ) {
     throw new Error('Points insuffisants pour cette conversion.');
   }
 
@@ -1082,10 +2280,16 @@ export async function convertLoyaltyPointsAtomic(params: {
     params.currentWalletBalance + creditAmount,
     params.currency
   );
+  const bucketField =
+    params.currency === 'USD'
+      ? 'loyaltyPointsUsd'
+      : params.currency === 'DOP'
+      ? 'loyaltyPointsDop'
+      : 'loyaltyPointsHtg';
 
   const batch = writeBatch(db);
   batch.update(doc(db, 'clients', params.uid), {
-    loyaltyPoints: params.currentLoyaltyPoints - params.pointsToRedeem,
+    [bucketField]: params.currentCurrencyLoyaltyPoints - params.pointsToRedeem,
     lastLoyaltyTxId: txId,
     lastLoyaltyCurrency: params.currency,
     updatedAt: serverTimestamp(),
@@ -1103,7 +2307,7 @@ export async function convertLoyaltyPointsAtomic(params: {
     amount: creditAmount,
     balanceBefore: params.currentWalletBalance,
     balanceAfter,
-    reference: `${params.pointsToRedeem} PTS`,
+    reference: `${params.pointsToRedeem} PTS ${params.currency}`,
     descriptionFr: `Conversion fidélité (${params.pointsToRedeem} pts -> ${creditAmount} ${params.currency})`,
     descriptionEs: `Conversión fidelidad (${params.pointsToRedeem} pts -> ${creditAmount} ${params.currency})`,
     createdAt: serverTimestamp(),
@@ -1254,11 +2458,16 @@ export async function saveStoreSettingsAdmin(settings: StoreSettings): Promise<v
       promoBannerActive: settings.promoBannerActive,
       promoBannerFr: clamp(settings.promoBannerFr, 240),
       promoBannerEs: clamp(settings.promoBannerEs, 240),
-      loyaltyEarnPerUsd: settings.loyaltyEarnPerUsd,
-      loyaltyRedeemPtsPerUsd: settings.loyaltyRedeemPtsPerUsd,
-      loyaltyRedeemPtsPerDop: settings.loyaltyRedeemPtsPerDop,
-      loyaltyRedeemPtsPerHtg: settings.loyaltyRedeemPtsPerHtg,
-      referralBonusPts: Math.round(settings.referralBonusPts),
+      loyaltyCashbackPercent: Math.max(0, Math.min(10, Number(settings.loyaltyCashbackPercent ?? 1))),
+      loyaltyRedeemPtsPerUnit: Math.max(1, Number(settings.loyaltyRedeemPtsPerUnit ?? 100)),
+      referralBonusUsd: Math.max(0, Math.min(50, Number(settings.referralBonusUsd ?? 0.1))),
+      referralMinOrderUsd: Math.max(0, Math.min(1000, Number(settings.referralMinOrderUsd ?? 10))),
+      referralWindowDays: Math.max(1, Math.min(365, Math.round(settings.referralWindowDays ?? 7))),
+      loyaltyEarnPerUsd: Math.max(0, Number(settings.loyaltyCashbackPercent ?? 1)),
+      loyaltyRedeemPtsPerUsd: Math.max(1, Number(settings.loyaltyRedeemPtsPerUnit ?? 100)),
+      loyaltyRedeemPtsPerDop: Math.max(1, Number(settings.loyaltyRedeemPtsPerUnit ?? 100)),
+      loyaltyRedeemPtsPerHtg: Math.max(1, Number(settings.loyaltyRedeemPtsPerUnit ?? 100)),
+      referralBonusPts: Math.max(0, Math.round((settings.referralBonusUsd ?? 0.1) * 100)),
       autoFulfillHexz: settings.autoFulfillHexz,
       pricingPercentMargin: Math.max(0, Math.min(300, Number(settings.pricingPercentMargin ?? 11))),
       pricingFixedMarginUsd: Math.max(0, Math.min(500, Number(settings.pricingFixedMarginUsd ?? 0))),
@@ -1304,6 +2513,8 @@ export async function saveDepositMethodAdmin(method: DepositMethod): Promise<voi
       sortOrder: Math.round(method.sortOrder),
       updatedAt: serverTimestamp(),
     });
+    invalidateStorefrontCache();
+    await touchStoreSettingsUpdatedAtAdmin();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `depositMethods/${id}`);
   }
@@ -1432,6 +2643,7 @@ async function commitBatchedOpsInChunks(
       }
     }
     await batch.commit();
+    recordFirestoreWrite('batch', chunk.length, 'commitBatchedOpsInChunks');
   }
 }
 
@@ -1450,6 +2662,8 @@ export async function upsertPublicCatalogItemAdmin(item: PublicCatalogItem): Pro
         createdAt: serverTimestamp(),
       });
     }
+    invalidateStorefrontCache();
+    await touchStoreSettingsUpdatedAtAdmin();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `publicCatalog/${id}`);
   }
@@ -1490,6 +2704,7 @@ export async function rebuildPublicPlatformsAdmin(
   if (ops.length === 0) return;
   try {
     await commitBatchedOpsInChunks(ops);
+    invalidateStorefrontCache();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'publicPlatforms');
   }
@@ -1567,6 +2782,7 @@ export async function syncFullHexzCatalogAdmin(params: {
 
   try {
     await commitBatchedOpsInChunks(ops);
+    invalidateStorefrontCache();
     await saveStoreSettingsAdmin({
       ...params.settings,
       lastHexzSyncAtIso: nowIso,
@@ -1640,6 +2856,8 @@ export async function recalculateNonCustomPricesAdmin(params: {
   try {
     await commitBatchedOpsInChunks(ops);
     await rebuildPublicPlatformsAdmin(nextAll, params.existingPlatforms);
+    invalidateStorefrontCache();
+    await touchStoreSettingsUpdatedAtAdmin();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'publicCatalog/reprice');
   }
@@ -1650,6 +2868,8 @@ export async function recalculateNonCustomPricesAdmin(params: {
 export async function deletePublicCatalogItemAdmin(itemId: string): Promise<void> {
   try {
     await deleteDoc(doc(db, 'publicCatalog', sanitizeId(itemId)));
+    invalidateStorefrontCache();
+    await touchStoreSettingsUpdatedAtAdmin();
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `publicCatalog/${itemId}`);
   }
@@ -1684,73 +2904,62 @@ export async function savePromoCodeAdmin(promo: PromoCode): Promise<void> {
   }
 }
 
-export function subscribePromoCodesAdmin(onData: (codes: PromoCode[]) => void): Unsubscribe {
-  return onSnapshot(
-    query(collection(db, 'promoCodes')),
+export function subscribePromoCodesAdmin(
+  onData: (codes: PromoCode[]) => void,
+  onQuotaError?: (err: unknown) => void
+): Unsubscribe {
+  const release = registerActiveFirestoreListener('subscribePromoCodesAdmin');
+  const unsub = onSnapshot(
+    query(collection(db, 'promoCodes'), limit(100)),
     (snap) => {
-      const items: PromoCode[] = snap.docs.map((d) => {
-        const x = d.data();
-        return {
-          id: d.id,
-          code: String(x.code ?? d.id),
-          discountType: x.discountType === 'fixed' ? 'fixed' : 'percent',
-          discountValue: Number(x.discountValue ?? 0),
-          currency: (x.currency as PromoCode['currency']) || 'ALL',
-          minOrderAmount: Number(x.minOrderAmount ?? 0),
-          maxUses: Number(x.maxUses ?? 1),
-          usedCount: Number(x.usedCount ?? 0),
-          active: Boolean(x.active),
-          expiresAtIso: String(x.expiresAtIso ?? ''),
-          createdAtIso: tsToIso(x.createdAt),
-          updatedAtIso: tsToIso(x.updatedAt),
-        };
-      });
+      if (!snap.metadata.fromCache) {
+        recordFirestoreRead('promoCodes', snap.docChanges().length || snap.size, 'subscribePromoCodesAdmin');
+      }
+      const items: PromoCode[] = snap.docs.map((d) =>
+        mapPromoCodeDoc(d.id, d.data() as Record<string, unknown>)
+      );
       onData(items);
     },
-    (err) => console.error('subscribePromoCodesAdmin error:', err)
+    (err) => {
+      recordFirestoreError('promoCodes', isFirestoreQuotaError(err), 'subscribePromoCodesAdmin');
+      if (isFirestoreQuotaError(err)) onQuotaError?.(err);
+      else console.error('subscribePromoCodesAdmin error:', err);
+    }
   );
+  return () => {
+    unsub();
+    release();
+  };
 }
 
-export function subscribeAllClientsAdmin(onData: (clients: ClientProfile[]) => void): Unsubscribe {
-  return onSnapshot(
-    query(collection(db, 'clients')),
+export function subscribeAllClientsAdmin(
+  onData: (clients: ClientProfile[]) => void,
+  onQuotaError?: (err: unknown) => void
+): Unsubscribe {
+  const release = registerActiveFirestoreListener('subscribeAllClientsAdmin');
+  const unsub = onSnapshot(
+    query(collection(db, 'clients'), orderBy('createdAt', 'desc'), limit(200)),
     (snap) => {
-      const items: ClientProfile[] = snap.docs.map((docSnap) => {
-        const d = docSnap.data();
-        return {
-          uid: docSnap.id,
-          email: String(d.email ?? ''),
-          displayName: String(d.displayName ?? ''),
-          photoUrl: String(d.photoUrl ?? ''),
-          phone: String(d.phone ?? ''),
-          country: String(d.country ?? ''),
-          language: d.language === 'es' ? 'es' : 'fr',
-          theme: d.theme === 'light' ? 'light' : 'dark',
-          preferredCurrency: (WALLET_CURRENCIES.includes(d.preferredCurrency as WalletCurrency)
-            ? d.preferredCurrency
-            : 'USD') as WalletCurrency,
-          referralCode: String(d.referralCode ?? ''),
-          referredByUid: String(d.referredByUid ?? ''),
-          referralRewarded: Boolean(d.referralRewarded),
-          loyaltyPoints: Number(d.loyaltyPoints ?? 0),
-          hasSecurityPin: Boolean(d.hasSecurityPin),
-          securityPinHash: '',
-          accountStatus:
-            d.accountStatus === 'SUPPRESSION_DEMANDEE'
-              ? 'SUPPRESSION_DEMANDEE'
-              : d.accountStatus === 'SUSPENDU'
-              ? 'SUSPENDU'
-              : 'ACTIF',
-          deletionReason: String(d.deletionReason ?? ''),
-          createdAtIso: tsToIso(d.createdAt),
-          updatedAtIso: tsToIso(d.updatedAt),
-        };
-      });
+      if (!snap.metadata.fromCache) {
+        recordFirestoreRead('clients', snap.docChanges().length || snap.size, 'subscribeAllClientsAdmin');
+      }
+      const items: ClientProfile[] = snap.docs.map((docSnap) => ({
+        ...mapClientProfileDoc(docSnap.id, docSnap.data() as Record<string, unknown>),
+        securityPinHash: '',
+      }));
       items.sort((a, b) => Date.parse(b.createdAtIso) - Date.parse(a.createdAtIso));
       onData(items);
     },
-    (err) => console.error('subscribeAllClientsAdmin error:', err)
+    (err) => {
+      recordFirestoreError('clients', isFirestoreQuotaError(err), 'subscribeAllClientsAdmin');
+      if (isFirestoreQuotaError(err)) onQuotaError?.(err);
+      else console.error('subscribeAllClientsAdmin error:', err);
+    }
   );
+  return () => {
+    unsub();
+    release();
+  };
 }
 
 export async function approveClientDepositAtomic(
@@ -1965,6 +3174,13 @@ export async function updateClientAccountStatusAdmin(
   }
 }
 
+export const SEED_QUERY_LIMITS = {
+  depositMethods: 50,
+  publicCatalogChunk: CATALOG_PAGINATION_CHUNK,
+  publicCatalogMax: CATALOG_MAX_PAGINATED_DOCS,
+  publicPlatforms: 250,
+} as const;
+
 export async function seedStorefrontDataAdmin(): Promise<{
   seededSettings: boolean;
   seededMethods: number;
@@ -1975,31 +3191,70 @@ export async function seedStorefrontDataAdmin(): Promise<{
   let seededCatalog = 0;
 
   const settingsSnap = await getDoc(doc(db, 'storeSettings', 'public'));
+  recordFirestoreRead('storeSettings', 1, 'seedStorefrontDataAdmin');
   if (!settingsSnap.exists()) {
     await saveStoreSettingsAdmin(DEFAULT_STORE_SETTINGS);
+    recordFirestoreWrite('storeSettings', 1, 'seedStorefrontDataAdmin');
     seededSettings = true;
   }
 
-  const methodsSnap = await getDocs(collection(db, 'depositMethods'));
+  const methodsSnap = await getDocs(
+    query(collection(db, 'depositMethods'), limit(SEED_QUERY_LIMITS.depositMethods))
+  );
+  recordFirestoreRead('depositMethods', methodsSnap.size || 1, 'seedStorefrontDataAdmin');
   if (methodsSnap.empty) {
-    for (const m of DEFAULT_DEPOSIT_METHODS) {
-      await saveDepositMethodAdmin(m);
-      seededMethods++;
-    }
+    const methodOps: BatchedMutationOp[] = DEFAULT_DEPOSIT_METHODS.map((m) => ({
+      kind: 'set',
+      path: ['depositMethods', sanitizeId(m.id, 'method')],
+      data: {
+        code: clamp(m.code, 40),
+        nameFr: clamp(m.nameFr, 80),
+        nameEs: clamp(m.nameEs, 80),
+        kind: m.kind,
+        currency: m.currency,
+        minAmount: m.minAmount,
+        maxAmount: m.maxAmount,
+        feePercent: m.feePercent,
+        feeFixed: m.feeFixed,
+        instructionsFr: clamp(m.instructionsFr, 400),
+        instructionsEs: clamp(m.instructionsEs, 400),
+        accountLabel: clamp(m.accountLabel, 80),
+        accountValue: clamp(m.accountValue, 120),
+        active: m.active,
+        isConfigured: m.isConfigured,
+        visibleInClient: m.visibleInClient,
+        sortOrder: Math.round(m.sortOrder),
+        updatedAt: serverTimestamp(),
+      },
+    }));
+    await commitBatchedOpsInChunks(methodOps);
+    seededMethods = DEFAULT_DEPOSIT_METHODS.length;
   }
 
-  const catSnap = await getDocs(collection(db, 'publicCatalog'));
-  if (catSnap.empty) {
+  const catDocs = await fetchCollectionDocsPaginated(
+    'publicCatalog',
+    [],
+    SEED_QUERY_LIMITS.publicCatalogChunk,
+    SEED_QUERY_LIMITS.publicCatalogMax,
+    'seedStorefrontDataAdmin'
+  );
+  if (catDocs.length === 0) {
     const initial = buildFallbackPublicCatalog();
-    for (const item of initial) {
-      await upsertPublicCatalogItemAdmin(item);
-      seededCatalog++;
-    }
+    const catalogOps: BatchedMutationOp[] = initial.map((item) => ({
+      kind: 'set',
+      path: ['publicCatalog', sanitizeId(item.id, 'pub')],
+      data: {
+        ...buildPublicCatalogWritePayload(item),
+        createdAt: serverTimestamp(),
+      },
+    }));
+    await commitBatchedOpsInChunks(catalogOps);
+    seededCatalog = initial.length;
     await rebuildPublicPlatformsAdmin(initial, []);
   } else {
     const normalizedItems: PublicCatalogItem[] = [];
     const staleOps: BatchedMutationOp[] = [];
-    for (const docSnap of catSnap.docs) {
+    for (const docSnap of catDocs) {
       const d = docSnap.data();
       const raw: PublicCatalogItem = {
         id: docSnap.id,
@@ -2067,7 +3322,10 @@ export async function seedStorefrontDataAdmin(): Promise<{
       await commitBatchedOpsInChunks(staleOps);
     }
 
-    const platSnap = await getDocs(collection(db, 'publicPlatforms'));
+    const platSnap = await getDocs(
+      query(collection(db, 'publicPlatforms'), limit(SEED_QUERY_LIMITS.publicPlatforms))
+    );
+    recordFirestoreRead('publicPlatforms', platSnap.size || 1, 'seedStorefrontDataAdmin');
     const existingPlatforms: PublicPlatform[] = platSnap.docs.map((pDoc) => {
       const pd = pDoc.data();
       return {
@@ -2101,5 +3359,9 @@ export async function seedStorefrontDataAdmin(): Promise<{
     }
   }
 
+  if (seededMethods > 0 || seededCatalog > 0) {
+    await touchStoreSettingsUpdatedAtAdmin();
+  }
+  invalidateStorefrontCache();
   return { seededSettings, seededMethods, seededCatalog };
 }

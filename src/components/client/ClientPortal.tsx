@@ -46,8 +46,7 @@ import { ProductCheckoutModal } from './ProductCheckoutModal';
 
 export type ClientTab =
   | 'home'
-  | 'topup_game'
-  | 'gift_cards'
+  | 'shop'
   | 'wallet'
   | 'orders'
   | 'rewards'
@@ -76,6 +75,19 @@ interface ClientPortalProps {
   walletError: string | null;
   initialTab?: ClientTab;
   initialWalletSubTab?: 'balances' | 'ledger' | 'qrcards';
+  catalogFromCache?: boolean;
+  forceLiveVerification?: boolean;
+  platformHasMore?: Record<string, boolean>;
+  onVerifiedCatalogItem?: (liveItem: PublicCatalogItem) => void;
+  onTabChange?: (tab: ClientTab) => void;
+  onLoadPlatformOffers?: (platform: PublicPlatform, loadMore?: boolean) => Promise<void> | void;
+  loadingPlatformKey?: string | null;
+  onLoadCatalogSegment?: (
+    segment: 'all' | 'promo' | 'new' | 'popular',
+    reset?: boolean
+  ) => Promise<void> | void;
+  hasMoreCatalogOffers?: boolean;
+  loadingMoreOffers?: boolean;
   onChangeLanguage: (lang: AppLanguage) => void;
   onChangeTheme: (theme: AppTheme) => void;
   onChangeCurrency: (cur: WalletCurrency) => void;
@@ -110,6 +122,16 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
   walletError,
   initialTab = 'home',
   initialWalletSubTab = 'balances',
+  catalogFromCache = false,
+  forceLiveVerification = false,
+  platformHasMore,
+  onVerifiedCatalogItem,
+  onTabChange,
+  onLoadPlatformOffers,
+  loadingPlatformKey,
+  onLoadCatalogSegment,
+  hasMoreCatalogOffers,
+  loadingMoreOffers,
   onChangeLanguage,
   onChangeTheme,
   onChangeCurrency,
@@ -125,17 +147,23 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
     initialWalletSubTab
   );
   const [shopParams, setShopParams] = useState<{
+    category: ServiceCategoryId;
     filter: 'all' | 'promo' | 'new' | 'popular';
     query: string;
     key: number;
-  }>({ filter: 'all', query: '', key: 0 });
+  }>({ category: 'topup_game', filter: 'all', query: '', key: 0 });
 
   const [selectedProduct, setSelectedProduct] = useState<PublicCatalogItem | null>(null);
+  const [initialReceiptOrderId, setInitialReceiptOrderId] = useState<string | null>(null);
   const [notifOpen, setNotifOpen] = useState(false);
 
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    onTabChange?.(activeTab);
+  }, [activeTab, onTabChange]);
 
   useEffect(() => {
     setWalletSubTab(initialWalletSubTab);
@@ -148,24 +176,61 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
     filter?: 'all' | 'promo' | 'new' | 'popular';
     query?: string;
   }) => {
-    const targetTab: ClientTab = pickSmartShopCategory(catalog, opts);
+    const isUpcomingCategory =
+      opts?.category != null &&
+      opts.category !== 'topup_game' &&
+      opts.category !== 'gift_cards';
+    let targetCategory: ServiceCategoryId;
+    if (isUpcomingCategory) {
+      targetCategory = opts!.category!;
+    } else if (opts?.category === 'gift_cards' || opts?.category === 'topup_game') {
+      targetCategory = opts.category;
+    } else {
+      targetCategory = pickSmartShopCategory(catalog, opts);
+      const q = (opts?.query || '').trim().toLowerCase();
+      if (q && targetCategory === 'topup_game') {
+        const hasCatalogGame = catalog.some(
+          (i) =>
+            i.published &&
+            i.category === 'topup_game' &&
+            (i.brand.toLowerCase().includes(q) || i.productName.toLowerCase().includes(q))
+        );
+        if (!hasCatalogGame) {
+          const platGame = platforms.some(
+            (p) => p.published && p.category === 'topup_game' && p.brand.toLowerCase().includes(q)
+          );
+          const platGift = platforms.some(
+            (p) => p.published && p.category === 'gift_cards' && p.brand.toLowerCase().includes(q)
+          );
+          if (!platGame && platGift) targetCategory = 'gift_cards';
+        }
+      }
+    }
     setShopParams((prev) => ({
+      category: targetCategory,
       filter: opts?.filter ?? 'all',
       query: opts?.query ?? '',
       key: prev.key + 1,
     }));
-    setActiveTab(targetTab);
+    setActiveTab('shop');
   };
 
   const navItems: Array<{ id: ClientTab; label: string }> = [
     { id: 'home', label: t(lang, 'navHome') },
-    { id: 'topup_game', label: t(lang, 'navTopupGame') },
-    { id: 'gift_cards', label: t(lang, 'navGiftCards') },
+    { id: 'shop', label: t(lang, 'navShop') },
     { id: 'wallet', label: t(lang, 'navWallet') },
     { id: 'orders', label: t(lang, 'navOrders') },
     { id: 'rewards', label: t(lang, 'navRewards') },
     { id: 'account', label: t(lang, 'navAccount') },
   ];
+
+  const handleHeaderTabClick = (tabId: ClientTab) => {
+    if (tabId === 'shop' && shopParams.key === 0) {
+      handleNavigateShop();
+      return;
+    }
+    setActiveTab(tabId);
+  };
 
   const handleMarkAllRead = async () => {
     const unread = notifications.filter((n) => !n.read);
@@ -200,7 +265,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => handleHeaderTabClick(item.id)}
                 className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   activeTab === item.id
                     ? 'border-amber-500 text-amber-600 dark:text-amber-400 font-semibold'
@@ -300,6 +365,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
                               if (!n.read) void markClientNotificationRead(n.id);
                               if (n.linkView === 'wallet') setActiveTab('wallet');
                               else if (n.linkView === 'orders') setActiveTab('orders');
+                              else if (n.linkView === 'rewards') setActiveTab('rewards');
                               setNotifOpen(false);
                             }}
                             className={`w-full text-left p-2.5 rounded-lg border text-xs transition-colors cursor-pointer ${
@@ -368,7 +434,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
             <button
               key={item.id}
               type="button"
-              onClick={() => setActiveTab(item.id)}
+              onClick={() => handleHeaderTabClick(item.id)}
               className={`px-3 py-1.5 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === item.id
                   ? 'bg-amber-500 text-zinc-950 font-semibold'
@@ -400,37 +466,39 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
             catalog={catalog}
             wallets={wallets}
             isSignedIn={Boolean(user)}
+            isCatalogCached={catalogFromCache}
             onNavigateShop={handleNavigateShop}
             onNavigateWallet={() => setActiveTab('wallet')}
             onSelectProduct={(item) => setSelectedProduct(item)}
           />
         )}
 
-        {activeTab === 'topup_game' && (
+        {activeTab === 'shop' && (
           <ClientShopView
-            key={`topup_${shopParams.key}`}
-            mode="topup_game"
+            key={`shop_${shopParams.category}_${shopParams.key}`}
+            category={shopParams.category}
+            onChangeCategory={(cat) =>
+              setShopParams((prev) => ({
+                category: cat,
+                filter: 'all',
+                query: '',
+                key: prev.key + 1,
+              }))
+            }
             lang={lang}
             currency={currency}
             catalog={catalog}
             platforms={platforms}
             initialFilter={shopParams.filter}
             initialQuery={shopParams.query}
+            isCatalogCached={catalogFromCache}
+            platformHasMore={platformHasMore}
             onSelectProduct={(item) => setSelectedProduct(item)}
-          />
-        )}
-
-        {activeTab === 'gift_cards' && (
-          <ClientShopView
-            key={`gift_${shopParams.key}`}
-            mode="gift_cards"
-            lang={lang}
-            currency={currency}
-            catalog={catalog}
-            platforms={platforms}
-            initialFilter={shopParams.filter}
-            initialQuery={shopParams.query}
-            onSelectProduct={(item) => setSelectedProduct(item)}
+            onLoadPlatformOffers={onLoadPlatformOffers}
+            loadingPlatformKey={loadingPlatformKey}
+            onLoadCatalogSegment={onLoadCatalogSegment}
+            hasMoreCatalogOffers={hasMoreCatalogOffers}
+            loadingMoreOffers={loadingMoreOffers}
           />
         )}
 
@@ -463,6 +531,8 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
             user={user}
             orders={orders}
             settings={settings}
+            catalog={catalog}
+            initialReceiptOrderId={initialReceiptOrderId}
             onRequireSignIn={onRequireSignIn}
           />
         )}
@@ -512,6 +582,9 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
         wallets={wallets}
         settings={settings}
         defaultCurrency={currency}
+        isCatalogCached={catalogFromCache}
+        forceLiveVerification={forceLiveVerification}
+        onVerifiedCatalogItem={onVerifiedCatalogItem}
         onClose={() => setSelectedProduct(null)}
         onRequireSignIn={onRequireSignIn}
         onGoToWalletDeposit={(depCur) => {
@@ -519,7 +592,10 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
           setWalletSubTab('balances');
           setActiveTab('wallet');
         }}
-        onOrderCompleted={() => setActiveTab('orders')}
+        onOrderCompleted={(orderId) => {
+          setInitialReceiptOrderId(orderId);
+          setActiveTab('orders');
+        }}
       />
     </div>
   );

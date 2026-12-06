@@ -254,7 +254,12 @@ export function validateOrderForm(form: GiftCardOrderForm): string[] {
   return errors;
 }
 
-export function buildWhatsappSummary(form: GiftCardOrderForm, dateLabel: string): string {
+export function buildWhatsappSummary(
+  form: GiftCardOrderForm,
+  dateLabel: string,
+  categoryLabel?: string,
+  discountAmount = 0
+): string {
   const totals = computeOrderTotals({
     quantity: form.quantity,
     unitSellingPrice: form.unitSellingPrice,
@@ -262,9 +267,11 @@ export function buildWhatsappSummary(form: GiftCardOrderForm, dateLabel: string)
     supplierPurchasePrice: form.supplierPurchasePrice,
     saleCurrency: form.saleCurrency,
   });
+  const finalTotal = Math.max(0, roundMoney(totals.totalAmount - discountAmount));
+  const resolvedCategory = categoryLabel?.trim() || 'Produit numérique';
 
   const lines = [
-    `*E-TOPUP — REÇU ÉLECTRONIQUE*`,
+    `*E-TOPUP — REÇU ÉLECTRONIQUE : ${resolvedCategory}*`,
     `Reçu N° : ${form.receiptNumber}`,
     `Date : ${dateLabel}`,
     `Statut : *${form.paymentStatus}*`,
@@ -281,6 +288,7 @@ export function buildWhatsappSummary(form: GiftCardOrderForm, dateLabel: string)
 
   lines.push(
     `--------------------------------`,
+    `Catégorie : ${resolvedCategory}`,
     `Marque : ${form.brand || '—'}`,
     `Produit : ${form.productName || '—'}`,
     `Région : ${form.region || '—'}`,
@@ -291,8 +299,11 @@ export function buildWhatsappSummary(form: GiftCardOrderForm, dateLabel: string)
   if (totals.extraFees > 0) {
     lines.push(`Frais supplémentaires : ${formatMoney(totals.extraFees, form.saleCurrency)}`);
   }
+  if (discountAmount > 0) {
+    lines.push(`Remise promo : -${formatMoney(discountAmount, form.saleCurrency)}`);
+  }
 
-  lines.push(`*TOTAL : ${formatMoney(totals.totalAmount, form.saleCurrency)}*`);
+  lines.push(`*TOTAL : ${formatMoney(finalTotal, form.saleCurrency)}*`);
 
   if (form.receiptOptions.showGiftCardCode && form.giftCardCode.trim()) {
     lines.push(`Code / PIN : \`${form.giftCardCode.trim()}\``);
@@ -322,7 +333,9 @@ export function buildWhatsappSummary(form: GiftCardOrderForm, dateLabel: string)
 export function buildEmailShareContent(
   form: GiftCardOrderForm,
   dateLabel: string,
-  walletClaimUrl: string
+  walletClaimUrl: string,
+  categoryLabel?: string,
+  discountAmount = 0
 ): { subject: string; body: string; mailtoHref: string } {
   const totals = computeOrderTotals({
     quantity: form.quantity,
@@ -331,15 +344,19 @@ export function buildEmailShareContent(
     supplierPurchasePrice: form.supplierPurchasePrice,
     saleCurrency: form.saleCurrency,
   });
+  const finalTotal = Math.max(0, roundMoney(totals.totalAmount - discountAmount));
+  const resolvedCategory = categoryLabel?.trim() || 'Produit numérique';
 
-  const subject = `Reçu E-TOPUP ${form.receiptNumber} — ${form.brand || 'Carte cadeau'} ${form.productName || ''}`.trim();
+  const subject = `Reçu E-TOPUP ${form.receiptNumber} — ${form.brand || resolvedCategory} ${form.productName || ''}`.trim();
 
   const lines = [
     `Bonjour ${form.customerName.trim() || ''},`.trim(),
     '',
-    `Voici votre reçu électronique E-TOPUP pour votre commande de carte cadeau numérique :`,
+    `Voici votre reçu E-TOPUP pour votre commande :`,
     '',
+    `Reçu électronique : ${resolvedCategory}`,
     `Numéro de reçu : ${form.receiptNumber}`,
+    `Catégorie : ${resolvedCategory}`,
     `Date : ${dateLabel}`,
     `Statut : ${form.paymentStatus}`,
     `Produit : ${form.brand} — ${form.productName}`,
@@ -351,9 +368,12 @@ export function buildEmailShareContent(
   if (totals.extraFees > 0) {
     lines.push(`Frais supplémentaires : ${formatMoney(totals.extraFees, form.saleCurrency)}`);
   }
+  if (discountAmount > 0) {
+    lines.push(`Remise promo : -${formatMoney(discountAmount, form.saleCurrency)}`);
+  }
 
   lines.push(
-    `Total facturé : ${formatMoney(totals.totalAmount, form.saleCurrency)}`,
+    `Total facturé : ${formatMoney(finalTotal, form.saleCurrency)}`,
     `Moyen de paiement : ${form.paymentMethod}`,
   );
 
@@ -364,7 +384,7 @@ export function buildEmailShareContent(
     lines.push('', `CODE D'ACTIVATION / PIN : ${form.giftCardCode.trim()}`);
   }
   if (walletClaimUrl) {
-    lines.push('', `Ajouter cette carte dans votre E-Wallet E-TOPUP : ${walletClaimUrl}`);
+    lines.push('', `Ajouter ce produit dans votre E-Wallet E-TOPUP : ${walletClaimUrl}`);
   }
   if (form.note.trim()) {
     lines.push('', `Note : ${form.note.trim()}`);
@@ -372,7 +392,7 @@ export function buildEmailShareContent(
   if (form.receiptOptions.showRegionNotice && form.region.trim()) {
     lines.push(
       '',
-      `Note importante : ce code est valide uniquement sur les comptes enregistrés dans la région ${form.region.trim()}.`
+      `Note importante : ce produit est valide uniquement sur les comptes enregistrés dans la région ${form.region.trim()}.`
     );
   }
   if (form.receiptOptions.customFooterNote.trim()) {

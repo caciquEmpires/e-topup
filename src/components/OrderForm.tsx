@@ -217,7 +217,7 @@ export const OrderForm: React.FC<OrderFormProps> = ({
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-2">
             <h3 className="font-display text-sm font-semibold text-amber-400">
-              02. Détails de la carte cadeau
+              02. Détails du produit numérique
             </h3>
 
             <div className="inline-flex items-center p-0.5 bg-zinc-900 border border-zinc-800 rounded-lg">
@@ -292,7 +292,7 @@ export const OrderForm: React.FC<OrderFormProps> = ({
                   onChange={(e) => onSelectCatalogItem(e.target.value)}
                   className={inputClass}
                 >
-                  <option value="">Sélectionner une carte cadeau...</option>
+                  <option value="">Sélectionner un produit...</option>
                   {filteredCatalog.map((item) => {
                     const buyLabel =
                       item.supplierPurchasePrice !== null
@@ -316,7 +316,7 @@ export const OrderForm: React.FC<OrderFormProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="brandInput" className={labelClass}>
-                Marque de la carte cadeau *
+                Plateforme / Marque *
               </label>
               <input
                 id="brandInput"
@@ -325,7 +325,7 @@ export const OrderForm: React.FC<OrderFormProps> = ({
                 onChange={(e) =>
                   onChange((prev) => ({ ...prev, brand: e.target.value }))
                 }
-                placeholder="Ex. Disney+, Amazon, Apple..."
+                placeholder="Ex. Free Fire, Netflix, Digicel..."
                 className={inputClass}
               />
             </div>
@@ -507,7 +507,7 @@ export const OrderForm: React.FC<OrderFormProps> = ({
           {/* Gift Card Redemption Code */}
           <div>
             <label htmlFor="giftCardCodeInput" className={labelClass}>
-              Code / PIN de la carte cadeau (affiché sur le reçu et dans le QR E-Wallet)
+              Code d&apos;activation / PIN (affiché sur le reçu et dans le QR E-Wallet)
             </label>
             <input
               id="giftCardCodeInput"

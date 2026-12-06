@@ -2,9 +2,17 @@ import React, { useMemo, useState } from 'react';
 import { FileText, Search, Trash2 } from 'lucide-react';
 import type { PaymentStatus, SavedOrder } from '../types/receipt';
 import { formatMoney, getStatusVisual } from '../utils/orderMath';
+import { resolveReceiptCategoryLabel } from '../utils/receiptCategory';
 
 interface OrdersHistoryViewProps {
   orders: SavedOrder[];
+  catalogRef?: Array<{
+    id?: string;
+    brand?: string;
+    productName?: string;
+    category?: string;
+    hexzSection?: string;
+  }>;
   onLoadOrder: (order: SavedOrder) => void;
   onUpdateStatus: (orderId: string, status: PaymentStatus) => Promise<void> | void;
   onDeleteOrder: (orderId: string) => Promise<void> | void;
@@ -21,6 +29,7 @@ const FILTER_TABS: Array<'Tous' | PaymentStatus> = [
 
 export const OrdersHistoryView: React.FC<OrdersHistoryViewProps> = ({
   orders,
+  catalogRef,
   onLoadOrder,
   onUpdateStatus,
   onDeleteOrder,
@@ -34,15 +43,22 @@ export const OrdersHistoryView: React.FC<OrdersHistoryViewProps> = ({
     return orders.filter((order) => {
       if (statusFilter !== 'Tous' && order.paymentStatus !== statusFilter) return false;
       if (!q) return true;
+      const categoryLabel = resolveReceiptCategoryLabel({
+        category: order.category,
+        brand: order.brand,
+        productName: order.productName,
+        catalog: catalogRef,
+      });
       return (
         order.customerName.toLowerCase().includes(q) ||
         order.receiptNumber.toLowerCase().includes(q) ||
         order.productName.toLowerCase().includes(q) ||
         order.brand.toLowerCase().includes(q) ||
-        order.paymentReference.toLowerCase().includes(q)
+        order.paymentReference.toLowerCase().includes(q) ||
+        categoryLabel.toLowerCase().includes(q)
       );
     });
-  }, [orders, statusFilter, searchTerm]);
+  }, [orders, statusFilter, searchTerm, catalogRef]);
 
   return (
     <div className="space-y-6">
@@ -123,7 +139,7 @@ export const OrdersHistoryView: React.FC<OrdersHistoryViewProps> = ({
                 <tr className="border-b border-zinc-800 text-xs text-zinc-400 bg-zinc-950/60">
                   <th className="py-3 px-4 font-medium">N° Reçu</th>
                   <th className="py-3 px-4 font-medium">Client</th>
-                  <th className="py-3 px-4 font-medium">Carte cadeau</th>
+                  <th className="py-3 px-4 font-medium">Produit & Catégorie</th>
                   <th className="py-3 px-4 font-medium text-right">Total</th>
                   <th className="py-3 px-4 font-medium">Paiement</th>
                   <th className="py-3 px-4 font-medium">Statut</th>
@@ -133,6 +149,12 @@ export const OrdersHistoryView: React.FC<OrdersHistoryViewProps> = ({
               <tbody className="divide-y divide-zinc-800/80">
                 {filteredOrders.map((order) => {
                   const statusVis = getStatusVisual(order.paymentStatus);
+                  const categoryLabel = resolveReceiptCategoryLabel({
+                    category: order.category,
+                    brand: order.brand,
+                    productName: order.productName,
+                    catalog: catalogRef,
+                  });
                   const isTerminal =
                     order.paymentStatus === 'ANNULÉ' ||
                     order.paymentStatus === 'REMBOURSÉ';
@@ -150,10 +172,15 @@ export const OrdersHistoryView: React.FC<OrdersHistoryViewProps> = ({
                         )}
                       </td>
                       <td className="py-3 px-4">
-                        <div className="text-amber-400 text-xs font-semibold">
-                          {order.brand}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-amber-400 text-xs font-semibold">
+                            {order.brand}
+                          </span>
+                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-zinc-300">
+                            {categoryLabel}
+                          </span>
                         </div>
-                        <div className="text-zinc-200 text-xs">
+                        <div className="text-zinc-200 text-xs mt-0.5">
                           {order.productName} × {order.quantity}
                         </div>
                       </td>

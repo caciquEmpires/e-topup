@@ -348,42 +348,172 @@ export function validateAndComputePromo(
   return { valid: true, discountAmount };
 }
 
+export const MIN_LOYALTY_REDEEM_POINTS = 10;
+
+export function getClientLoyaltyPointsByCurrency(
+  profile:
+    | {
+        loyaltyPointsUsd?: number;
+        loyaltyPointsDop?: number;
+        loyaltyPointsHtg?: number;
+      }
+    | null
+    | undefined,
+  currency: WalletCurrency
+): number {
+  if (!profile) return 0;
+  const raw =
+    currency === 'USD'
+      ? profile.loyaltyPointsUsd
+      : currency === 'DOP'
+      ? profile.loyaltyPointsDop
+      : profile.loyaltyPointsHtg;
+  return typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : 0;
+}
+
+/**
+ * Programme de fidélité 1% strictement séparé par devise :
+ * - 100 points dans une devise = 1,00 unité dans cette même devise (1 pt = 0,01 unité).
+ * - Ex. 100 USD dépensés -> 100 pts USD (= 1,00 USD)
+ * - Ex. 100 HTG dépensés -> 100 pts HTG (= 1,00 HTG)
+ * - Ex. 100 DOP dépensés -> 100 pts DOP (= 1,00 DOP)
+ */
 export function computeLoyaltyPointsEarned(
   totalAmount: number,
   currency: WalletCurrency,
-  settings: Pick<StoreSettings, 'dopPerUsd' | 'htgPerUsd' | 'loyaltyEarnPerUsd'>
+  settings?: Partial<Pick<StoreSettings, 'loyaltyCashbackPercent'>>
 ): number {
-  if (!Number.isFinite(totalAmount) || totalAmount <= 0 || settings.loyaltyEarnPerUsd <= 0) {
+  void currency;
+  if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
     return 0;
   }
-  const usdEquivalent =
-    currency === 'USD'
-      ? totalAmount
-      : currency === 'DOP'
-      ? totalAmount / Math.max(1, settings.dopPerUsd)
-      : totalAmount / Math.max(1, settings.htgPerUsd);
+  const percent =
+    typeof settings?.loyaltyCashbackPercent === 'number' &&
+    Number.isFinite(settings.loyaltyCashbackPercent) &&
+    settings.loyaltyCashbackPercent >= 0
+      ? Math.min(10, settings.loyaltyCashbackPercent)
+      : 1;
+  if (percent <= 0) return 0;
 
-  return Math.min(5000, Math.max(0, Math.floor(usdEquivalent * settings.loyaltyEarnPerUsd)));
+  return Math.min(1000000, Math.max(0, Math.floor(totalAmount * percent)));
 }
 
 export function computeLoyaltyConversionCredit(
   pointsToRedeem: number,
   currency: WalletCurrency,
-  settings: Pick<
-    StoreSettings,
-    'loyaltyRedeemPtsPerUsd' | 'loyaltyRedeemPtsPerDop' | 'loyaltyRedeemPtsPerHtg'
-  >
+  settings?: Partial<Pick<StoreSettings, 'loyaltyRedeemPtsPerUnit'>>
 ): number {
-  if (!Number.isInteger(pointsToRedeem) || pointsToRedeem < 100) return 0;
+  if (!Number.isInteger(pointsToRedeem) || pointsToRedeem < MIN_LOYALTY_REDEEM_POINTS) return 0;
   const ptsPerUnit =
-    currency === 'USD'
-      ? settings.loyaltyRedeemPtsPerUsd
-      : currency === 'DOP'
-      ? settings.loyaltyRedeemPtsPerDop
-      : settings.loyaltyRedeemPtsPerHtg;
+    typeof settings?.loyaltyRedeemPtsPerUnit === 'number' &&
+    Number.isFinite(settings.loyaltyRedeemPtsPerUnit) &&
+    settings.loyaltyRedeemPtsPerUnit > 0
+      ? settings.loyaltyRedeemPtsPerUnit
+      : 100;
 
-  if (!Number.isFinite(ptsPerUnit) || ptsPerUnit <= 0) return 0;
-  return roundMoney(pointsToRedeem / ptsPerUnit);
+  return roundForCurrency(pointsToRedeem / ptsPerUnit, currency);
+}
+
+export function computeOrderUsdEquivalent(
+  totalAmount: number,
+  currency: WalletCurrency,
+  settings: Pick<StoreSettings, 'dopPerUsd' | 'htgPerUsd'>
+): number {
+  if (!Number.isFinite(totalAmount) || totalAmount <= 0) return 0;
+  if (currency === 'USD') return totalAmount;
+  if (currency === 'DOP') {
+    const dopRate = settings.dopPerUsd > 0 ? settings.dopPerUsd : 68;
+    return totalAmount / dopRate;
+  }
+  const htgRate = settings.htgPerUsd > 0 ? settings.htgPerUsd : 148.99;
+  return totalAmount / htgRate;
+}
+
+export function evaluateReferralBonusEligibility(params: {
+  referredByUid: string;
+  referralRewarded: boolean;
+  accountCreatedAtMs: number;
+  orderCreatedAtMs: number;
+  orderTotalAmount: number;
+  orderCurrency: WalletCurrency;
+  settings: Partial<
+    Pick<
+      StoreSettings,
+      'dopPerUsd' | 'htgPerUsd' | 'referralBonusUsd' | 'referralMinOrderUsd' | 'referralWindowDays'
+    >
+  >;
+}): {
+  eligible: boolean;
+  reason?: 'no_sponsor' | 'already_rewarded' | 'expired_window' | 'below_min_amount';
+  usdValue: number;
+  bonusUsd: number;
+  bonusUsdPoints: number;
+} {
+  const dopPerUsd = params.settings.dopPerUsd && params.settings.dopPerUsd > 0 ? params.settings.dopPerUsd : 68;
+  const htgPerUsd =
+    params.settings.htgPerUsd && params.settings.htgPerUsd > 0 ? params.settings.htgPerUsd : 148.99;
+  const bonusUsd =
+    typeof params.settings.referralBonusUsd === 'number' &&
+    Number.isFinite(params.settings.referralBonusUsd) &&
+    params.settings.referralBonusUsd > 0
+      ? roundMoney(params.settings.referralBonusUsd)
+      : 0.1;
+  const bonusUsdPoints = Math.max(0, Math.round(bonusUsd * 100));
+  const minOrderUsd =
+    typeof params.settings.referralMinOrderUsd === 'number' &&
+    Number.isFinite(params.settings.referralMinOrderUsd) &&
+    params.settings.referralMinOrderUsd >= 0
+      ? params.settings.referralMinOrderUsd
+      : 10;
+  const windowDays =
+    typeof params.settings.referralWindowDays === 'number' &&
+    Number.isFinite(params.settings.referralWindowDays) &&
+    params.settings.referralWindowDays > 0
+      ? params.settings.referralWindowDays
+      : 7;
+
+  const usdValue = computeOrderUsdEquivalent(params.orderTotalAmount, params.orderCurrency, {
+    dopPerUsd,
+    htgPerUsd,
+  });
+
+  if (!params.referredByUid.trim()) {
+    return { eligible: false, reason: 'no_sponsor', usdValue, bonusUsd, bonusUsdPoints };
+  }
+  if (params.referralRewarded) {
+    return { eligible: false, reason: 'already_rewarded', usdValue, bonusUsd, bonusUsdPoints };
+  }
+  const elapsedMs = params.orderCreatedAtMs - params.accountCreatedAtMs;
+  const windowMs = windowDays * 24 * 60 * 60 * 1000;
+  if (!Number.isFinite(params.accountCreatedAtMs) || elapsedMs < 0 || elapsedMs > windowMs) {
+    return { eligible: false, reason: 'expired_window', usdValue, bonusUsd, bonusUsdPoints };
+  }
+  if (!(usdValue > minOrderUsd)) {
+    return { eligible: false, reason: 'below_min_amount', usdValue, bonusUsd, bonusUsdPoints };
+  }
+
+  return { eligible: true, usdValue, bonusUsd, bonusUsdPoints };
+}
+
+export function getReferralWindowRemaining(
+  createdAtIso: string,
+  nowMs = Date.now(),
+  windowDays = 7
+): { withinWindow: boolean; daysLeft: number; hoursLeft: number } {
+  const createdMs = Date.parse(createdAtIso);
+  if (!Number.isFinite(createdMs)) {
+    return { withinWindow: true, daysLeft: windowDays, hoursLeft: windowDays * 24 };
+  }
+  const deadlineMs = createdMs + Math.max(1, windowDays) * 24 * 60 * 60 * 1000;
+  const remainingMs = deadlineMs - nowMs;
+  if (remainingMs <= 0) {
+    return { withinWindow: false, daysLeft: 0, hoursLeft: 0 };
+  }
+  return {
+    withinWindow: true,
+    daysLeft: Math.floor(remainingMs / (24 * 60 * 60 * 1000)),
+    hoursLeft: Math.ceil(remainingMs / (60 * 60 * 1000)),
+  };
 }
 
 export function generateReferralCode(uid: string): string {

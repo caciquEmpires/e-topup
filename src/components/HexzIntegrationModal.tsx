@@ -21,7 +21,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import type { ScanExtractionResult } from '../types/receipt';
+import type { SavedOrder, ScanExtractionResult } from '../types/receipt';
 import {
   generateIdempotencyKey,
   getHexzProductBadge,
@@ -59,6 +59,13 @@ interface HexzIntegrationModalProps {
   onStatusChange: (next: HexzStatusPayload) => void;
   onClose: () => void;
   onApplyOrderToReceipt: (extraction: ScanExtractionResult) => void;
+  onAutoSaveHexzOrder?: (
+    order: HexzOrderDetail,
+    section?: string | null
+  ) => Promise<SavedOrder | void> | void;
+  onAutoSaveHexzLikesOrder?: (
+    likesOrder: HexzLikesOrder
+  ) => Promise<SavedOrder | void> | void;
 }
 
 type ModalTab = 'import' | 'order' | 'status';
@@ -83,6 +90,8 @@ export const HexzIntegrationModal: React.FC<HexzIntegrationModalProps> = ({
   onStatusChange,
   onClose,
   onApplyOrderToReceipt,
+  onAutoSaveHexzOrder,
+  onAutoSaveHexzLikesOrder,
 }) => {
   const [activeTab, setActiveTab] = useState<ModalTab>('import');
   const [isCheckingStatus, setIsCheckingStatus] = useState(false);
@@ -120,6 +129,7 @@ export const HexzIntegrationModal: React.FC<HexzIntegrationModalProps> = ({
   const [isRefreshingPlacedOrder, setIsRefreshingPlacedOrder] = useState(false);
   const [isRetryingPlacedOrder, setIsRetryingPlacedOrder] = useState(false);
   const [placedOrder, setPlacedOrder] = useState<HexzOrderDetail | null>(null);
+  const [autoSavedReceiptNumber, setAutoSavedReceiptNumber] = useState<string | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
 
   // Player ID Validation state
@@ -143,6 +153,9 @@ export const HexzIntegrationModal: React.FC<HexzIntegrationModalProps> = ({
   const [likesConfirmStep, setLikesConfirmStep] = useState(false);
   const [isSubmittingLikes, setIsSubmittingLikes] = useState(false);
   const [placedLikesOrder, setPlacedLikesOrder] = useState<HexzLikesOrder | null>(null);
+  const [autoSavedLikesReceiptNumber, setAutoSavedLikesReceiptNumber] = useState<string | null>(
+    null
+  );
   const [isUpdatingLikesId, setIsUpdatingLikesId] = useState<string | null>(null);
   const [likesError, setLikesError] = useState<string | null>(null);
 
@@ -388,6 +401,9 @@ export const HexzIntegrationModal: React.FC<HexzIntegrationModalProps> = ({
       const res = await retryHexzOrder(user, orderId);
       if (res.order) {
         setSelectedOrder(res.order);
+        if (onAutoSaveHexzOrder) {
+          void Promise.resolve(onAutoSaveHexzOrder(res.order, null)).catch(() => {});
+        }
       }
       void loadRecentOrders();
     } catch (err) {
@@ -407,6 +423,7 @@ export const HexzIntegrationModal: React.FC<HexzIntegrationModalProps> = ({
     setGiftMessage('');
     setConfirmStep(false);
     setPlacedOrder(null);
+    setAutoSavedReceiptNumber(null);
     setOrderError(null);
     setPlayerValidation(null);
     setPlayerValidationError(null);
@@ -470,6 +487,16 @@ export const HexzIntegrationModal: React.FC<HexzIntegrationModalProps> = ({
       setPlacedOrder(created);
       setConfirmStep(false);
       setIdempotencyKey(generateIdempotencyKey());
+      if (onAutoSaveHexzOrder) {
+        try {
+          const saved = await onAutoSaveHexzOrder(created, selectedProduct.section);
+          if (saved && typeof saved === 'object' && 'receiptNumber' in saved) {
+            setAutoSavedReceiptNumber(saved.receiptNumber);
+          }
+        } catch {
+          // Non-fatal: order succeeded on HEXZ
+        }
+      }
       void refreshStatus();
       void loadRecentOrders();
     } catch (err) {
@@ -491,6 +518,15 @@ export const HexzIntegrationModal: React.FC<HexzIntegrationModalProps> = ({
         placedOrder.referenceCode || placedOrder.id
       );
       setPlacedOrder(refreshed);
+      if (onAutoSaveHexzOrder) {
+        void Promise.resolve(onAutoSaveHexzOrder(refreshed, selectedProduct?.section ?? null))
+          .then((saved) => {
+            if (saved && typeof saved === 'object' && 'receiptNumber' in saved) {
+              setAutoSavedReceiptNumber(saved.receiptNumber);
+            }
+          })
+          .catch(() => {});
+      }
       void refreshStatus();
       void loadRecentOrders();
     } catch (err) {
@@ -513,6 +549,17 @@ export const HexzIntegrationModal: React.FC<HexzIntegrationModalProps> = ({
       );
       if (retried.order) {
         setPlacedOrder(retried.order);
+        if (onAutoSaveHexzOrder) {
+          void Promise.resolve(
+            onAutoSaveHexzOrder(retried.order, selectedProduct?.section ?? null)
+          )
+            .then((saved) => {
+              if (saved && typeof saved === 'object' && 'receiptNumber' in saved) {
+                setAutoSavedReceiptNumber(saved.receiptNumber);
+              }
+            })
+            .catch(() => {});
+        }
       }
       void loadRecentOrders();
     } catch (err) {
@@ -539,6 +586,16 @@ export const HexzIntegrationModal: React.FC<HexzIntegrationModalProps> = ({
       setPlacedLikesOrder(res.likesOrder);
       setLikesConfirmStep(false);
       setLikesIdempotencyKey(generateIdempotencyKey('etp-lks'));
+      if (onAutoSaveHexzLikesOrder) {
+        try {
+          const saved = await onAutoSaveHexzLikesOrder(res.likesOrder);
+          if (saved && typeof saved === 'object' && 'receiptNumber' in saved) {
+            setAutoSavedLikesReceiptNumber(saved.receiptNumber);
+          }
+        } catch {
+          // Non-fatal
+        }
+      }
       void refreshStatus();
       void loadLikesData();
     } catch (err) {
@@ -562,6 +619,15 @@ export const HexzIntegrationModal: React.FC<HexzIntegrationModalProps> = ({
       if (placedLikesOrder?.id === res.likesOrder.id) {
         setPlacedLikesOrder(res.likesOrder);
       }
+      if (onAutoSaveHexzLikesOrder) {
+        void Promise.resolve(onAutoSaveHexzLikesOrder(res.likesOrder))
+          .then((saved) => {
+            if (saved && typeof saved === 'object' && 'receiptNumber' in saved) {
+              setAutoSavedLikesReceiptNumber(saved.receiptNumber);
+            }
+          })
+          .catch(() => {});
+      }
       void refreshStatus();
     } catch (err) {
       setLikesError(
@@ -584,6 +650,9 @@ export const HexzIntegrationModal: React.FC<HexzIntegrationModalProps> = ({
       if (placedLikesOrder?.id === res.likesOrder.id) {
         setPlacedLikesOrder(res.likesOrder);
       }
+      if (onAutoSaveHexzLikesOrder) {
+        void Promise.resolve(onAutoSaveHexzLikesOrder(res.likesOrder)).catch(() => {});
+      }
       void refreshStatus();
     } catch (err) {
       setLikesError(
@@ -595,7 +664,7 @@ export const HexzIntegrationModal: React.FC<HexzIntegrationModalProps> = ({
   };
 
   const handleApplyToReceipt = (order: HexzOrderDetail) => {
-    const extraction = mapHexzOrderToScanExtraction(order);
+    const extraction = mapHexzOrderToScanExtraction(order, selectedProduct?.section ?? null);
     onApplyOrderToReceipt(extraction);
     onClose();
   };
@@ -1681,6 +1750,11 @@ export const HexzIntegrationModal: React.FC<HexzIntegrationModalProps> = ({
                           {placedLikesOrder.deliveredQuantity} / {placedLikesOrder.quantity} likes ·
                           ID {placedLikesOrder.playerId} ({placedLikesOrder.region})
                         </p>
+                        {autoSavedLikesReceiptNumber && (
+                          <p className="text-[11px] text-emerald-300 font-mono">
+                            Reçu automatique enregistré : {autoSavedLikesReceiptNumber}
+                          </p>
+                        )}
                         <button
                           type="button"
                           onClick={() => handleApplyLikesToReceipt(placedLikesOrder)}
@@ -2160,6 +2234,12 @@ export const HexzIntegrationModal: React.FC<HexzIntegrationModalProps> = ({
                           <div className="text-xs font-mono text-amber-300 bg-black/40 border border-zinc-800 rounded px-2.5 py-1.5 break-all">
                             Code : {placedOrder.codes.join(' · ')}
                           </div>
+                        )}
+
+                        {autoSavedReceiptNumber && (
+                          <p className="text-[11px] text-emerald-300 font-mono">
+                            Reçu automatique enregistré : {autoSavedReceiptNumber}
+                          </p>
                         )}
 
                         <button

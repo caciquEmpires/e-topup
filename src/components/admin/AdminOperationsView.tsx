@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import {
+  Activity,
   AlertTriangle,
   Ban,
   CheckCircle2,
@@ -9,6 +10,7 @@ import {
   ChevronUp,
   CloudDownload,
   DollarSign,
+  FileText,
   Gamepad2,
   Gift,
   Loader2,
@@ -26,6 +28,7 @@ import {
   Trash2,
   Users,
   Wallet,
+  X,
   XCircle,
 } from 'lucide-react';
 import { db } from '../../firebase';
@@ -75,7 +78,27 @@ import {
   type HexzCatalogProduct,
 } from '../../utils/hexzApi';
 import { fetchHexzCatalog } from '../../utils/hexzClient';
+import {
+  buildClientOrderReceiptData,
+  resolveReceiptCategoryLabel,
+} from '../../utils/receiptCategory';
+import { ADMIN_TABLE_PAGE_SIZE } from '../../utils/listenerPlan';
+import { getFirestoreQuotaHealth } from '../../utils/checkoutSecurity';
+import {
+  resetFirestoreMetrics,
+  subscribeFirestoreMetrics,
+  type FirestoreMetricsSnapshot,
+} from '../../utils/firestoreMetrics';
 import { PlatformLogoBadge } from '../client/PlatformLogoBadge';
+import { ReceiptPreview } from '../ReceiptPreview';
+
+export type AdminSubTab =
+  | 'catalog'
+  | 'deposits'
+  | 'orders'
+  | 'promos'
+  | 'clients'
+  | 'settings';
 
 interface AdminOperationsViewProps {
   user: User;
@@ -88,15 +111,9 @@ interface AdminOperationsViewProps {
   clientOrders: ClientOrder[];
   promoCodes: PromoCode[];
   clients: ClientProfile[];
+  onStorefrontMutated?: () => Promise<void> | void;
+  onSubTabChange?: (tab: AdminSubTab) => void;
 }
-
-type AdminSubTab =
-  | 'catalog'
-  | 'deposits'
-  | 'orders'
-  | 'promos'
-  | 'clients'
-  | 'settings';
 
 export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
   user,
@@ -109,10 +126,30 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
   clientOrders,
   promoCodes,
   clients,
+  onStorefrontMutated,
+  onSubTabChange,
 }) => {
   const [subTab, setSubTab] = useState<AdminSubTab>('catalog');
+  const [catalogPage, setCatalogPage] = useState<number>(1);
+  const [depositsLimit, setDepositsLimit] = useState<number>(ADMIN_TABLE_PAGE_SIZE);
+  const [ordersLimit, setOrdersLimit] = useState<number>(ADMIN_TABLE_PAGE_SIZE);
+  const [clientsLimit, setClientsLimit] = useState<number>(ADMIN_TABLE_PAGE_SIZE);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [fsMetrics, setFsMetrics] = useState<FirestoreMetricsSnapshot | null>(null);
+
+  useEffect(() => {
+    return subscribeFirestoreMetrics(setFsMetrics);
+  }, []);
+
+  const quotaHealth = useMemo(
+    () => (fsMetrics ? getFirestoreQuotaHealth(fsMetrics) : null),
+    [fsMetrics]
+  );
+
+  useEffect(() => {
+    onSubTabChange?.(subTab);
+  }, [subTab, onSubTabChange]);
 
   // Full HEXZ Sync & Pricing Rules State
   const [seeding, setSeeding] = useState(false);
@@ -147,11 +184,13 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
   const [depositNotes, setDepositNotes] = useState<Record<string, string>>({});
   const [processingDepId, setProcessingDepId] = useState<string | null>(null);
 
-  // Order Manual Fulfill Modal
+  // Order Manual Fulfill & Receipt Viewer Modals
   const [fulfillOrderTarget, setFulfillOrderTarget] = useState<ClientOrder | null>(null);
   const [manualFulfillStatus, setManualFulfillStatus] =
     useState<ClientOrder['fulfillmentStatus']>('LIVRE');
   const [manualCodeInput, setManualCodeInput] = useState('');
+  const [selectedClientOrderReceipt, setSelectedClientOrderReceipt] =
+    useState<ClientOrder | null>(null);
 
   // Promo Form
   const [promoCodeInput, setPromoCodeInput] = useState('');
@@ -226,6 +265,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
     setSeeding(true);
     try {
       const res = await seedStorefrontDataAdmin();
+      await onStorefrontMutated?.();
       notifyOk(
         `Boutique initialisée : ${res.seededCatalog} produit(s), ${res.seededMethods} méthode(s) de dépôt.`
       );
@@ -331,6 +371,27 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
     catalogSearch,
   ]);
 
+  useEffect(() => {
+    setCatalogPage(1);
+  }, [
+    adminCatalogTab,
+    selectedAdminPlatformId,
+    catalogRegionFilter,
+    catalogSectionFilter,
+    catalogStatusFilter,
+    catalogSearch,
+  ]);
+
+  const totalCatalogPages = Math.max(
+    1,
+    Math.ceil(filteredAdminItems.length / ADMIN_TABLE_PAGE_SIZE)
+  );
+  const safeCatalogPage = Math.min(catalogPage, totalCatalogPages);
+  const paginatedAdminItems = useMemo(() => {
+    const start = (safeCatalogPage - 1) * ADMIN_TABLE_PAGE_SIZE;
+    return filteredAdminItems.slice(start, start + ADMIN_TABLE_PAGE_SIZE);
+  }, [filteredAdminItems, safeCatalogPage]);
+
   const handleFullHexzSync = async () => {
     setFullSyncing(true);
     setErrorMsg(null);
@@ -346,6 +407,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
         existingPlatforms: platforms,
         settings: settingsDraft,
       });
+      await onStorefrontMutated?.();
       notifyOk(
         `Synchronisation HEXZ complète (${res.pagesFetched} page(s)) : ${stats.totalFetched} produits (${stats.topupCount} TOPUP GAME · ${stats.giftCardCount} GIFT CARD) · +${stats.addedCount} ajoutés · ~${stats.updatedCount} mis à jour · ${stats.deactivatedCount} désactivés.`
       );
@@ -380,6 +442,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
         existingPlatforms: platforms,
         settings: settingsDraft,
       });
+      await onStorefrontMutated?.();
       notifyOk(
         `Recalcul terminé : ${res.updatedCount} produit(s) non-personnalisés mis à jour selon vos marges.`
       );
@@ -476,6 +539,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
       await upsertPublicCatalogItemAdmin(newItem);
       const nextList = [...publicCatalog.filter((p) => p.id !== newItem.id), newItem];
       await rebuildPublicPlatformsAdmin(nextList, platforms);
+      await onStorefrontMutated?.();
       notifyOk(
         `${hx.name} publié dans ${category === 'topup_game' ? 'TOPUP GAME' : 'GIFT CARDS'} (${prices.priceUsd} USD).`
       );
@@ -493,6 +557,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
       await upsertPublicCatalogItemAdmin(updated);
       const nextList = publicCatalog.map((c) => (c.id === updated.id ? updated : c));
       await rebuildPublicPlatformsAdmin(nextList, platforms);
+      await onStorefrontMutated?.();
     } catch (err) {
       notifyErr(err);
     }
@@ -522,6 +587,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
         ? publicCatalog.map((p) => (p.id === editingItem.id ? editingItem : p))
         : [editingItem, ...publicCatalog];
       await rebuildPublicPlatformsAdmin(nextList, platforms);
+      await onStorefrontMutated?.();
       setEditingItem(null);
       notifyOk('Produit boutique mis à jour.');
     } catch (err) {
@@ -566,15 +632,41 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
             </p>
           </div>
 
-          <button
-            type="button"
-            disabled={seeding}
-            onClick={() => void handleSeedStorefront()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 cursor-pointer shrink-0"
-          >
-            {seeding ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CloudDownload className="w-3.5 h-3.5" />}
-            <span>Initialiser boutique & catalogue</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {quotaHealth && (
+              <button
+                type="button"
+                onClick={() => setSubTab('settings')}
+                data-testid="admin-quota-indicator"
+                title="Voir le détail de consommation Firestore"
+                className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-mono font-semibold border cursor-pointer transition-colors ${
+                  quotaHealth.level === 'exceeded' || quotaHealth.level === 'critical'
+                    ? 'bg-rose-500/10 text-rose-600 dark:text-rose-300 border-rose-500/35'
+                    : quotaHealth.level === 'warning'
+                    ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/35'
+                    : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/35'
+                }`}
+              >
+                <Activity className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {quotaHealth.dailyReads.toLocaleString('fr-FR')} / {quotaHealth.dailyLimit.toLocaleString('fr-FR')} lect.
+                </span>
+                <span className="opacity-75">
+                  ({quotaHealth.cacheEfficiencyPercent}% cache)
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={seeding}
+              onClick={() => void handleSeedStorefront()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 cursor-pointer shrink-0"
+            >
+              {seeding ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CloudDownload className="w-3.5 h-3.5" />}
+              <span>Initialiser boutique & catalogue</span>
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800 text-xs">
@@ -1146,14 +1238,14 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/70 tabular-nums">
-                      {filteredAdminItems.length === 0 ? (
+                      {paginatedAdminItems.length === 0 ? (
                         <tr>
                           <td colSpan={5} className="py-8 text-center text-zinc-500">
                             Aucun produit dans cette sélection.
                           </td>
                         </tr>
                       ) : (
-                        filteredAdminItems.slice(0, 150).map((item) => {
+                        paginatedAdminItems.map((item) => {
                           const adminCost =
                             adminHexzMap.get(item.id) ||
                             (item.hexzProductId
@@ -1326,6 +1418,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                                         publicCatalog.filter((x) => x.id !== item.id),
                                         platforms
                                       );
+                                      await onStorefrontMutated?.();
                                       notifyOk(`${item.productName} retiré du catalogue public.`);
                                     } catch (err) {
                                       notifyErr(err);
@@ -1343,6 +1436,32 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                     </tbody>
                   </table>
                 </div>
+
+                {filteredAdminItems.length > ADMIN_TABLE_PAGE_SIZE && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 text-xs font-mono">
+                    <span className="text-zinc-500 tabular-nums">
+                      Page {safeCatalogPage} / {totalCatalogPages} ({filteredAdminItems.length} produits)
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={safeCatalogPage <= 1}
+                        onClick={() => setCatalogPage((p) => Math.max(1, p - 1))}
+                        className="px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 disabled:opacity-40 cursor-pointer"
+                      >
+                        Précédent
+                      </button>
+                      <button
+                        type="button"
+                        disabled={safeCatalogPage >= totalCatalogPages}
+                        onClick={() => setCatalogPage((p) => Math.min(totalCatalogPages, p + 1))}
+                        className="px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 disabled:opacity-40 cursor-pointer"
+                      >
+                        Suivant
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -1355,7 +1474,8 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
           {clientDeposits.length === 0 ? (
             <p className="text-xs text-zinc-500 py-8 text-center">Aucune demande de dépôt client.</p>
           ) : (
-            clientDeposits.map((dep) => (
+            <>
+            {clientDeposits.slice(0, depositsLimit).map((dep) => (
               <div
                 key={dep.id}
                 className="p-4 rounded-xl bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-4 text-xs"
@@ -1432,7 +1552,19 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                   )}
                 </div>
               </div>
-            ))
+            ))}
+            {clientDeposits.length > depositsLimit && (
+              <div className="flex justify-center pt-2">
+                <button
+                  type="button"
+                  onClick={() => setDepositsLimit((prev) => prev + ADMIN_TABLE_PAGE_SIZE)}
+                  className="px-4 py-2 rounded-lg text-xs font-semibold bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 hover:border-amber-500 cursor-pointer"
+                >
+                  Afficher plus ({depositsLimit} / {clientDeposits.length})
+                </button>
+              </div>
+            )}
+            </>
           )}
         </div>
       )}
@@ -1443,14 +1575,28 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
           {clientOrders.length === 0 ? (
             <p className="text-xs text-zinc-500 py-8 text-center">Aucune commande boutique client.</p>
           ) : (
-            clientOrders.map((ord) => (
+            <>
+            {clientOrders.slice(0, ordersLimit).map((ord) => {
+              const catLabel = resolveReceiptCategoryLabel({
+                category: ord.category,
+                catalogItemId: ord.catalogItemId,
+                brand: ord.brand,
+                productName: ord.productName,
+                catalog: publicCatalog,
+              });
+              return (
               <div
                 key={ord.id}
                 className="p-4 rounded-xl bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-4 text-xs"
               >
                 <div className="space-y-1">
-                  <div className="font-mono font-bold text-amber-600 dark:text-amber-400">
-                    {ord.receiptNumber} · {ord.fulfillmentStatus} · {ord.paymentStatus}
+                  <div className="flex flex-wrap items-center gap-2 font-mono font-bold text-amber-600 dark:text-amber-400">
+                    <span>
+                      {ord.receiptNumber} · {ord.fulfillmentStatus} · {ord.paymentStatus}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-zinc-200 dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-[10px] font-semibold text-zinc-700 dark:text-zinc-300">
+                      {catLabel}
+                    </span>
                   </div>
                   <div className="font-bold text-zinc-950 dark:text-white">
                     {ord.productName} × {ord.quantity} —{' '}
@@ -1467,6 +1613,15 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                 </div>
 
                 <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedClientOrderReceipt(ord)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 text-zinc-950 hover:bg-amber-400 font-semibold cursor-pointer"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>Reçu</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => {
@@ -1516,7 +1671,20 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                   )}
                 </div>
               </div>
-            ))
+              );
+            })}
+            {clientOrders.length > ordersLimit && (
+              <div className="flex justify-center pt-2">
+                <button
+                  type="button"
+                  onClick={() => setOrdersLimit((prev) => prev + ADMIN_TABLE_PAGE_SIZE)}
+                  className="px-4 py-2 rounded-lg text-xs font-semibold bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 hover:border-amber-500 cursor-pointer"
+                >
+                  Afficher plus ({ordersLimit} / {clientOrders.length})
+                </button>
+              </div>
+            )}
+            </>
           )}
         </div>
       )}
@@ -1637,7 +1805,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
       {/* SUB-TAB: CLIENTS & DELETION REQUESTS */}
       {subTab === 'clients' && (
         <div className="bg-white dark:bg-[#111216] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-3 text-xs">
-          {clients.map((cl) => (
+          {clients.slice(0, clientsLimit).map((cl) => (
             <div
               key={cl.uid}
               className="p-3.5 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3"
@@ -1647,7 +1815,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                   {cl.displayName} · <span className="font-mono text-zinc-500">{cl.email}</span>
                 </div>
                 <div className="font-mono text-[11px] text-zinc-500">
-                  Points: {cl.loyaltyPoints} · Code: {cl.referralCode} · Statut: {cl.accountStatus}
+                  Fidélité: {cl.loyaltyPointsUsd} USD · {cl.loyaltyPointsDop} DOP · {cl.loyaltyPointsHtg} HTG pts · Code: {cl.referralCode} · Statut: {cl.accountStatus}
                 </div>
                 {cl.deletionReason && (
                   <p className="text-rose-500 font-semibold mt-1">
@@ -1673,12 +1841,215 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
               </button>
             </div>
           ))}
+          {clients.length > clientsLimit && (
+            <div className="flex justify-center pt-2">
+              <button
+                type="button"
+                onClick={() => setClientsLimit((prev) => prev + ADMIN_TABLE_PAGE_SIZE)}
+                className="px-4 py-2 rounded-lg text-xs font-semibold bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 hover:border-amber-500 cursor-pointer"
+              >
+                Afficher plus ({clientsLimit} / {clients.length})
+              </button>
+            </div>
+          )}
         </div>
       )}
 
       {/* SUB-TAB: STORE SETTINGS & DEPOSIT METHODS */}
       {subTab === 'settings' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 text-xs">
+          {fsMetrics && quotaHealth && (
+            <div
+              data-testid="admin-firestore-monitor"
+              className="lg:col-span-12 bg-white dark:bg-[#111216] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-base font-bold text-zinc-950 dark:text-white flex items-center gap-2">
+                    <Activity className="w-4 h-4 text-amber-500" />
+                    <span>Surveillance Consommation Firestore & Cache</span>
+                  </h2>
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                    Suivi des lectures, écritures, hits cache IndexedDB, listeners actifs et alertes quota ({fsMetrics.dateKey}).
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetFirestoreMetrics(false);
+                      notifyOk('Compteurs de session réinitialisés.');
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 hover:border-amber-500 font-semibold cursor-pointer"
+                  >
+                    Réinitialiser session
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetFirestoreMetrics(true);
+                      notifyOk('Compteurs journaliers et session réinitialisés.');
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 hover:border-rose-500 text-rose-600 dark:text-rose-400 font-semibold cursor-pointer"
+                  >
+                    Réinitialiser jour
+                  </button>
+                </div>
+              </div>
+
+              {quotaHealth.level !== 'ok' && (
+                <div
+                  role="alert"
+                  className={`px-3.5 py-2.5 rounded-lg border flex items-center gap-2 font-medium ${
+                    quotaHealth.level === 'exceeded' || quotaHealth.level === 'critical'
+                      ? 'bg-rose-500/10 border-rose-500/35 text-rose-700 dark:text-rose-200'
+                      : 'bg-amber-500/10 border-amber-500/35 text-amber-800 dark:text-amber-200'
+                  }`}
+                >
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>
+                    {quotaHealth.level === 'exceeded'
+                      ? 'Alerte critique : quota quotidien Firestore atteint ou dépassé. Le cache IndexedDB maintient la boutique.'
+                      : quotaHealth.level === 'critical'
+                      ? `Consommation élevée (${quotaHealth.percentUsed}% du quota gratuit). Évitez les resynchronisations manuelles répétées.`
+                      : `Attention : ${quotaHealth.percentUsed}% du quota quotidien gratuit de 50 000 lectures utilisé.`}
+                  </span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 tabular-nums">
+                <div className="bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg p-3.5 space-y-1.5">
+                  <div className="flex items-center justify-between text-[10px] uppercase text-zinc-500">
+                    <span>Lectures (Jour / 50 000)</span>
+                    <span className="font-mono font-bold text-zinc-700 dark:text-zinc-300">
+                      {quotaHealth.percentUsed}%
+                    </span>
+                  </div>
+                  <div className="font-mono text-base font-bold text-zinc-950 dark:text-white">
+                    {quotaHealth.dailyReads.toLocaleString('fr-FR')}
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+                    <div
+                      className={`h-full transition-all ${
+                        quotaHealth.level === 'exceeded' || quotaHealth.level === 'critical'
+                          ? 'bg-rose-500'
+                          : quotaHealth.level === 'warning'
+                          ? 'bg-amber-500'
+                          : 'bg-emerald-500'
+                      }`}
+                      style={{ width: `${Math.min(100, quotaHealth.percentUsed)}%` }}
+                    />
+                  </div>
+                  <div className="text-[11px] text-zinc-500">
+                    Session : {fsMetrics.sessionReads.toLocaleString('fr-FR')} · Reste : {quotaHealth.remainingReads.toLocaleString('fr-FR')}
+                  </div>
+                </div>
+
+                <div className="bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg p-3.5 space-y-1.5">
+                  <div className="text-[10px] uppercase text-zinc-500">Écritures & Suppressions</div>
+                  <div className="font-mono text-base font-bold text-zinc-950 dark:text-white">
+                    {fsMetrics.dailyWrites.toLocaleString('fr-FR')} / jour
+                  </div>
+                  <div className="text-[11px] text-zinc-500">
+                    Session : {fsMetrics.sessionWrites} écrit. · {fsMetrics.sessionDeletes} supp.
+                  </div>
+                </div>
+
+                <div className="bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg p-3.5 space-y-1.5">
+                  <div className="text-[10px] uppercase text-zinc-500">Efficacité Cache IDB</div>
+                  <div className="font-mono text-base font-bold text-emerald-600 dark:text-emerald-400">
+                    {quotaHealth.cacheEfficiencyPercent}%
+                  </div>
+                  <div className="text-[11px] text-zinc-500">
+                    Économisé : {fsMetrics.dailyCacheSavedReads.toLocaleString('fr-FR')} lect. ({fsMetrics.sessionCacheHits} hits / {fsMetrics.sessionCacheMisses} miss)
+                  </div>
+                </div>
+
+                <div className="bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg p-3.5 space-y-1.5">
+                  <div className="text-[10px] uppercase text-zinc-500">Listeners & Erreurs</div>
+                  <div className="font-mono text-base font-bold text-zinc-950 dark:text-white">
+                    {fsMetrics.activeListeners.length} listener(s)
+                  </div>
+                  <div className="text-[11px] text-zinc-500">
+                    Erreurs session : {fsMetrics.sessionErrors} (quota : {fsMetrics.sessionQuotaErrors})
+                  </div>
+                </div>
+              </div>
+
+              {fsMetrics.activeListeners.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <span className="text-[11px] text-zinc-500 mr-1">Abonnements actifs :</span>
+                  {fsMetrics.activeListeners.map((name, idx) => (
+                    <span
+                      key={`${name}-${idx}`}
+                      className="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 font-mono text-[10px]"
+                    >
+                      {name}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+                <div className="space-y-2">
+                  <h3 className="font-semibold text-zinc-800 dark:text-zinc-200">
+                    Consommation par collection (session)
+                  </h3>
+                  {Object.keys(fsMetrics.byCollection).length === 0 ? (
+                    <p className="text-[11px] text-zinc-500">Aucune opération enregistrée dans cette session.</p>
+                  ) : (
+                    <div className="divide-y divide-zinc-200 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-lg overflow-hidden">
+                      {Object.entries(fsMetrics.byCollection)
+                        .sort(([, a], [, b]) => b.reads + b.writes - (a.reads + a.writes))
+                        .slice(0, 8)
+                        .map(([colName, m]) => (
+                          <div
+                            key={colName}
+                            className="px-3 py-2 bg-zinc-50/70 dark:bg-[#09090B] flex items-center justify-between gap-2 font-mono text-[11px]"
+                          >
+                            <span className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                              {colName}
+                            </span>
+                            <span className="text-zinc-600 dark:text-zinc-400 shrink-0">
+                              {m.reads}L · {m.writes}E · {m.cacheSavedReads} cache · {m.errors} err
+                            </span>
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <h3 className="font-semibold text-zinc-800 dark:text-zinc-200">
+                    Opérations les plus coûteuses (session)
+                  </h3>
+                  {Object.keys(fsMetrics.byOperation).length === 0 ? (
+                    <p className="text-[11px] text-zinc-500">Aucune opération enregistrée dans cette session.</p>
+                  ) : (
+                    <div className="divide-y divide-zinc-200 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-lg overflow-hidden">
+                      {Object.values(fsMetrics.byOperation)
+                        .sort((a, b) => b.reads + b.writes - (a.reads + a.writes))
+                        .slice(0, 8)
+                        .map((op) => (
+                          <div
+                            key={`${op.operation}::${op.collection}`}
+                            className="px-3 py-2 bg-zinc-50/70 dark:bg-[#09090B] flex items-center justify-between gap-2 font-mono text-[11px]"
+                          >
+                            <span className="truncate text-zinc-900 dark:text-zinc-100">
+                              {op.operation} <span className="text-zinc-500">({op.collection})</span>
+                            </span>
+                            <span className="text-zinc-600 dark:text-zinc-400 shrink-0">
+                              {op.reads}L · {op.cacheHits} hits · {op.errors} err
+                            </span>
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="lg:col-span-6 bg-white dark:bg-[#111216] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-3">
             <h2 className="font-display text-base font-bold text-zinc-950 dark:text-white">
               Paramètres Généraux Boutique
@@ -1727,6 +2098,74 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                   value={settingsDraft.htgPerUsd}
                   onChange={(e) =>
                     updateSettingsDraft((s) => ({ ...s, htgPerUsd: Number(e.target.value) || 148.99 }))
+                  }
+                  className="w-full bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Cashback Fidélité (% par devise)</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  max="10"
+                  value={settingsDraft.loyaltyCashbackPercent}
+                  onChange={(e) =>
+                    updateSettingsDraft((s) => ({
+                      ...s,
+                      loyaltyCashbackPercent: Math.max(0, Math.min(10, Number(e.target.value) || 0)),
+                    }))
+                  }
+                  className="w-full bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Bonus Parrainage (USD)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="50"
+                  value={settingsDraft.referralBonusUsd}
+                  onChange={(e) =>
+                    updateSettingsDraft((s) => ({
+                      ...s,
+                      referralBonusUsd: Math.max(0, Math.min(50, Number(e.target.value) || 0)),
+                    }))
+                  }
+                  className="w-full bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Commande min. Parrainage (&gt; USD)</label>
+                <input
+                  type="number"
+                  step="1"
+                  min="0"
+                  max="1000"
+                  value={settingsDraft.referralMinOrderUsd}
+                  onChange={(e) =>
+                    updateSettingsDraft((s) => ({
+                      ...s,
+                      referralMinOrderUsd: Math.max(0, Math.min(1000, Number(e.target.value) || 0)),
+                    }))
+                  }
+                  className="w-full bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Délai Parrainage (jours)</label>
+                <input
+                  type="number"
+                  step="1"
+                  min="1"
+                  max="365"
+                  value={settingsDraft.referralWindowDays}
+                  onChange={(e) =>
+                    updateSettingsDraft((s) => ({
+                      ...s,
+                      referralWindowDays: Math.max(1, Math.min(365, Math.round(Number(e.target.value) || 7))),
+                    }))
                   }
                   className="w-full bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 font-mono"
                 />
@@ -1820,6 +2259,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                             ...m,
                             active: !m.active,
                           });
+                          await onStorefrontMutated?.();
                           notifyOk(
                             `Méthode ${m.nameFr} ${!m.active ? 'activée' : 'désactivée'}.`
                           );
@@ -1867,6 +2307,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                             isConfigured: Boolean(nextVal),
                             active: m.active,
                           });
+                          await onStorefrontMutated?.();
                           notifyOk(`Compte ${m.nameFr} enregistré.`);
                         } catch (err) {
                           notifyErr(err);
@@ -2123,6 +2564,62 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Client Order Receipt Viewer Modal */}
+      {selectedClientOrderReceipt && (() => {
+        const receiptData = buildClientOrderReceiptData(selectedClientOrderReceipt, publicCatalog);
+        const fulfillmentTone =
+          selectedClientOrderReceipt.fulfillmentStatus === 'LIVRE'
+            ? ('emerald' as const)
+            : selectedClientOrderReceipt.fulfillmentStatus === 'ECHEC'
+            ? ('rose' as const)
+            : ('amber' as const);
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Reçu client ${selectedClientOrderReceipt.receiptNumber}`}
+          >
+            <div className="bg-[#0D0E12] border border-zinc-800 rounded-2xl max-w-lg w-full p-4 sm:p-5 space-y-3 shadow-2xl my-auto">
+              <div className="flex items-center justify-between border-b border-zinc-800 pb-3 no-print">
+                <div className="min-w-0">
+                  <p className="font-mono text-[11px] font-bold text-amber-400 truncate">
+                    Reçu électronique : {receiptData.categoryLabel}
+                  </p>
+                  <h3 className="font-mono text-sm font-bold text-white truncate">
+                    {selectedClientOrderReceipt.receiptNumber} · {selectedClientOrderReceipt.clientName}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedClientOrderReceipt(null)}
+                  aria-label="Fermer le reçu client"
+                  className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 cursor-pointer shrink-0"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <ReceiptPreview
+                form={receiptData.form}
+                categoryLabelOverride={receiptData.categoryLabel}
+                catalogRef={publicCatalog}
+                dateIso={receiptData.dateIso}
+                discountAmount={receiptData.discountAmount}
+                promoCode={receiptData.promoCode}
+                paymentMethodLabel="Portefeuille E-TOPUP (SOLDE)"
+                fulfillmentBadge={{
+                  label: selectedClientOrderReceipt.fulfillmentStatus,
+                  tone: fulfillmentTone,
+                }}
+                hideSaveButton
+                hideWalletAction
+              />
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

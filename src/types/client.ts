@@ -40,6 +40,11 @@ export interface StoreSettings {
   promoBannerActive: boolean;
   promoBannerFr: string;
   promoBannerEs: string;
+  loyaltyCashbackPercent: number;
+  loyaltyRedeemPtsPerUnit: number;
+  referralBonusUsd: number;
+  referralMinOrderUsd: number;
+  referralWindowDays: number;
   loyaltyEarnPerUsd: number;
   loyaltyRedeemPtsPerUsd: number;
   loyaltyRedeemPtsPerDop: number;
@@ -197,6 +202,10 @@ export interface ClientProfile {
   referredByUid: string;
   referralRewarded: boolean;
   loyaltyPoints: number;
+  loyaltyPointsUsd: number;
+  loyaltyPointsDop: number;
+  loyaltyPointsHtg: number;
+  lastReferralOrderId?: string;
   hasSecurityPin: boolean;
   securityPinHash: string;
   accountStatus: 'ACTIF' | 'SUPPRESSION_DEMANDEE' | 'SUSPENDU';
@@ -254,7 +263,7 @@ export interface ClientOrder {
   clientEmail: string;
   clientName: string;
   catalogItemId: string;
-  category: ActiveCatalogCategory;
+  category: ServiceCategoryId;
   brand: string;
   productName: string;
   region: string;

@@ -192,6 +192,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'isPublic', 'activeCurrencies', 'dopPerUsd', 'htgPerUsd', 'whatsappNumber',
           'supportEmail', 'promoBannerActive', 'promoBannerFr', 'promoBannerEs',
+          'loyaltyCashbackPercent', 'loyaltyRedeemPtsPerUnit', 'referralBonusUsd',
+          'referralMinOrderUsd', 'referralWindowDays',
           'loyaltyEarnPerUsd', 'loyaltyRedeemPtsPerUsd', 'loyaltyRedeemPtsPerDop',
           'loyaltyRedeemPtsPerHtg', 'referralBonusPts', 'autoFulfillHexz',
           'pricingPercentMargin', 'pricingFixedMarginUsd', 'pricingRoundingMode',
@@ -211,6 +213,11 @@ service cloud.firestore {
         && data.promoBannerActive is bool
         && isOptionalString(data, 'promoBannerFr', 240)
         && isOptionalString(data, 'promoBannerEs', 240)
+        && (!('loyaltyCashbackPercent' in data) || (isNonNegNum(data.loyaltyCashbackPercent) && data.loyaltyCashbackPercent <= 10))
+        && (!('loyaltyRedeemPtsPerUnit' in data) || ((data.loyaltyRedeemPtsPerUnit is int || data.loyaltyRedeemPtsPerUnit is float) && data.loyaltyRedeemPtsPerUnit > 0))
+        && (!('referralBonusUsd' in data) || (isNonNegNum(data.referralBonusUsd) && data.referralBonusUsd <= 50))
+        && (!('referralMinOrderUsd' in data) || (isNonNegNum(data.referralMinOrderUsd) && data.referralMinOrderUsd <= 1000))
+        && isOptionalNonNegativeInt(data, 'referralWindowDays', 365)
         && isNonNegNum(data.loyaltyEarnPerUsd)
         && (data.loyaltyRedeemPtsPerUsd is int || data.loyaltyRedeemPtsPerUsd is float) && data.loyaltyRedeemPtsPerUsd > 0
         && (data.loyaltyRedeemPtsPerDop is int || data.loyaltyRedeemPtsPerDop is float) && data.loyaltyRedeemPtsPerDop > 0
@@ -411,7 +418,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'uid', 'email', 'displayName', 'photoUrl', 'phone', 'country',
           'language', 'theme', 'preferredCurrency', 'referralCode', 'referredByUid',
-          'referralRewarded', 'loyaltyPoints', 'lastOrderId', 'lastLoyaltyTxId',
+          'referralRewarded', 'loyaltyPoints', 'loyaltyPointsUsd', 'loyaltyPointsDop',
+          'loyaltyPointsHtg', 'lastOrderId', 'lastReferralOrderId', 'lastLoyaltyTxId',
           'lastLoyaltyCurrency', 'hasSecurityPin', 'securityPinHash', 'accountStatus',
           'deletionReason', 'createdAt', 'updatedAt'
         ])
@@ -428,7 +436,11 @@ service cloud.firestore {
         && isOptionalString(data, 'referredByUid', 128)
         && data.referralRewarded is bool
         && data.loyaltyPoints is int && data.loyaltyPoints >= 0 && data.loyaltyPoints <= 10000000
+        && isOptionalNonNegativeInt(data, 'loyaltyPointsUsd', 100000000)
+        && isOptionalNonNegativeInt(data, 'loyaltyPointsDop', 100000000)
+        && isOptionalNonNegativeInt(data, 'loyaltyPointsHtg', 100000000)
         && isOptionalString(data, 'lastOrderId', 128)
+        && isOptionalString(data, 'lastReferralOrderId', 128)
         && isOptionalString(data, 'lastLoyaltyTxId', 128)
         && isOptionalString(data, 'lastLoyaltyCurrency', 12)
         && data.hasSecurityPin is bool
@@ -546,7 +558,7 @@ service cloud.firestore {
         && isOptionalString(data, 'targetPayloadJson', 400)
         && isOptionalString(data, 'giftMessage', 140)
         && isOptionalString(data, 'fulfillmentError', 300)
-        && data.loyaltyPointsEarned is int && data.loyaltyPointsEarned >= 0 && data.loyaltyPointsEarned <= 5000
+        && data.loyaltyPointsEarned is int && data.loyaltyPointsEarned >= 0 && data.loyaltyPointsEarned <= 1000000
         && data.refundStatus in ['AUCUN', 'DEMANDE', 'APPROUVE', 'REJETE']
         && isOptionalString(data, 'refundReason', 300)
         && data.createdAt is timestamp
@@ -594,33 +606,76 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // Plafond de points de fidélité autorisés pour un montant payé (même formule que le client :
-    // floor(montant en USD * loyaltyEarnPerUsd), +1 de tolérance d'arrondi).
+    function isValidReferralCodeDoc(data, code) {
+      return data.keys().hasAll(['code', 'ownerUid', 'createdAt'])
+        && data.keys().hasOnly(['code', 'ownerUid', 'createdAt'])
+        && data.code is string && data.code == code && data.code.size() >= 4 && data.code.size() <= 32
+        && data.ownerUid is string && isValidId(data.ownerUid)
+        && data.createdAt is timestamp;
+    }
+
+    // Plafond de points de fidélité 1% par devise (100 pts = 1 unité dans la même devise) :
+    // floor(montant * loyaltyCashbackPercent) + 1 de tolérance d'arrondi.
     function loyaltyPointsCap(total, currency) {
       let settingsPath = /databases/$(database)/documents/storeSettings/public;
       let s = exists(settingsPath) ? get(settingsPath).data : {};
-      let rate = s.get('loyaltyEarnPerUsd', 10);
+      let pct = s.get('loyaltyCashbackPercent', 1);
+      let safePct = pct <= 10 ? pct : 10;
+      return isValidWalletCurrency(currency)
+        ? (math.floor(total * safePct) + 1)
+        : 0;
+    }
+
+    // Crédit maximum autorisé pour la conversion de points dans la devise correspondante :
+    // crédit = points / loyaltyRedeemPtsPerUnit (100 par défaut : 100 pts = 1,00 unité).
+    function loyaltyRedeemCap(points, currency) {
+      let settingsPath = /databases/$(database)/documents/storeSettings/public;
+      let s = exists(settingsPath) ? get(settingsPath).data : {};
+      let perUnit = s.get('loyaltyRedeemPtsPerUnit', 100);
+      return isValidWalletCurrency(currency)
+        ? (points / (perUnit > 0 ? perUnit : 100) + 0.02)
+        : 0;
+    }
+
+    function orderUsdValue(total, currency) {
+      let settingsPath = /databases/$(database)/documents/storeSettings/public;
+      let s = exists(settingsPath) ? get(settingsPath).data : {};
       let dop = s.get('dopPerUsd', 68);
       let htg = s.get('htgPerUsd', 148.99);
-      let usd = currency == 'USD'
+      return currency == 'USD'
         ? total
         : currency == 'DOP'
           ? total / (dop > 1 ? dop : 1)
           : total / (htg > 1 ? htg : 1);
-      return math.floor(usd * rate) + 1;
     }
 
-    // Crédit maximum autorisé pour la conversion de points en solde, calculé avec les taux
-    // RÉELLEMENT configurés (storeSettings/public) : crédit = points / points-par-unité.
-    function loyaltyRedeemCap(points, currency) {
+    function referralMinOrderUsd() {
       let settingsPath = /databases/$(database)/documents/storeSettings/public;
       let s = exists(settingsPath) ? get(settingsPath).data : {};
-      let perUnit = currency == 'USD'
-        ? s.get('loyaltyRedeemPtsPerUsd', 100)
-        : currency == 'DOP'
-          ? s.get('loyaltyRedeemPtsPerDop', 1.5)
-          : s.get('loyaltyRedeemPtsPerHtg', 0.7);
-      return points / (perUnit > 0 ? perUnit : 1) + (currency == 'USD' ? 0.02 : 1.0);
+      return s.get('referralMinOrderUsd', 10);
+    }
+
+    function referralBonusUsdPts() {
+      let settingsPath = /databases/$(database)/documents/storeSettings/public;
+      let s = exists(settingsPath) ? get(settingsPath).data : {};
+      let bonus = s.get('referralBonusUsd', 0.1);
+      let safeBonus = bonus <= 50 ? bonus : 50;
+      return math.round(safeBonus * 100);
+    }
+
+    function referralWindowSeconds() {
+      let settingsPath = /databases/$(database)/documents/storeSettings/public;
+      let s = exists(settingsPath) ? get(settingsPath).data : {};
+      let days = s.get('referralWindowDays', 7);
+      let safeDays = (days >= 1 && days <= 365) ? days : 7;
+      return safeDays * 86400;
+    }
+
+    function loyaltyBucketsUnchanged(prev, next) {
+      return next.loyaltyPoints == prev.loyaltyPoints
+        && next.get('loyaltyPointsUsd', 0) == prev.get('loyaltyPointsUsd', 0)
+        && next.get('loyaltyPointsDop', 0) == prev.get('loyaltyPointsDop', 0)
+        && next.get('loyaltyPointsHtg', 0) == prev.get('loyaltyPointsHtg', 0);
     }
 
     function expectedCatalogUnitPrice(cat, currency) {
@@ -816,6 +871,23 @@ service cloud.firestore {
       allow delete: if isValidId(codeId) && isAdmin();
     }
 
+    match /referralCodes/{code} {
+      allow get: if isValidId(code) && isVerifiedUser();
+      allow list: if false;
+      allow create: if isValidId(code)
+        && isVerifiedUser()
+        && isValidReferralCodeDoc(incoming(), code)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (
+          (exists(/databases/$(database)/documents/clients/$(request.auth.uid))
+            && get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referralCode == code)
+          || (existsAfter(/databases/$(database)/documents/clients/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referralCode == code)
+        );
+      allow update, delete: if false;
+    }
+
     match /clients/{uid} {
       allow get: if isValidId(uid) && (isVerifiedOwner(uid) || isAdmin());
       allow list: if isAdmin();
@@ -823,6 +895,9 @@ service cloud.firestore {
         && isVerifiedOwner(uid)
         && isValidClientProfile(incoming(), uid)
         && incoming().loyaltyPoints == 0
+        && incoming().get('loyaltyPointsUsd', 0) == 0
+        && incoming().get('loyaltyPointsDop', 0) == 0
+        && incoming().get('loyaltyPointsHtg', 0) == 0
         && incoming().referredByUid == ''
         && incoming().referralRewarded == false
         && incoming().accountStatus == 'ACTIF'
@@ -841,7 +916,7 @@ service cloud.firestore {
           isAdmin() ||
           (
             isVerifiedOwner(uid)
-            && incoming().loyaltyPoints == existing().loyaltyPoints
+            && loyaltyBucketsUnchanged(existing(), incoming())
             && incoming().referredByUid == existing().referredByUid
             && incoming().referralRewarded == existing().referralRewarded
             && incoming().accountStatus == existing().accountStatus
@@ -851,7 +926,7 @@ service cloud.firestore {
           ) ||
           (
             isVerifiedOwner(uid)
-            && incoming().loyaltyPoints == existing().loyaltyPoints
+            && loyaltyBucketsUnchanged(existing(), incoming())
             && incoming().referredByUid == existing().referredByUid
             && incoming().referralRewarded == existing().referralRewarded
             && incoming().accountStatus == existing().accountStatus
@@ -863,7 +938,10 @@ service cloud.firestore {
             && incoming().referredByUid != ''
             && incoming().referredByUid != uid
             && incoming().referredByUid != existing().referralCode
-            && incoming().loyaltyPoints == existing().loyaltyPoints
+            && isValidId(incoming().referredByUid)
+            && exists(/databases/$(database)/documents/referralCodes/$(incoming().referredByUid))
+            && get(/databases/$(database)/documents/referralCodes/$(incoming().referredByUid)).data.ownerUid != uid
+            && loyaltyBucketsUnchanged(existing(), incoming())
             && incoming().referralRewarded == existing().referralRewarded
             && incoming().accountStatus == existing().accountStatus
             && incoming().diff(existing()).affectedKeys().hasOnly(['referredByUid', 'updatedAt'])
@@ -872,7 +950,7 @@ service cloud.firestore {
             isVerifiedOwner(uid)
             && existing().accountStatus == 'ACTIF'
             && incoming().accountStatus == 'SUPPRESSION_DEMANDEE'
-            && incoming().loyaltyPoints == existing().loyaltyPoints
+            && loyaltyBucketsUnchanged(existing(), incoming())
             && incoming().referredByUid == existing().referredByUid
             && incoming().referralRewarded == existing().referralRewarded
             && incoming().diff(existing()).affectedKeys().hasOnly(['accountStatus', 'deletionReason', 'updatedAt'])
@@ -880,32 +958,132 @@ service cloud.firestore {
           (
             isVerifiedOwner(uid)
             && incoming().referredByUid == existing().referredByUid
-            && incoming().referralRewarded == existing().referralRewarded
             && incoming().accountStatus == existing().accountStatus
-            && incoming().diff(existing()).affectedKeys().hasOnly(['loyaltyPoints', 'lastOrderId', 'updatedAt'])
+            && incoming().loyaltyPoints == existing().loyaltyPoints
             && isValidId(incoming().lastOrderId)
             && existsAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId))
             && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.ownerUid == uid
             && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.createdAt == request.time
-            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.loyaltyPointsEarned >= 1
-            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.loyaltyPointsEarned <= 5000
-            && incoming().loyaltyPoints == existing().loyaltyPoints + getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.loyaltyPointsEarned
+            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.paymentStatus == 'PAYE'
+            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.loyaltyPointsEarned >= 0
+            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.loyaltyPointsEarned <= 1000000
+            && (
+              (
+                getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.saleCurrency == 'USD'
+                && incoming().get('loyaltyPointsUsd', 0) == existing().get('loyaltyPointsUsd', 0) + getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.loyaltyPointsEarned
+                && incoming().get('loyaltyPointsDop', 0) == existing().get('loyaltyPointsDop', 0)
+                && incoming().get('loyaltyPointsHtg', 0) == existing().get('loyaltyPointsHtg', 0)
+              ) ||
+              (
+                getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.saleCurrency == 'DOP'
+                && incoming().get('loyaltyPointsDop', 0) == existing().get('loyaltyPointsDop', 0) + getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.loyaltyPointsEarned
+                && incoming().get('loyaltyPointsUsd', 0) == existing().get('loyaltyPointsUsd', 0)
+                && incoming().get('loyaltyPointsHtg', 0) == existing().get('loyaltyPointsHtg', 0)
+              ) ||
+              (
+                getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.saleCurrency == 'HTG'
+                && incoming().get('loyaltyPointsHtg', 0) == existing().get('loyaltyPointsHtg', 0) + getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.loyaltyPointsEarned
+                && incoming().get('loyaltyPointsUsd', 0) == existing().get('loyaltyPointsUsd', 0)
+                && incoming().get('loyaltyPointsDop', 0) == existing().get('loyaltyPointsDop', 0)
+              )
+            )
+            && (
+              (
+                incoming().referralRewarded == existing().referralRewarded
+                && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.loyaltyPointsEarned >= 1
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'loyaltyPointsUsd', 'loyaltyPointsDop', 'loyaltyPointsHtg', 'lastOrderId', 'updatedAt'
+                ])
+              ) ||
+              (
+                existing().referralRewarded == false
+                && incoming().referralRewarded == true
+                && existing().referredByUid != ''
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'loyaltyPointsUsd', 'loyaltyPointsDop', 'loyaltyPointsHtg', 'referralRewarded', 'lastOrderId', 'updatedAt'
+                ])
+                && orderUsdValue(
+                  getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.totalAmount,
+                  getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.saleCurrency
+                ) > referralMinOrderUsd()
+                && request.time <= existing().createdAt + duration.value(referralWindowSeconds(), 's')
+                && exists(/databases/$(database)/documents/referralCodes/$(existing().referredByUid))
+                && existsAfter(/databases/$(database)/documents/clients/$(get(/databases/$(database)/documents/referralCodes/$(existing().referredByUid)).data.ownerUid))
+                && getAfter(/databases/$(database)/documents/clients/$(get(/databases/$(database)/documents/referralCodes/$(existing().referredByUid)).data.ownerUid)).data.get('lastReferralOrderId', '') == incoming().lastOrderId
+              )
+            )
           ) ||
           (
             isVerifiedOwner(uid)
             && incoming().referredByUid == existing().referredByUid
             && incoming().referralRewarded == existing().referralRewarded
             && incoming().accountStatus == existing().accountStatus
+            && incoming().loyaltyPoints == existing().loyaltyPoints
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'loyaltyPoints', 'lastLoyaltyTxId', 'lastLoyaltyCurrency', 'updatedAt'
+              'loyaltyPointsUsd', 'loyaltyPointsDop', 'loyaltyPointsHtg',
+              'lastLoyaltyTxId', 'lastLoyaltyCurrency', 'updatedAt'
             ])
             && isValidId(incoming().lastLoyaltyTxId)
             && isValidWalletCurrency(incoming().lastLoyaltyCurrency)
-            && incoming().loyaltyPoints >= 0
-            && existing().loyaltyPoints - incoming().loyaltyPoints >= 100
+            && (
+              (
+                incoming().lastLoyaltyCurrency == 'USD'
+                && incoming().get('loyaltyPointsUsd', 0) >= 0
+                && existing().get('loyaltyPointsUsd', 0) - incoming().get('loyaltyPointsUsd', 0) >= 10
+                && incoming().get('loyaltyPointsDop', 0) == existing().get('loyaltyPointsDop', 0)
+                && incoming().get('loyaltyPointsHtg', 0) == existing().get('loyaltyPointsHtg', 0)
+              ) ||
+              (
+                incoming().lastLoyaltyCurrency == 'DOP'
+                && incoming().get('loyaltyPointsDop', 0) >= 0
+                && existing().get('loyaltyPointsDop', 0) - incoming().get('loyaltyPointsDop', 0) >= 10
+                && incoming().get('loyaltyPointsUsd', 0) == existing().get('loyaltyPointsUsd', 0)
+                && incoming().get('loyaltyPointsHtg', 0) == existing().get('loyaltyPointsHtg', 0)
+              ) ||
+              (
+                incoming().lastLoyaltyCurrency == 'HTG'
+                && incoming().get('loyaltyPointsHtg', 0) >= 0
+                && existing().get('loyaltyPointsHtg', 0) - incoming().get('loyaltyPointsHtg', 0) >= 10
+                && incoming().get('loyaltyPointsUsd', 0) == existing().get('loyaltyPointsUsd', 0)
+                && incoming().get('loyaltyPointsDop', 0) == existing().get('loyaltyPointsDop', 0)
+              )
+            )
             && existsAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastLoyaltyTxId))
             && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastLoyaltyTxId)).data.ownerUid == uid
+            && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastLoyaltyTxId)).data.currency == incoming().lastLoyaltyCurrency
             && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastLoyaltyTxId)).data.type == 'LOYALTY_CONVERSION'
+          ) ||
+          (
+            request.auth.uid != uid
+            && incoming().referredByUid == existing().referredByUid
+            && incoming().referralRewarded == existing().referralRewarded
+            && incoming().accountStatus == existing().accountStatus
+            && incoming().loyaltyPoints == existing().loyaltyPoints
+            && incoming().get('loyaltyPointsDop', 0) == existing().get('loyaltyPointsDop', 0)
+            && incoming().get('loyaltyPointsHtg', 0) == existing().get('loyaltyPointsHtg', 0)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'loyaltyPointsUsd', 'lastReferralOrderId', 'updatedAt'
+            ])
+            && isValidId(incoming().lastReferralOrderId)
+            && incoming().lastReferralOrderId != existing().get('lastReferralOrderId', '')
+            && exists(/databases/$(database)/documents/clients/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/clients/$(request.auth.uid))
+            && get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referredByUid != ''
+            && get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referralRewarded == false
+            && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referralRewarded == true
+            && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.lastOrderId == incoming().lastReferralOrderId
+            && exists(/databases/$(database)/documents/referralCodes/$(get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referredByUid))
+            && get(/databases/$(database)/documents/referralCodes/$(get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referredByUid)).data.ownerUid == uid
+            && existsAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastReferralOrderId))
+            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastReferralOrderId)).data.ownerUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastReferralOrderId)).data.createdAt == request.time
+            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastReferralOrderId)).data.paymentStatus == 'PAYE'
+            && orderUsdValue(
+              getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastReferralOrderId)).data.totalAmount,
+              getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastReferralOrderId)).data.saleCurrency
+            ) > referralMinOrderUsd()
+            && request.time <= get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.createdAt + duration.value(referralWindowSeconds(), 's')
+            && incoming().get('loyaltyPointsUsd', 0) == existing().get('loyaltyPointsUsd', 0) + referralBonusUsdPts()
           )
         );
       allow delete: if false;
@@ -986,16 +1164,44 @@ service cloud.firestore {
             && incoming().balance > existing().balance
             && existsAfter(/databases/$(database)/documents/clients/$(request.auth.uid))
             && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.lastLoyaltyTxId == incoming().lastTxId
-            && get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.loyaltyPoints - getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.loyaltyPoints >= 100
+            && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.lastLoyaltyCurrency == existing().currency
             && existsAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId))
             && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId)).data.ownerUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId)).data.currency == existing().currency
             && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId)).data.type == 'LOYALTY_CONVERSION'
             && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId)).data.amount >= incoming().balance - existing().balance - 0.02
             && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId)).data.amount <= incoming().balance - existing().balance + 0.02
-            && incoming().balance - existing().balance <= loyaltyRedeemCap(
-              get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.loyaltyPoints
-                - getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.loyaltyPoints,
-              existing().currency
+            && (
+              (
+                existing().currency == 'USD'
+                && (get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsUsd', 0)
+                    - getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsUsd', 0)) >= 10
+                && incoming().balance - existing().balance <= loyaltyRedeemCap(
+                  get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsUsd', 0)
+                    - getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsUsd', 0),
+                  'USD'
+                )
+              ) ||
+              (
+                existing().currency == 'DOP'
+                && (get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsDop', 0)
+                    - getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsDop', 0)) >= 10
+                && incoming().balance - existing().balance <= loyaltyRedeemCap(
+                  get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsDop', 0)
+                    - getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsDop', 0),
+                  'DOP'
+                )
+              ) ||
+              (
+                existing().currency == 'HTG'
+                && (get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsHtg', 0)
+                    - getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsHtg', 0)) >= 10
+                && incoming().balance - existing().balance <= loyaltyRedeemCap(
+                  get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsHtg', 0)
+                    - getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsHtg', 0),
+                  'HTG'
+                )
+              )
             )
           )
         );
@@ -1165,7 +1371,19 @@ service cloud.firestore {
       allow create: if isValidId(notifId)
         && isVerifiedUser()
         && isValidClientNotification(incoming())
-        && (isAdmin() || incoming().ownerUid == request.auth.uid)
+        && (
+          isAdmin()
+          || incoming().ownerUid == request.auth.uid
+          || (
+            incoming().kind == 'loyalty'
+            && incoming().read == false
+            && existsAfter(/databases/$(database)/documents/clients/$(incoming().ownerUid))
+            && existsAfter(/databases/$(database)/documents/clients/$(request.auth.uid))
+            && get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referralRewarded == false
+            && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referralRewarded == true
+            && getAfter(/databases/$(database)/documents/clients/$(incoming().ownerUid)).data.get('lastReferralOrderId', '') == getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('lastOrderId', '')
+          )
+        )
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(notifId)
