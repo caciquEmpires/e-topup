@@ -1,0 +1,2 @@
+# Admin Center
+Validé : CMS propriétaire niveau 3 inspiré de WordPress, architecture A. Proposition de navigation non validée : tableau de bord, commandes, catalogue, clients, finances, marketing, boutique, apparence, extensions, utilisateurs, outils, paramètres. Option C proposée : navigation dynamique, favoris, recherche, raccourcis et adaptation mobile. Réutiliser les écrans existants ; désactiver un module sans effacer ses données. Permissions vérifiées côté serveur. Étape 2 navigation en attente de validation ; tableau de bord ensuite.
