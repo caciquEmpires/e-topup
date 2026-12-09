@@ -290,10 +290,28 @@ export interface ClientDeposit {
   updatedAtIso: string;
 }
 
+export type StripeCheckoutMethodChoice = 'card' | 'crypto';
+
+export type StripeTransactionFlow = 'wallet_topup' | 'client_product' | 'guest_product';
+
+export type StripeAdminTxStatus =
+  | 'EN_ATTENTE_PAIEMENT'
+  | 'EN_ATTENTE_VERIF'
+  | 'VERIFIE_STRIPE'
+  | 'APPROUVE'
+  | 'REJETE'
+  | 'ANNULE'
+  | 'EXPIRE'
+  | 'ECHEC'
+  | 'REMBOURSE';
+
 export interface StripePaymentConfig {
   active: boolean;
   feePercent: number;
   feeFixedUsd: number;
+  cryptoFeePercent: number;
+  cryptoFeeFixedUsd: number;
+  enableCryptoUsdc: boolean;
   minUsd: number;
   maxUsd: number;
   minFeeUsd: number;
@@ -307,12 +325,18 @@ export interface StripePublicStatus {
   active: boolean;
   mode: 'test' | 'live';
   configured: boolean;
+  publishableKeyConfigured: boolean;
+  publishableKey: string | null;
+  manualVerificationRequired: boolean;
   adminFirestoreReady: boolean;
   blockReason: string | null;
   minUsd: number;
   maxUsd: number;
   feePercent: number;
   feeFixedUsd: number;
+  cryptoFeePercent: number;
+  cryptoFeeFixedUsd: number;
+  enableCryptoUsdc: boolean;
   minFeeUsd: number;
   maxFeeUsd: number;
   adaptivePricingEnabled: boolean;
@@ -320,15 +344,77 @@ export interface StripePublicStatus {
   htgPerUsd: number;
 }
 
+export interface StripeTransaction {
+  id: string;
+  internalRef: string;
+  flow: StripeTransactionFlow;
+  stripeMode: 'test' | 'live';
+  livemode: boolean;
+  ownerUid: string;
+  isGuest: boolean;
+  customerEmail: string;
+  customerName: string;
+  catalogItemId?: string;
+  brand?: string;
+  productName?: string;
+  region?: string;
+  hexzProductId?: string;
+  quantity?: number;
+  unitPrice?: number;
+  promoCode?: string;
+  discountAmount?: number;
+  targetPayloadJson?: string;
+  giftMessage?: string;
+  requestedCurrency: WalletCurrency;
+  requestedAmount: number;
+  usdReferenceAmount: number;
+  appliedDopPerUsd: number;
+  appliedHtgPerUsd: number;
+  paymentMethodChoice: StripeCheckoutMethodChoice;
+  estimatedFeeUsd: number;
+  totalChargeUsd: number;
+  stripeSessionId: string;
+  stripePaymentIntentId: string;
+  stripeChargeId: string;
+  stripePaymentStatus: string;
+  stripeSessionStatus: string;
+  paymentMethodUsed: string;
+  paidCurrency: string;
+  paidAmount: number | null;
+  presentmentCurrency: string;
+  presentmentAmount: number | null;
+  settlementCurrency: string;
+  realStripeFeeUsd: number | null;
+  conversionFeeUsd: number | null;
+  netMerchantUsd: number | null;
+  exchangeRate: number | null;
+  status: StripeAdminTxStatus;
+  verificationMessage: string;
+  adminNote: string;
+  verifiedAtIso?: string;
+  approvedByEmail?: string;
+  approvedAtIso?: string;
+  testModeSimulated: boolean;
+  walletCredited: boolean;
+  creditedLedgerId?: string;
+  hexzTriggered: boolean;
+  createdOrderId?: string;
+  createdHexzOrderId?: string;
+  createdAtIso: string;
+  updatedAtIso: string;
+}
+
 export interface StripeAdminOverview {
   status: StripePublicStatus;
   secretConfigured: boolean;
+  publishableKeyConfigured: boolean;
   webhookSecretConfigured: boolean;
   modeValid: boolean;
   modeError: string | null;
   adminFirestoreError: string | null;
   config: StripePaymentConfig;
   recentDeposits: ClientDeposit[];
+  transactions?: StripeTransaction[];
 }
 
 export interface ClientOrder {
@@ -349,7 +435,7 @@ export interface ClientOrder {
   discountAmount: number;
   totalAmount: number;
   saleCurrency: WalletCurrency;
-  paymentMethod: 'WALLET';
+  paymentMethod: 'WALLET' | 'STRIPE';
   paymentStatus: 'PAYE' | 'ANNULE' | 'REMBOURSE';
   fulfillmentStatus: 'EN_ATTENTE' | 'EN_COURS' | 'LIVRE' | 'ECHEC';
   hexzOrderId: string;

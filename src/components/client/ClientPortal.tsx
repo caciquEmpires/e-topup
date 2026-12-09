@@ -1,16 +1,24 @@
 import React, { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
+  AlertTriangle,
   Bell,
   CheckCheck,
+  Clock,
   Globe,
+  Loader2,
   LogIn,
   Moon,
+  RefreshCw,
   ShieldCheck,
   Sun,
   User as UserIcon,
 } from 'lucide-react';
-import { markClientNotificationRead } from '../../services/clientFirestore';
+import {
+  fetchStripeReturnStatus,
+  markClientNotificationRead,
+  type StripeReturnStatusResponse,
+} from '../../services/clientFirestore';
 import type {
   AppLanguage,
   AppTheme,
@@ -52,6 +60,14 @@ export type ClientTab =
   | 'rewards'
   | 'account';
 
+export interface StripeCheckoutReturnInfo {
+  outcome: 'success' | 'cancel';
+  flow: 'wallet_topup' | 'client_product' | 'guest_product';
+  txRef: string;
+  txId: string;
+  sessionId: string;
+}
+
 interface ClientPortalProps {
   lang: AppLanguage;
   theme: AppTheme;
@@ -77,6 +93,8 @@ interface ClientPortalProps {
   initialWalletSubTab?: 'balances' | 'ledger' | 'qrcards';
   stripeReturnInfo?: { outcome: 'success' | 'cancel'; topupId: string } | null;
   onDismissStripeReturn?: () => void;
+  stripeCheckoutReturn?: StripeCheckoutReturnInfo | null;
+  onDismissStripeCheckoutReturn?: () => void;
   catalogFromCache?: boolean;
   forceLiveVerification?: boolean;
   platformHasMore?: Record<string, boolean>;
@@ -126,6 +144,8 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
   initialWalletSubTab = 'balances',
   stripeReturnInfo = null,
   onDismissStripeReturn,
+  stripeCheckoutReturn = null,
+  onDismissStripeCheckoutReturn,
   catalogFromCache = false,
   forceLiveVerification = false,
   platformHasMore,
@@ -160,6 +180,48 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
   const [selectedProduct, setSelectedProduct] = useState<PublicCatalogItem | null>(null);
   const [initialReceiptOrderId, setInitialReceiptOrderId] = useState<string | null>(null);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [stripeCheckoutStatus, setStripeCheckoutStatus] =
+    useState<StripeReturnStatusResponse | null>(null);
+  const [stripeCheckoutLoading, setStripeCheckoutLoading] = useState(false);
+
+  useEffect(() => {
+    if (!stripeCheckoutReturn) {
+      setStripeCheckoutStatus(null);
+      return;
+    }
+    let cancelled = false;
+    setStripeCheckoutLoading(true);
+    void fetchStripeReturnStatus({
+      sessionId: stripeCheckoutReturn.sessionId || undefined,
+      txRef: stripeCheckoutReturn.txRef || undefined,
+      outcome: stripeCheckoutReturn.outcome,
+    })
+      .then((res) => {
+        if (!cancelled) setStripeCheckoutStatus(res);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setStripeCheckoutStatus({
+            verificationStatus:
+              stripeCheckoutReturn.outcome === 'cancel'
+                ? 'CANCELLED'
+                : 'PENDING_ADMIN_VERIFICATION',
+            internalRef: stripeCheckoutReturn.txRef || null,
+            flow: stripeCheckoutReturn.flow,
+            sessionId: stripeCheckoutReturn.sessionId || null,
+            manualVerificationRequired: true,
+            walletCredited: false,
+            hexzTriggered: false,
+          });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setStripeCheckoutLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [stripeCheckoutReturn]);
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -461,7 +523,113 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6">
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
+        {stripeCheckoutReturn && (
+          <div
+            role="status"
+            data-testid="stripe-checkout-return-banner"
+            className={`rounded-xl border p-4 text-xs flex flex-wrap items-start justify-between gap-4 ${
+              stripeCheckoutReturn.outcome === 'cancel' ||
+              stripeCheckoutStatus?.verificationStatus === 'CANCELLED' ||
+              stripeCheckoutStatus?.verificationStatus === 'EXPIRED'
+                ? 'bg-rose-500/10 border-rose-500/35 text-rose-900 dark:text-rose-200'
+                : 'bg-amber-500/10 border-amber-500/40 text-amber-950 dark:text-amber-100'
+            }`}
+          >
+            <div className="space-y-1.5 max-w-3xl">
+              <div className="font-bold text-sm flex items-center gap-2">
+                {stripeCheckoutLoading ? (
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                ) : stripeCheckoutReturn.outcome === 'cancel' ||
+                  stripeCheckoutStatus?.verificationStatus === 'CANCELLED' ? (
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Clock className="w-4 h-4 shrink-0" />
+                )}
+                <span>
+                  {stripeCheckoutReturn.outcome === 'cancel' ||
+                  stripeCheckoutStatus?.verificationStatus === 'CANCELLED'
+                    ? t(lang, 'stripeReturnCancelBannerTitle')
+                    : t(lang, 'stripeReturnSuccessBannerTitle')}
+                </span>
+              </div>
+              <p className="leading-relaxed opacity-95">
+                {stripeCheckoutReturn.outcome === 'cancel' ||
+                stripeCheckoutStatus?.verificationStatus === 'CANCELLED'
+                  ? t(lang, 'stripeReturnCancelled')
+                  : t(lang, 'stripeReturnPendingManual')}
+              </p>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] opacity-90">
+                {(stripeCheckoutStatus?.internalRef || stripeCheckoutReturn.txRef) && (
+                  <span>
+                    Réf: <strong>{stripeCheckoutStatus?.internalRef || stripeCheckoutReturn.txRef}</strong>
+                  </span>
+                )}
+                {(stripeCheckoutStatus?.stripeMode || stripeCheckoutReturn.sessionId.startsWith('cs_test_')) && (
+                  <span>
+                    Mode:{' '}
+                    <strong>
+                      {(stripeCheckoutStatus?.stripeMode ||
+                        (stripeCheckoutReturn.sessionId.startsWith('cs_live_') ? 'live' : 'test')
+                      ).toUpperCase()}
+                    </strong>
+                  </span>
+                )}
+                {stripeCheckoutStatus?.paymentStatus && (
+                  <span>
+                    Stripe: <strong>{stripeCheckoutStatus.paymentStatus}</strong>
+                  </span>
+                )}
+                {typeof stripeCheckoutStatus?.amountUsd === 'number' &&
+                  stripeCheckoutStatus.amountUsd > 0 && (
+                    <span>
+                      Total: <strong>${stripeCheckoutStatus.amountUsd.toFixed(2)} USD</strong>
+                    </span>
+                  )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {stripeCheckoutReturn.outcome !== 'cancel' && (
+                <button
+                  type="button"
+                  disabled={stripeCheckoutLoading}
+                  onClick={async () => {
+                    setStripeCheckoutLoading(true);
+                    try {
+                      const next = await fetchStripeReturnStatus({
+                        sessionId: stripeCheckoutReturn.sessionId || undefined,
+                        txRef: stripeCheckoutReturn.txRef || undefined,
+                        outcome: stripeCheckoutReturn.outcome,
+                      });
+                      setStripeCheckoutStatus(next);
+                    } catch {
+                      // Keep existing state safely
+                    } finally {
+                      setStripeCheckoutLoading(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/80 dark:bg-zinc-900 border border-current/25 font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${stripeCheckoutLoading ? 'animate-spin' : ''}`}
+                  />
+                  <span>{t(lang, 'stripeRefreshStatusBtn')}</span>
+                </button>
+              )}
+              {onDismissStripeCheckoutReturn && (
+                <button
+                  type="button"
+                  onClick={onDismissStripeCheckoutReturn}
+                  className="px-2.5 py-1.5 rounded-lg underline cursor-pointer font-semibold"
+                >
+                  {lang === 'es' ? 'Cerrar' : 'Fermer'}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {activeTab === 'home' && (
           <ClientHomeView
             lang={lang}

@@ -437,20 +437,97 @@
     },
     "StripePaymentConfig": {
       "title": "StripePaymentConfig",
-      "description": "Server-managed Stripe Checkout configuration written exclusively by Admin SDK.",
+      "description": "Admin-managed Stripe Checkout fee and payment method configuration.",
       "type": "object",
       "properties": {
         "active": { "type": "boolean" },
         "feePercent": { "type": "number" },
         "feeFixedUsd": { "type": "number" },
+        "cryptoFeePercent": { "type": "number" },
+        "cryptoFeeFixedUsd": { "type": "number" },
+        "enableCryptoUsdc": { "type": "boolean" },
         "minUsd": { "type": "number" },
         "maxUsd": { "type": "number" },
         "minFeeUsd": { "type": "number" },
         "maxFeeUsd": { "type": "number" },
         "adaptivePricingEnabled": { "type": "boolean" },
+        "updatedBy": { "type": "string", "maxLength": 254 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["active", "feePercent", "feeFixedUsd", "minUsd", "maxUsd", "adaptivePricingEnabled"]
+      "required": ["active", "feePercent", "feeFixedUsd", "minUsd", "maxUsd", "adaptivePricingEnabled", "updatedAt"]
+    },
+    "StripeTransaction": {
+      "title": "StripeTransaction",
+      "description": "Stripe Checkout transactions (wallet top-ups, direct client orders, and guest orders) verified manually by Admin.",
+      "type": "object",
+      "properties": {
+        "internalRef": { "type": "string", "minLength": 3, "maxLength": 64 },
+        "flow": { "type": "string", "enum": ["wallet_topup", "client_product", "guest_product"] },
+        "stripeMode": { "type": "string", "enum": ["test", "live"] },
+        "livemode": { "type": "boolean" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "isGuest": { "type": "boolean" },
+        "customerEmail": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "catalogItemId": { "type": "string", "maxLength": 128 },
+        "brand": { "type": "string", "maxLength": 80 },
+        "productName": { "type": "string", "maxLength": 140 },
+        "region": { "type": "string", "maxLength": 80 },
+        "hexzProductId": { "type": "string", "maxLength": 128 },
+        "quantity": { "type": "integer" },
+        "unitPrice": { "type": "number" },
+        "promoCode": { "type": "string", "maxLength": 40 },
+        "discountAmount": { "type": "number" },
+        "targetPayloadJson": { "type": "string", "maxLength": 500 },
+        "giftMessage": { "type": "string", "maxLength": 140 },
+        "requestedCurrency": { "type": "string", "enum": ["HTG", "DOP", "USD"] },
+        "requestedAmount": { "type": "number" },
+        "usdReferenceAmount": { "type": "number" },
+        "appliedDopPerUsd": { "type": "number" },
+        "appliedHtgPerUsd": { "type": "number" },
+        "paymentMethodChoice": { "type": "string", "enum": ["card", "crypto"] },
+        "estimatedFeeUsd": { "type": "number" },
+        "totalChargeUsd": { "type": "number" },
+        "stripeSessionId": { "type": "string", "maxLength": 160 },
+        "stripePaymentIntentId": { "type": "string", "maxLength": 160 },
+        "stripeChargeId": { "type": "string", "maxLength": 160 },
+        "stripePaymentStatus": { "type": "string", "maxLength": 40 },
+        "stripeSessionStatus": { "type": "string", "maxLength": 40 },
+        "paymentMethodUsed": { "type": "string", "maxLength": 80 },
+        "paidCurrency": { "type": "string", "maxLength": 16 },
+        "paidAmount": { "type": "number" },
+        "presentmentCurrency": { "type": "string", "maxLength": 16 },
+        "presentmentAmount": { "type": "number" },
+        "settlementCurrency": { "type": "string", "maxLength": 16 },
+        "realStripeFeeUsd": { "type": "number" },
+        "conversionFeeUsd": { "type": "number" },
+        "netMerchantUsd": { "type": "number" },
+        "exchangeRate": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["EN_ATTENTE_PAIEMENT", "EN_ATTENTE_VERIF", "VERIFIE_STRIPE", "APPROUVE", "REJETE", "ANNULE", "EXPIRE", "ECHEC", "REMBOURSE"]
+        },
+        "verificationMessage": { "type": "string", "maxLength": 300 },
+        "adminNote": { "type": "string", "maxLength": 300 },
+        "verifiedAtIso": { "type": "string", "maxLength": 64 },
+        "approvedByEmail": { "type": "string", "maxLength": 254 },
+        "approvedAtIso": { "type": "string", "maxLength": 64 },
+        "testModeSimulated": { "type": "boolean" },
+        "walletCredited": { "type": "boolean" },
+        "creditedLedgerId": { "type": "string", "maxLength": 128 },
+        "hexzTriggered": { "type": "boolean" },
+        "createdOrderId": { "type": "string", "maxLength": 128 },
+        "createdHexzOrderId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "internalRef", "flow", "stripeMode", "livemode", "ownerUid", "isGuest",
+        "customerEmail", "customerName", "requestedCurrency", "requestedAmount",
+        "usdReferenceAmount", "paymentMethodChoice", "estimatedFeeUsd", "totalChargeUsd",
+        "stripeSessionId", "status", "testModeSimulated", "walletCredited",
+        "hexzTriggered", "createdAt", "updatedAt"
+      ]
     },
     "StripeEvent": {
       "title": "StripeEvent",
@@ -470,7 +547,7 @@
     },
     "ClientOrder": {
       "title": "ClientOrder",
-      "description": "Customer storefront purchase paid via wallet with automatic HEXZ or manual fulfillment.",
+      "description": "Customer storefront purchase paid via wallet or verified Stripe Checkout with HEXZ or manual fulfillment.",
       "type": "object",
       "properties": {
         "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
@@ -489,7 +566,7 @@
         "discountAmount": { "type": "number" },
         "totalAmount": { "type": "number" },
         "saleCurrency": { "type": "string", "enum": ["HTG", "DOP", "USD"] },
-        "paymentMethod": { "type": "string", "enum": ["WALLET"] },
+        "paymentMethod": { "type": "string", "enum": ["WALLET", "STRIPE"] },
         "paymentStatus": { "type": "string", "enum": ["PAYE", "ANNULE", "REMBOURSE"] },
         "fulfillmentStatus": { "type": "string", "enum": ["EN_ATTENTE", "EN_COURS", "LIVRE", "ECHEC"] },
         "hexzOrderId": { "type": "string", "maxLength": 128 },
@@ -646,7 +723,11 @@
     },
     "/paymentConfig/{configId}": {
       "schema": { "$ref": "#/entities/StripePaymentConfig" },
-      "description": "Admin-only Stripe payment gateway configuration (Admin get only; client writes forbidden)."
+      "description": "Admin-only Stripe payment gateway configuration."
+    },
+    "/stripeTransactions/{txId}": {
+      "schema": { "$ref": "#/entities/StripeTransaction" },
+      "description": "Stripe Checkout transactions pending or verified manually by Admin."
     },
     "/stripeEvents/{eventId}": {
       "schema": { "$ref": "#/entities/StripeEvent" },

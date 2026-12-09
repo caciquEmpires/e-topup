@@ -1760,7 +1760,7 @@ export function subscribeClientOrders(
           saleCurrency: (WALLET_CURRENCIES.includes(d.saleCurrency as WalletCurrency)
             ? d.saleCurrency
             : 'USD') as WalletCurrency,
-          paymentMethod: 'WALLET',
+          paymentMethod: d.paymentMethod === 'STRIPE' ? 'STRIPE' : 'WALLET',
           paymentStatus:
             d.paymentStatus === 'ANNULE'
               ? 'ANNULE'
@@ -3682,10 +3682,13 @@ export async function createStripeCheckoutSession(
   params: {
     currency: WalletCurrency;
     creditAmount: number;
+    paymentMethodChoice?: 'card' | 'crypto';
     idempotencyKey: string;
     clientName?: string;
   }
 ): Promise<{
+  txId?: string;
+  internalRef?: string;
   depositId: string;
   sessionId: string;
   url: string | null;
@@ -3695,10 +3698,138 @@ export async function createStripeCheckoutSession(
     body: {
       currency: params.currency,
       creditAmount: params.creditAmount,
+      paymentMethodChoice: params.paymentMethodChoice ?? 'card',
       idempotencyKey: params.idempotencyKey,
       clientName: params.clientName,
     },
   });
+}
+
+export async function createStripeProductCheckoutSession(
+  user: User,
+  params: {
+    catalogItemId: string;
+    quantity: number;
+    saleCurrency: WalletCurrency;
+    promoCode?: string;
+    targetPayload?: Record<string, string>;
+    giftMessage?: string;
+    paymentMethodChoice?: 'card' | 'crypto';
+    idempotencyKey: string;
+    clientName?: string;
+  }
+): Promise<{
+  txId: string;
+  internalRef: string;
+  sessionId: string;
+  url: string | null;
+}> {
+  return callAuthenticatedJsonApi(user, '/api/stripe/product-checkout-session', {
+    method: 'POST',
+    body: {
+      catalogItemId: params.catalogItemId,
+      quantity: params.quantity,
+      saleCurrency: params.saleCurrency,
+      promoCode: params.promoCode || undefined,
+      targetPayload: params.targetPayload,
+      giftMessage: params.giftMessage || undefined,
+      paymentMethodChoice: params.paymentMethodChoice ?? 'card',
+      idempotencyKey: params.idempotencyKey,
+      clientName: params.clientName,
+    },
+  });
+}
+
+export async function createGuestStripeCheckoutSession(params: {
+  guestEmail: string;
+  guestName?: string;
+  catalogItemId: string;
+  quantity: number;
+  saleCurrency: WalletCurrency;
+  targetPayload?: Record<string, string>;
+  giftMessage?: string;
+  paymentMethodChoice?: 'card' | 'crypto';
+  idempotencyKey: string;
+}): Promise<{
+  txId: string;
+  internalRef: string;
+  sessionId: string;
+  url: string | null;
+}> {
+  const res = await fetch('/api/stripe/guest/checkout-session', {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      guestEmail: params.guestEmail,
+      guestName: params.guestName || undefined,
+      catalogItemId: params.catalogItemId,
+      quantity: params.quantity,
+      saleCurrency: params.saleCurrency,
+      targetPayload: params.targetPayload,
+      giftMessage: params.giftMessage || undefined,
+      paymentMethodChoice: params.paymentMethodChoice ?? 'card',
+      idempotencyKey: params.idempotencyKey,
+    }),
+  });
+  const text = await res.text();
+  let json: Record<string, unknown> | null = null;
+  try {
+    json = text ? (JSON.parse(text) as Record<string, unknown>) : null;
+  } catch {
+    json = null;
+  }
+  if (!res.ok) {
+    const errMsg =
+      typeof json?.error === 'string' && json.error.trim()
+        ? json.error.trim()
+        : `Erreur serveur (${res.status})`;
+    throw new Error(errMsg);
+  }
+  return (json ?? {}) as {
+    txId: string;
+    internalRef: string;
+    sessionId: string;
+    url: string | null;
+  };
+}
+
+export interface StripeReturnStatusResponse {
+  verificationStatus: 'CANCELLED' | 'EXPIRED' | 'PENDING_ADMIN_VERIFICATION' | 'UNPAID';
+  internalRef: string | null;
+  flow?: 'wallet_topup' | 'client_product' | 'guest_product' | null;
+  stripeMode?: 'test' | 'live';
+  livemode?: boolean;
+  sessionId: string | null;
+  stripeStatus?: string;
+  paymentStatus?: string;
+  amountUsd?: number;
+  manualVerificationRequired: boolean;
+  walletCredited: boolean;
+  hexzTriggered: boolean;
+}
+
+export async function fetchStripeReturnStatus(params: {
+  sessionId?: string;
+  txRef?: string;
+  outcome?: 'success' | 'cancel';
+}): Promise<StripeReturnStatusResponse> {
+  const qs = new URLSearchParams();
+  if (params.sessionId) qs.set('session_id', params.sessionId);
+  if (params.txRef) qs.set('tx_ref', params.txRef);
+  if (params.outcome) qs.set('outcome', params.outcome);
+  const res = await fetch(`/api/stripe/return-status?${qs.toString()}`, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+  });
+  const text = await res.text();
+  const json = text ? (JSON.parse(text) as StripeReturnStatusResponse & { error?: string }) : null;
+  if (!res.ok || !json) {
+    throw new Error(json?.error || `Erreur lecture retour Stripe (${res.status})`);
+  }
+  return json;
 }
 
 export async function fetchStripeTopupStatus(
@@ -3728,6 +3859,57 @@ export async function fetchAdminStripeOverview(user: User): Promise<StripeAdminO
   return callAuthenticatedJsonApi<StripeAdminOverview>(user, '/api/admin/stripe/overview');
 }
 
+export async function fetchAdminStripeTransactions(user: User): Promise<{
+  transactions: import('../types/client').StripeTransaction[];
+  mode: 'test' | 'live';
+}> {
+  return callAuthenticatedJsonApi(user, '/api/admin/stripe/transactions');
+}
+
+export async function verifyAdminStripeTransaction(
+  user: User,
+  params: { txId?: string; sessionId?: string }
+): Promise<{
+  ok: boolean;
+  unchanged?: boolean;
+  message: string;
+  tx: import('../types/client').StripeTransaction;
+}> {
+  return callAuthenticatedJsonApi(user, '/api/admin/stripe/verify-session', {
+    method: 'POST',
+    body: params,
+  });
+}
+
+export async function approveAdminStripeTransaction(
+  user: User,
+  params: { txId: string; adminNote?: string }
+): Promise<{
+  ok: boolean;
+  simulated: boolean;
+  message: string;
+  tx: import('../types/client').StripeTransaction;
+}> {
+  return callAuthenticatedJsonApi(user, '/api/admin/stripe/approve', {
+    method: 'POST',
+    body: params,
+  });
+}
+
+export async function rejectAdminStripeTransaction(
+  user: User,
+  params: { txId: string; adminNote?: string }
+): Promise<{
+  ok: boolean;
+  message: string;
+  tx: import('../types/client').StripeTransaction;
+}> {
+  return callAuthenticatedJsonApi(user, '/api/admin/stripe/reject', {
+    method: 'POST',
+    body: params,
+  });
+}
+
 export async function saveAdminStripeConfig(
   user: User,
   config: StripePaymentConfig
@@ -3742,4 +3924,5 @@ export async function saveAdminStripeConfig(
   );
   return res.config;
 }
+
 

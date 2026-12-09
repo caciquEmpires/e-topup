@@ -37,12 +37,14 @@ import {
 } from 'lucide-react';
 import { db } from '../../firebase';
 import {
+  approveAdminStripeTransaction,
   approveClientDepositAtomic,
   approveClientRefundAtomic,
   deletePublicCatalogItemAdmin,
   fetchAdminStripeOverview,
   rebuildPublicPlatformsAdmin,
   rebuildPublicPlatformsIndexOnlyAdmin,
+  rejectAdminStripeTransaction,
   recalculateNonCustomPricesAdmin,
   rejectClientDepositAdmin,
   sanitizeId,
@@ -55,6 +57,7 @@ import {
   updateClientAccountStatusAdmin,
   updateClientOrderManualFulfillAdmin,
   upsertPublicCatalogItemAdmin,
+  verifyAdminStripeTransaction,
 } from '../../services/clientFirestore';
 import type {
   ActiveCatalogCategory,
@@ -71,6 +74,7 @@ import type {
   StoreSettings,
   StripeAdminOverview,
   StripePaymentConfig,
+  StripeTransaction,
   WalletCurrency,
 } from '../../types/client';
 import {
@@ -286,7 +290,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
   const [methodAccountDrafts, setMethodAccountDrafts] = useState<Record<string, string>>({});
   const [savingMethodId, setSavingMethodId] = useState<string | null>(null);
 
-  // Stripe Admin Overview & Configuration
+  // Stripe Admin Overview, Transactions & Configuration
   const [stripeOverview, setStripeOverview] = useState<StripeAdminOverview | null>(null);
   const [stripeLoading, setStripeLoading] = useState(false);
   const [stripeLoadError, setStripeLoadError] = useState<string | null>(null);
@@ -295,6 +299,13 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
   });
   const [stripeConfigDirty, setStripeConfigDirty] = useState(false);
   const [savingStripeConfig, setSavingStripeConfig] = useState(false);
+  const [stripeTxFilter, setStripeTxFilter] = useState<
+    'all' | 'pending' | 'verified' | 'approved' | 'rejected' | 'test' | 'live'
+  >('all');
+  const [stripeTxNotes, setStripeTxNotes] = useState<Record<string, string>>({});
+  const [stripeActionTxId, setStripeActionTxId] = useState<string | null>(null);
+  const [manualVerifySessionId, setManualVerifySessionId] = useState('');
+  const [verifyingManualSession, setVerifyingManualSession] = useState(false);
 
   const loadStripeOverview = async (force = false) => {
     if (stripeLoading && !force) return;
@@ -312,6 +323,18 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
     } finally {
       setStripeLoading(false);
     }
+  };
+
+  const applyUpdatedStripeTx = (updatedTx: StripeTransaction) => {
+    setStripeOverview((prev) => {
+      if (!prev) return prev;
+      const existing = prev.transactions ?? [];
+      const found = existing.some((t) => t.id === updatedTx.id);
+      const nextTxs = found
+        ? existing.map((t) => (t.id === updatedTx.id ? updatedTx : t))
+        : [updatedTx, ...existing];
+      return { ...prev, transactions: nextTxs };
+    });
   };
 
   useEffect(() => {
@@ -1835,22 +1858,396 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
         </div>
       )}
 
-      {/* SUB-TAB: CLIENT DEPOSITS QUEUE */}
+      {/* SUB-TAB: CLIENT DEPOSITS & STRIPE VERIFICATION QUEUE */}
       {subTab === 'deposits' && (
-        <div className="bg-white dark:bg-[#111216] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-3">
-          {stripeOverview && !stripeOverview.status.adminFirestoreReady && (
-            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs flex items-start gap-2">
-              <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
-              <div>
-                <p className="font-semibold">
-                  Passerelle Stripe Checkout bloquée côté serveur (7 PERMISSION_DENIED IAM)
-                </p>
-                <p className="text-[11px] opacity-90">
-                  Les webhooks Stripe ne peuvent pas encore enregistrer de crédits dans Firestore tant que le compte de service serveur n’a pas l’autorisation Firestore. Les dépôts manuels restent 100 % opérationnels.
-                </p>
+        <div className="space-y-6">
+          {/* Stripe Checkout Manual Verification & Approval Queue */}
+          <div className="bg-white dark:bg-[#111216] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center">
+                  <CreditCard className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="font-display text-base font-bold text-zinc-950 dark:text-white">
+                    Transactions Stripe Checkout — Vérification API & Validation manuelle
+                  </h2>
+                  <p className="text-[11px] text-zinc-500">
+                    Vérifiez d’abord la session sur Stripe, puis approuvez explicitement. En mode{' '}
+                    <strong>TEST</strong>, toute approbation reste simulée sans crédit réel ni appel HEXZ.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {stripeOverview && (
+                  <span
+                    className={`px-2.5 py-1 rounded border font-mono text-[11px] font-bold ${
+                      stripeOverview.status.mode === 'live'
+                        ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                        : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30'
+                    }`}
+                  >
+                    MODE {stripeOverview.status.mode.toUpperCase()}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  disabled={stripeLoading}
+                  onClick={() => void loadStripeOverview(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-semibold hover:border-amber-500 cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${stripeLoading ? 'animate-spin' : ''}`} />
+                  <span>Actualiser Stripe</span>
+                </button>
               </div>
             </div>
-          )}
+
+            {stripeLoadError && (
+              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs">
+                {stripeLoadError}
+              </div>
+            )}
+
+            {/* Quick import / verify by Checkout Session ID */}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const sid = manualVerifySessionId.trim();
+                if (!sid) return;
+                setVerifyingManualSession(true);
+                try {
+                  const res = await verifyAdminStripeTransaction(user, { sessionId: sid });
+                  applyUpdatedStripeTx(res.tx);
+                  setManualVerifySessionId('');
+                  notifyOk(res.message);
+                } catch (err) {
+                  notifyErr(err);
+                } finally {
+                  setVerifyingManualSession(false);
+                }
+              }}
+              className="flex flex-wrap items-center gap-2 p-3 rounded-xl bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800"
+            >
+              <input
+                type="text"
+                placeholder="Importer / vérifier par Session ID Stripe (ex: cs_test_...)"
+                value={manualVerifySessionId}
+                onChange={(e) => setManualVerifySessionId(e.target.value)}
+                className="flex-1 min-w-[240px] bg-white dark:bg-[#111216] border border-zinc-300 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-xs font-mono"
+              />
+              <button
+                type="submit"
+                disabled={verifyingManualSession || !manualVerifySessionId.trim()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 text-zinc-950 text-xs font-semibold hover:bg-amber-400 disabled:opacity-50 cursor-pointer"
+              >
+                {verifyingManualSession ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Search className="w-3.5 h-3.5" />
+                )}
+                <span>Vérifier session Stripe</span>
+              </button>
+            </form>
+
+            {/* Filter tabs */}
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              {(
+                [
+                  { id: 'all', label: 'Toutes' },
+                  { id: 'pending', label: 'À vérifier' },
+                  { id: 'verified', label: 'Vérifiées Stripe' },
+                  { id: 'approved', label: 'Approuvées' },
+                  { id: 'rejected', label: 'Rejetées / Échec' },
+                  { id: 'test', label: 'Mode TEST' },
+                  { id: 'live', label: 'Mode LIVE' },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setStripeTxFilter(f.id)}
+                  className={`px-2.5 py-1 rounded-lg border font-semibold cursor-pointer transition-colors ${
+                    stripeTxFilter === f.id
+                      ? 'bg-amber-500 text-zinc-950 border-amber-500'
+                      : 'bg-zinc-50 dark:bg-[#09090B] border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:border-amber-500/50'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            {(() => {
+              const allTxs = stripeOverview?.transactions ?? [];
+              const filteredTxs = allTxs.filter((tx) => {
+                if (stripeTxFilter === 'pending') {
+                  return tx.status === 'EN_ATTENTE_VERIF' || tx.status === 'EN_ATTENTE_PAIEMENT';
+                }
+                if (stripeTxFilter === 'verified') return tx.status === 'VERIFIE_STRIPE';
+                if (stripeTxFilter === 'approved') return tx.status === 'APPROUVE';
+                if (stripeTxFilter === 'rejected') {
+                  return (
+                    tx.status === 'REJETE' ||
+                    tx.status === 'ANNULE' ||
+                    tx.status === 'EXPIRE' ||
+                    tx.status === 'ECHEC'
+                  );
+                }
+                if (stripeTxFilter === 'test') return tx.stripeMode === 'test';
+                if (stripeTxFilter === 'live') return tx.stripeMode === 'live';
+                return true;
+              });
+
+              if (stripeLoading && allTxs.length === 0) {
+                return (
+                  <div className="py-8 flex items-center justify-center gap-2 text-xs text-zinc-500">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Synchronisation des sessions Stripe Checkout...</span>
+                  </div>
+                );
+              }
+
+              if (filteredTxs.length === 0) {
+                return (
+                  <p className="text-xs text-zinc-500 py-6 text-center">
+                    Aucune transaction Stripe Checkout pour ce filtre.
+                  </p>
+                );
+              }
+
+              return (
+                <div className="space-y-3">
+                  {filteredTxs.map((tx) => {
+                    const isBusy = stripeActionTxId === tx.id;
+                    const isFinal = tx.status === 'APPROUVE' || tx.status === 'REJETE';
+                    const canApprove =
+                      tx.status === 'VERIFIE_STRIPE' && tx.stripePaymentStatus === 'paid';
+                    const flowLabel =
+                      tx.flow === 'wallet_topup'
+                        ? 'Recharge Portefeuille'
+                        : tx.flow === 'guest_product'
+                        ? 'Achat Invité (sans compte)'
+                        : 'Achat Produit Client';
+                    const badgeClass =
+                      tx.status === 'APPROUVE'
+                        ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                        : tx.status === 'VERIFIE_STRIPE'
+                        ? 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/30'
+                        : tx.status === 'EN_ATTENTE_VERIF' || tx.status === 'EN_ATTENTE_PAIEMENT'
+                        ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30'
+                        : 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/30';
+
+                    return (
+                      <div
+                        key={tx.id}
+                        className="p-4 rounded-xl bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 space-y-3 text-xs"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono font-bold text-zinc-950 dark:text-white">
+                                {tx.internalRef}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded border font-mono text-[10px] font-bold ${
+                                  tx.stripeMode === 'live'
+                                    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                                    : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30'
+                                }`}
+                              >
+                                {tx.stripeMode === 'live' ? 'LIVE (Réel)' : 'TEST (Simulé)'}
+                              </span>
+                              <span className="px-2 py-0.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-mono text-[10px]">
+                                {flowLabel}
+                              </span>
+                              <span className={`px-2 py-0.5 rounded border font-mono text-[10px] font-bold ${badgeClass}`}>
+                                {tx.status}
+                              </span>
+                            </div>
+                            <p className="text-zinc-700 dark:text-zinc-300">
+                              <strong>{tx.customerName || (tx.isGuest ? 'Invité' : 'Client')}</strong>{' '}
+                              <span className="font-mono text-zinc-500">({tx.customerEmail})</span>
+                            </p>
+                            {tx.productName && (
+                              <p className="text-zinc-800 dark:text-zinc-200 font-medium">
+                                Produit : {tx.brand ? `${tx.brand} — ` : ''}
+                                {tx.productName} × {tx.quantity || 1}
+                                {tx.region ? ` · ${tx.region}` : ''}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="text-right font-mono space-y-0.5">
+                            <div className="font-bold text-amber-600 dark:text-amber-400">
+                              {formatCurrencyAmount(tx.requestedAmount, tx.requestedCurrency)} (Réf:{' '}
+                              ${tx.usdReferenceAmount.toFixed(2)} USD)
+                            </div>
+                            <div className="text-[11px] text-zinc-500">
+                              Total Checkout : ${tx.totalChargeUsd.toFixed(2)} USD · Méthode:{' '}
+                              {tx.paymentMethodUsed || tx.paymentMethodChoice.toUpperCase()}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-zinc-600 dark:text-zinc-400 pt-1 border-t border-zinc-200 dark:border-zinc-800/80">
+                          <span>Frais est.: ${tx.estimatedFeeUsd.toFixed(2)} USD</span>
+                          {tx.realStripeFeeUsd !== null && (
+                            <span className="text-zinc-900 dark:text-zinc-200">
+                              Frais réels Stripe: <strong>${tx.realStripeFeeUsd.toFixed(2)} USD</strong>
+                            </span>
+                          )}
+                          {tx.netMerchantUsd !== null && (
+                            <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                              Net marchand: ${tx.netMerchantUsd.toFixed(2)} USD
+                            </span>
+                          )}
+                          {tx.presentmentAmount !== null && tx.presentmentCurrency && (
+                            <span>
+                              Payé client: {tx.presentmentAmount} {tx.presentmentCurrency}
+                            </span>
+                          )}
+                          {tx.stripeSessionId && <span>Session: {tx.stripeSessionId}</span>}
+                          {tx.stripePaymentIntentId && <span>PI: {tx.stripePaymentIntentId}</span>}
+                          <span>Stripe payment_status: {tx.stripePaymentStatus || 'unpaid'}</span>
+                        </div>
+
+                        {tx.verificationMessage && (
+                          <p className="text-[11px] text-zinc-600 dark:text-zinc-300">
+                            {tx.verificationMessage}
+                          </p>
+                        )}
+                        {tx.adminNote && (
+                          <p className="text-[11px] text-zinc-500 italic">Note admin : {tx.adminNote}</p>
+                        )}
+
+                        {tx.status === 'APPROUVE' && (
+                          <div className="flex flex-wrap gap-2 font-mono text-[10px]">
+                            {tx.testModeSimulated && (
+                              <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                                Simulation TEST — Aucun crédit réel / Aucune commande HEXZ réelle
+                              </span>
+                            )}
+                            {tx.walletCredited && (
+                              <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                                Portefeuille crédité ({tx.creditedLedgerId || 'OK'})
+                              </span>
+                            )}
+                            {tx.hexzTriggered && (
+                              <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                                Commande HEXZ exécutée ({tx.createdOrderId || 'OK'})
+                              </span>
+                            )}
+                          </div>
+                        )}
+
+                        {!isFinal && (
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <input
+                              type="text"
+                              placeholder="Note admin (optionnel)"
+                              value={stripeTxNotes[tx.id] || ''}
+                              onChange={(e) =>
+                                setStripeTxNotes((p) => ({ ...p, [tx.id]: e.target.value }))
+                              }
+                              className="flex-1 min-w-[180px] bg-white dark:bg-[#111216] border border-zinc-300 dark:border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs"
+                            />
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={async () => {
+                                setStripeActionTxId(tx.id);
+                                try {
+                                  const res = await verifyAdminStripeTransaction(user, {
+                                    txId: tx.id,
+                                    sessionId: tx.stripeSessionId,
+                                  });
+                                  applyUpdatedStripeTx(res.tx);
+                                  notifyOk(res.message);
+                                } catch (err) {
+                                  notifyErr(err);
+                                } finally {
+                                  setStripeActionTxId(null);
+                                }
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300 font-semibold hover:bg-sky-500/20 cursor-pointer disabled:opacity-50"
+                            >
+                              {isBusy ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <RefreshCw className="w-3.5 h-3.5" />
+                              )}
+                              <span>Vérifier sur Stripe</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy || !canApprove}
+                              onClick={async () => {
+                                setStripeActionTxId(tx.id);
+                                try {
+                                  const res = await approveAdminStripeTransaction(user, {
+                                    txId: tx.id,
+                                    adminNote: stripeTxNotes[tx.id] || undefined,
+                                  });
+                                  applyUpdatedStripeTx(res.tx);
+                                  notifyOk(res.message);
+                                } catch (err) {
+                                  notifyErr(err);
+                                } finally {
+                                  setStripeActionTxId(null);
+                                }
+                              }}
+                              title={
+                                canApprove
+                                  ? 'Valider cette transaction'
+                                  : 'Cliquez d’abord sur Vérifier sur Stripe (statut payé requis)'
+                              }
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-500 disabled:opacity-40 cursor-pointer"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>
+                                {tx.stripeMode === 'live'
+                                  ? 'Approuver & Exécuter (LIVE)'
+                                  : 'Approuver (Simulation TEST)'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={async () => {
+                                setStripeActionTxId(tx.id);
+                                try {
+                                  const res = await rejectAdminStripeTransaction(user, {
+                                    txId: tx.id,
+                                    adminNote: stripeTxNotes[tx.id] || undefined,
+                                  });
+                                  applyUpdatedStripeTx(res.tx);
+                                  notifyOk(res.message);
+                                } catch (err) {
+                                  notifyErr(err);
+                                } finally {
+                                  setStripeActionTxId(null);
+                                }
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 text-white font-semibold hover:bg-rose-500 disabled:opacity-40 cursor-pointer"
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                              <span>Rejeter</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+          </div>
+
+          {/* Manual Client Deposits Queue */}
+          <div className="bg-white dark:bg-[#111216] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-3">
+            <h2 className="font-display text-base font-bold text-zinc-950 dark:text-white">
+              Dépôts manuels (MonCash / Natcash / Virement)
+            </h2>
 
           {clientDeposits.length === 0 ? (
             <p className="text-xs text-zinc-500 py-8 text-center">Aucune demande de dépôt client.</p>
@@ -2029,6 +2426,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
             )}
             </>
           )}
+          </div>
         </div>
       )}
 
@@ -2807,10 +3205,11 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                 </div>
                 <div>
                   <h2 className="font-display text-base font-bold text-zinc-950 dark:text-white">
-                    Passerelle Carte Bancaire Stripe Checkout (Mode Test)
+                    Passerelle Stripe Checkout (Carte & USDC) — Mode{' '}
+                    {stripeOverview?.status.mode === 'live' ? 'LIVE' : 'TEST'}
                   </h2>
                   <p className="text-[11px] text-zinc-500">
-                    Configuration stockée dans <code className="font-mono">paymentConfig/stripe</code> et appliquée uniquement côté serveur.
+                    Configuration stockée dans <code className="font-mono">paymentConfig/stripe</code> et indexée publiquement sans clé secrète. Validation administrative manuelle requise.
                   </p>
                 </div>
               </div>
@@ -2855,21 +3254,21 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                   </span>
                 </div>
                 <div className="p-2.5 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
-                  <span className="text-zinc-500">STRIPE_SECRET_KEY</span>
+                  <span className="text-zinc-500">Clé secrète</span>
                   <span className={stripeOverview.secretConfigured ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-amber-600 dark:text-amber-400 font-bold'}>
                     {stripeOverview.secretConfigured ? 'CONFIGURÉE' : 'MANQUANTE'}
                   </span>
                 </div>
                 <div className="p-2.5 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
-                  <span className="text-zinc-500">WEBHOOK_SECRET</span>
-                  <span className={stripeOverview.webhookSecretConfigured ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-amber-600 dark:text-amber-400 font-bold'}>
-                    {stripeOverview.webhookSecretConfigured ? 'CONFIGURÉ' : 'MANQUANT'}
+                  <span className="text-zinc-500">Clé publique</span>
+                  <span className={stripeOverview.publishableKeyConfigured ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-zinc-500 font-bold'}>
+                    {stripeOverview.publishableKeyConfigured ? 'CONFIGURÉE' : 'OPTIONNELLE'}
                   </span>
                 </div>
                 <div className="p-2.5 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
-                  <span className="text-zinc-500">Firestore Admin</span>
+                  <span className="text-zinc-500">Validation Admin REST</span>
                   <span className={stripeOverview.status.adminFirestoreReady ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-rose-500 font-bold'}>
-                    {stripeOverview.status.adminFirestoreReady ? 'PRÊT' : 'PERMISSION_DENIED'}
+                    {stripeOverview.status.adminFirestoreReady ? 'PRÊT (Starter Tier)' : 'INDISPONIBLE'}
                   </span>
                 </div>
               </div>
@@ -2878,20 +3277,11 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
             {stripeOverview &&
               (!stripeOverview.status.adminFirestoreReady ||
                 !stripeOverview.secretConfigured ||
-                !stripeOverview.webhookSecretConfigured ||
                 !stripeOverview.modeValid) && (
                 <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-200 space-y-1">
                   <div className="flex items-center gap-2 font-semibold">
-                    {stripeOverview.status.adminFirestoreReady ? (
-                      <ShieldCheck className="w-4 h-4 shrink-0" />
-                    ) : (
-                      <ShieldAlert className="w-4 h-4 shrink-0" />
-                    )}
-                    <span>
-                      {stripeOverview.status.adminFirestoreReady
-                        ? 'Prérequis serveur à compléter avant paiement réel'
-                        : 'Limitation Firebase Starter Tier gratuit (Stripe webhook serveur indisponible)'}
-                    </span>
+                    <ShieldAlert className="w-4 h-4 shrink-0" />
+                    <span>Prérequis serveur Stripe à compléter</span>
                   </div>
                   {stripeOverview.adminFirestoreError && (
                     <p className="text-[11px]">{stripeOverview.adminFirestoreError}</p>
@@ -2902,10 +3292,10 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                 </div>
               )}
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div>
                 <label className="block font-semibold mb-1" htmlFor="stripe-fee-percent">
-                  Frais client (%)
+                  Frais Carte (%)
                 </label>
                 <input
                   id="stripe-fee-percent"
@@ -2926,7 +3316,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
               </div>
               <div>
                 <label className="block font-semibold mb-1" htmlFor="stripe-fee-fixed">
-                  Frais fixe (USD)
+                  Frais fixe Carte (USD)
                 </label>
                 <input
                   id="stripe-fee-fixed"
@@ -2940,6 +3330,48 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                     setStripeConfigDraft((p) => ({
                       ...p,
                       feeFixedUsd: Math.max(0, Number(e.target.value) || 0),
+                    }));
+                  }}
+                  className="w-full bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1" htmlFor="stripe-crypto-fee-percent">
+                  Frais USDC (%)
+                </label>
+                <input
+                  id="stripe-crypto-fee-percent"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="25"
+                  value={stripeConfigDraft.cryptoFeePercent}
+                  onChange={(e) => {
+                    setStripeConfigDirty(true);
+                    setStripeConfigDraft((p) => ({
+                      ...p,
+                      cryptoFeePercent: Math.max(0, Number(e.target.value) || 0),
+                    }));
+                  }}
+                  className="w-full bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1" htmlFor="stripe-crypto-fee-fixed">
+                  Frais fixe USDC (USD)
+                </label>
+                <input
+                  id="stripe-crypto-fee-fixed"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="50"
+                  value={stripeConfigDraft.cryptoFeeFixedUsd}
+                  onChange={(e) => {
+                    setStripeConfigDirty(true);
+                    setStripeConfigDraft((p) => ({
+                      ...p,
+                      cryptoFeeFixedUsd: Math.max(0, Number(e.target.value) || 0),
                     }));
                   }}
                   className="w-full bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 font-mono"
@@ -3048,6 +3480,21 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
+                    checked={stripeConfigDraft.enableCryptoUsdc}
+                    onChange={(e) => {
+                      setStripeConfigDirty(true);
+                      setStripeConfigDraft((p) => ({
+                        ...p,
+                        enableCryptoUsdc: e.target.checked,
+                      }));
+                    }}
+                  />
+                  <span className="font-semibold">Activer USDC / Crypto dans Stripe Checkout</span>
+                </label>
+
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
                     checked={stripeConfigDraft.adaptivePricingEnabled}
                     onChange={(e) => {
                       setStripeConfigDirty(true);
@@ -3070,9 +3517,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                     const saved = await saveAdminStripeConfig(user, stripeConfigDraft);
                     setStripeConfigDraft(saved);
                     setStripeConfigDirty(false);
-                    setStripeOverview((prev) =>
-                      prev ? { ...prev, config: saved } : prev
-                    );
+                    await loadStripeOverview(true);
                     await onStorefrontMutated?.();
                     notifyOk('Configuration passerelle Stripe enregistrée dans paymentConfig/stripe.');
                   } catch (err) {

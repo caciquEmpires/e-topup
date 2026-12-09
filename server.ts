@@ -32,7 +32,9 @@ import {
   buildFirestorePatchCommitBody,
   decodeFirestoreFields,
 } from './src/utils/firestoreRest.ts';
+import { resolveStripeKeysFromEnv } from './src/utils/stripeTopup.ts';
 import { FirestoreAdminStripeStore } from './src/server/firestoreAdminStripeStore.ts';
+import { StarterTierFirestoreStripeStore } from './src/server/stripeRestStore.ts';
 import { createStripeApiRouter, createStripeWebhookHandler } from './src/server/stripeRouter.ts';
 
 const PORT = Number(process.env.PORT || 3000);
@@ -71,6 +73,7 @@ const firebaseAdminApp = firebaseProjectId
 interface AuthenticatedAdminRequest extends Request {
   adminEmail?: string;
   adminUid?: string;
+  adminToken?: string;
 }
 
 interface AuthenticatedUserRequest extends Request {
@@ -123,6 +126,7 @@ async function requireVerifiedAdmin(
     }
     req.adminEmail = email;
     req.adminUid = decoded.uid;
+    req.adminToken = idToken;
     next();
   } catch {
     res.status(401).json({
@@ -561,6 +565,9 @@ async function startServer() {
   const stripeStore = firebaseAdminApp
     ? new FirestoreAdminStripeStore(firebaseAdminApp, firebaseDatabaseId)
     : null;
+  const stripeRestStore = firebaseProjectId
+    ? new StarterTierFirestoreStripeStore(firebaseProjectId, firebaseDatabaseId)
+    : null;
 
   // Webhook Stripe DOIT être monté AVANT express.json() pour conserver le Buffer brut
   if (stripeStore) {
@@ -582,13 +589,86 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  if (stripeStore) {
+  if (stripeStore || stripeRestStore) {
     app.use(
       '/api',
       createStripeApiRouter({
         store: stripeStore,
+        txStore: stripeRestStore,
         requireVerifiedUser,
         requireVerifiedAdmin,
+        triggerLiveHexzOrder: async ({
+          orderId,
+          ownerUid,
+          hexzProductId,
+          quantity,
+          targetPayload,
+          giftMessage,
+        }) => {
+          const runtimeMode = resolveStripeKeysFromEnv(process.env).mode;
+          if (runtimeMode !== 'live') {
+            return {
+              fulfillmentStatus: 'EN_ATTENTE',
+              fulfillmentError: 'Mode TEST actif : aucun appel réel vers HEXZ autorisé.',
+            };
+          }
+          const hexzPayload: Record<string, unknown> = {
+            items: [
+              {
+                catalog_item_id: hexzProductId,
+                quantity,
+                ...(targetPayload ? { target_payload: targetPayload } : {}),
+                ...(giftMessage ? { gift_message: giftMessage } : {}),
+              },
+            ],
+            on_failure: 'refund',
+            note: buildHexzOrderNote(ownerUid || 'guest', orderId),
+          };
+          const createdRes = await callHexzApi(
+            'POST',
+            '/api/v1/orders',
+            hexzPayload,
+            `etp-st-${orderId}`.slice(0, 64)
+          );
+          if (!createdRes.ok || !createdRes.data) {
+            return {
+              fulfillmentStatus: 'ECHEC',
+              fulfillmentError: (
+                createdRes.errorMessage || 'Livraison automatique HEXZ refusée.'
+              ).slice(0, 290),
+            };
+          }
+          const createdOrder = normalizeHexzOrder(createdRes.data);
+          if (
+            createdOrder &&
+            (createdOrder.status === 'confirmed' || createdOrder.status === 'processing')
+          ) {
+            await new Promise((resolve) => setTimeout(resolve, 450));
+          }
+          const lookupId = createdOrder?.id || createdOrder?.referenceCode || '';
+          const hydrated = lookupId ? await fetchHexzOrderWithCodes(lookupId) : null;
+          const finalHexz = hydrated?.ok && hydrated.order ? hydrated.order : createdOrder;
+          const allCodes = finalHexz
+            ? finalHexz.codes.length > 0
+              ? finalHexz.codes
+              : finalHexz.items.flatMap((line) => line.codes)
+            : [];
+          const nextStatus =
+            finalHexz?.status === 'completed' || finalHexz?.status === 'partially_completed'
+              ? 'LIVRE'
+              : finalHexz?.status === 'failed' ||
+                finalHexz?.status === 'cancelled' ||
+                finalHexz?.status === 'refunded'
+              ? 'ECHEC'
+              : 'EN_COURS';
+          return {
+            hexzOrderId: finalHexz?.id || '',
+            hexzReferenceCode: finalHexz?.referenceCode || '',
+            deliveredCodes: allCodes.slice(0, 50),
+            fulfillmentStatus: nextStatus,
+            fulfillmentError: (finalHexz?.statusReasonMessage || '').slice(0, 290),
+          };
+        },
       })
     );
   }

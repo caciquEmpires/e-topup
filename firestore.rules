@@ -545,7 +545,7 @@ service cloud.firestore {
         && isNonNegNum(data.discountAmount)
         && isNonNegNum(data.totalAmount)
         && isValidWalletCurrency(data.saleCurrency)
-        && data.paymentMethod == 'WALLET'
+        && data.paymentMethod in ['WALLET', 'STRIPE']
         && data.paymentStatus in ['PAYE', 'ANNULE', 'REMBOURSE']
         && data.fulfillmentStatus in ['EN_ATTENTE', 'EN_COURS', 'LIVRE', 'ECHEC']
         && isOptionalString(data, 'hexzOrderId', 128)
@@ -613,6 +613,117 @@ service cloud.firestore {
         && data.code is string && data.code == code && data.code.size() >= 4 && data.code.size() <= 32
         && data.ownerUid is string && isValidId(data.ownerUid)
         && data.createdAt is timestamp;
+    }
+
+    function isValidStripePaymentConfig(data) {
+      return data.keys().hasAll([
+          'active', 'feePercent', 'feeFixedUsd', 'minUsd', 'maxUsd',
+          'adaptivePricingEnabled', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'active', 'feePercent', 'feeFixedUsd', 'cryptoFeePercent', 'cryptoFeeFixedUsd',
+          'enableCryptoUsdc', 'minUsd', 'maxUsd', 'minFeeUsd', 'maxFeeUsd',
+          'adaptivePricingEnabled', 'updatedBy', 'updatedAt'
+        ])
+        && data.active is bool
+        && isNonNegNum(data.feePercent) && data.feePercent <= 25
+        && isNonNegNum(data.feeFixedUsd) && data.feeFixedUsd <= 50
+        && (!('cryptoFeePercent' in data) || (isNonNegNum(data.cryptoFeePercent) && data.cryptoFeePercent <= 25))
+        && (!('cryptoFeeFixedUsd' in data) || (isNonNegNum(data.cryptoFeeFixedUsd) && data.cryptoFeeFixedUsd <= 50))
+        && isOptionalBool(data, 'enableCryptoUsdc')
+        && (data.minUsd is int || data.minUsd is float) && data.minUsd >= 1 && data.minUsd <= 10000
+        && (data.maxUsd is int || data.maxUsd is float) && data.maxUsd >= data.minUsd && data.maxUsd <= 50000
+        && isOptionalNonNegativeNumber(data, 'minFeeUsd')
+        && isOptionalNonNegativeNumber(data, 'maxFeeUsd')
+        && data.adaptivePricingEnabled is bool
+        && isOptionalString(data, 'updatedBy', 254)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStripeTransaction(data) {
+      return data.keys().hasAll([
+          'internalRef', 'flow', 'stripeMode', 'livemode', 'ownerUid', 'isGuest',
+          'customerEmail', 'customerName', 'requestedCurrency', 'requestedAmount',
+          'usdReferenceAmount', 'paymentMethodChoice', 'estimatedFeeUsd', 'totalChargeUsd',
+          'stripeSessionId', 'status', 'testModeSimulated', 'walletCredited',
+          'hexzTriggered', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'internalRef', 'flow', 'stripeMode', 'livemode', 'ownerUid', 'isGuest',
+          'customerEmail', 'customerName', 'catalogItemId', 'brand', 'productName',
+          'region', 'hexzProductId', 'quantity', 'unitPrice', 'promoCode', 'discountAmount',
+          'targetPayloadJson', 'giftMessage', 'requestedCurrency', 'requestedAmount',
+          'usdReferenceAmount', 'appliedDopPerUsd', 'appliedHtgPerUsd',
+          'paymentMethodChoice', 'estimatedFeeUsd', 'totalChargeUsd',
+          'stripeSessionId', 'stripePaymentIntentId', 'stripeChargeId',
+          'stripePaymentStatus', 'stripeSessionStatus', 'paymentMethodUsed',
+          'paidCurrency', 'paidAmount', 'presentmentCurrency', 'presentmentAmount',
+          'settlementCurrency', 'realStripeFeeUsd', 'conversionFeeUsd', 'netMerchantUsd',
+          'exchangeRate', 'status', 'verificationMessage', 'adminNote',
+          'verifiedAtIso', 'approvedByEmail', 'approvedAtIso',
+          'testModeSimulated', 'walletCredited', 'creditedLedgerId',
+          'hexzTriggered', 'createdOrderId', 'createdHexzOrderId',
+          'createdAt', 'updatedAt'
+        ])
+        && data.internalRef is string && data.internalRef.size() >= 3 && data.internalRef.size() <= 64
+        && data.flow in ['wallet_topup', 'client_product', 'guest_product']
+        && data.stripeMode in ['test', 'live']
+        && data.livemode is bool
+        && data.ownerUid is string && isValidId(data.ownerUid)
+        && data.isGuest is bool
+        && data.customerEmail is string && data.customerEmail.size() >= 3 && data.customerEmail.size() <= 254
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && isOptionalString(data, 'catalogItemId', 128)
+        && isOptionalString(data, 'brand', 80)
+        && isOptionalString(data, 'productName', 140)
+        && isOptionalString(data, 'region', 80)
+        && isOptionalString(data, 'hexzProductId', 128)
+        && isOptionalNonNegativeInt(data, 'quantity', 500)
+        && isOptionalNonNegativeNumber(data, 'unitPrice')
+        && isOptionalString(data, 'promoCode', 40)
+        && isOptionalNonNegativeNumber(data, 'discountAmount')
+        && isOptionalString(data, 'targetPayloadJson', 500)
+        && isOptionalString(data, 'giftMessage', 140)
+        && isValidWalletCurrency(data.requestedCurrency)
+        && (data.requestedAmount is int || data.requestedAmount is float) && data.requestedAmount > 0
+        && isNonNegNum(data.usdReferenceAmount)
+        && isOptionalNonNegativeNumber(data, 'appliedDopPerUsd')
+        && isOptionalNonNegativeNumber(data, 'appliedHtgPerUsd')
+        && data.paymentMethodChoice in ['card', 'crypto']
+        && isNonNegNum(data.estimatedFeeUsd)
+        && (data.totalChargeUsd is int || data.totalChargeUsd is float) && data.totalChargeUsd >= 0.5
+        && data.stripeSessionId is string && data.stripeSessionId.size() <= 160
+        && isOptionalString(data, 'stripePaymentIntentId', 160)
+        && isOptionalString(data, 'stripeChargeId', 160)
+        && isOptionalString(data, 'stripePaymentStatus', 40)
+        && isOptionalString(data, 'stripeSessionStatus', 40)
+        && isOptionalString(data, 'paymentMethodUsed', 80)
+        && isOptionalString(data, 'paidCurrency', 16)
+        && isOptionalNonNegativeNumber(data, 'paidAmount')
+        && isOptionalString(data, 'presentmentCurrency', 16)
+        && isOptionalNonNegativeNumber(data, 'presentmentAmount')
+        && isOptionalString(data, 'settlementCurrency', 16)
+        && isOptionalNonNegativeNumber(data, 'realStripeFeeUsd')
+        && isOptionalNonNegativeNumber(data, 'conversionFeeUsd')
+        && isOptionalNonNegativeNumber(data, 'netMerchantUsd')
+        && isOptionalNonNegativeNumber(data, 'exchangeRate')
+        && data.status in [
+          'EN_ATTENTE_PAIEMENT', 'EN_ATTENTE_VERIF', 'VERIFIE_STRIPE',
+          'APPROUVE', 'REJETE', 'ANNULE', 'EXPIRE', 'ECHEC', 'REMBOURSE'
+        ]
+        && isOptionalString(data, 'verificationMessage', 300)
+        && isOptionalString(data, 'adminNote', 300)
+        && isOptionalString(data, 'verifiedAtIso', 64)
+        && isOptionalString(data, 'approvedByEmail', 254)
+        && isOptionalString(data, 'approvedAtIso', 64)
+        && data.testModeSimulated is bool
+        && data.walletCredited is bool
+        && isOptionalString(data, 'creditedLedgerId', 128)
+        && data.hexzTriggered is bool
+        && isOptionalString(data, 'createdOrderId', 128)
+        && isOptionalString(data, 'createdHexzOrderId', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     // Plafond de points de fidélité 1% par devise (100 pts = 1 unité dans la même devise) :
@@ -832,20 +943,28 @@ service cloud.firestore {
     }
 
     match /publicIndexes/{indexId} {
-      allow get: if isValidId(indexId) && (indexId == 'platforms' || isAdmin());
+      allow get: if isValidId(indexId) && (indexId in ['platforms', 'stripe_config'] || isAdmin());
       allow list: if false;
       allow create, update: if isValidId(indexId)
-        && indexId == 'platforms'
         && isAdmin()
-        && incoming().keys().hasAll(['platforms', 'count', 'updatedAt'])
-        && incoming().keys().hasOnly(['platforms', 'count', 'updatedAt'])
-        && incoming().platforms is list
-        && incoming().platforms.size() <= 500
-        && incoming().count is int
-        && incoming().count >= 0
-        && incoming().count <= 500
-        && incoming().count == incoming().platforms.size()
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          (
+            indexId == 'platforms'
+            && incoming().keys().hasAll(['platforms', 'count', 'updatedAt'])
+            && incoming().keys().hasOnly(['platforms', 'count', 'updatedAt'])
+            && incoming().platforms is list
+            && incoming().platforms.size() <= 500
+            && incoming().count is int
+            && incoming().count >= 0
+            && incoming().count <= 500
+            && incoming().count == incoming().platforms.size()
+          ) ||
+          (
+            indexId == 'stripe_config'
+            && isValidStripePaymentConfig(incoming())
+          )
+        );
       allow delete: if false;
     }
 
@@ -862,7 +981,46 @@ service cloud.firestore {
     match /paymentConfig/{configId} {
       allow get: if isValidId(configId) && isAdmin();
       allow list: if false;
-      allow write: if false;
+      allow create, update: if isValidId(configId)
+        && isAdmin()
+        && isValidStripePaymentConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /stripeTransactions/{txId} {
+      allow get: if isValidId(txId)
+        && isVerifiedUser()
+        && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser()
+        && (resource.data.ownerUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(txId)
+        && isVerifiedUser()
+        && isValidStripeTransaction(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            incoming().ownerUid == request.auth.uid
+            && incoming().isGuest == false
+            && incoming().flow in ['wallet_topup', 'client_product']
+            && incoming().status == 'EN_ATTENTE_VERIF'
+            && incoming().testModeSimulated == false
+            && incoming().walletCredited == false
+            && incoming().hexzTriggered == false
+          )
+        );
+      allow update: if isValidId(txId)
+        && isAdmin()
+        && isValidStripeTransaction(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().flow == existing().flow
+        && incoming().stripeMode == existing().stripeMode
+        && incoming().livemode == existing().livemode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
     }
 
     match /stripeEvents/{eventId} {
@@ -1291,56 +1449,65 @@ service cloud.firestore {
       allow create: if isValidId(orderId)
         && isVerifiedUser()
         && isValidClientOrder(incoming())
-        && incoming().ownerUid == request.auth.uid
-        && incoming().paymentMethod == 'WALLET'
-        && incoming().paymentStatus == 'PAYE'
-        && incoming().fulfillmentStatus in ['EN_ATTENTE', 'EN_COURS']
-        && incoming().refundStatus == 'AUCUN'
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && incoming().loyaltyPointsEarned <= loyaltyPointsCap(incoming().totalAmount, incoming().saleCurrency)
-        && (!('hexzOrderId' in incoming()) || incoming().hexzOrderId == '')
-        && (!('hexzReferenceCode' in incoming()) || incoming().hexzReferenceCode == '')
-        && (!('giftCardCode' in incoming()) || incoming().giftCardCode == '')
-        && (!('deliveredCodes' in incoming()) || incoming().deliveredCodes.size() == 0)
         && (
-          !('hexzProductId' in incoming()) || incoming().hexzProductId == ''
-          || incoming().hexzProductId == get(/databases/$(database)/documents/publicCatalog/$(incoming().catalogItemId)).data.get('hexzProductId', '')
-        )
-        && exists(/databases/$(database)/documents/publicCatalog/$(incoming().catalogItemId))
-        && get(/databases/$(database)/documents/publicCatalog/$(incoming().catalogItemId)).data.published == true
-        && get(/databases/$(database)/documents/publicCatalog/$(incoming().catalogItemId)).data.inStock == true
-        && incoming().unitPrice >= expectedCatalogUnitPrice(
-          get(/databases/$(database)/documents/publicCatalog/$(incoming().catalogItemId)).data,
-          incoming().saleCurrency
-        ) - 0.02
-        && (
-          ((!('promoCode' in incoming()) || incoming().promoCode == '') && incoming().discountAmount == 0) ||
           (
-            'promoCode' in incoming()
-            && incoming().promoCode != ''
-            && exists(/databases/$(database)/documents/promoCodes/$(incoming().promoCode))
-            && get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.active == true
+            isAdmin()
+            && incoming().paymentMethod == 'STRIPE'
+            && incoming().paymentStatus == 'PAYE'
+          ) ||
+          (
+            incoming().ownerUid == request.auth.uid
+            && incoming().paymentMethod == 'WALLET'
+            && incoming().paymentStatus == 'PAYE'
+            && incoming().fulfillmentStatus in ['EN_ATTENTE', 'EN_COURS']
+            && incoming().refundStatus == 'AUCUN'
+            && incoming().loyaltyPointsEarned <= loyaltyPointsCap(incoming().totalAmount, incoming().saleCurrency)
+            && (!('hexzOrderId' in incoming()) || incoming().hexzOrderId == '')
+            && (!('hexzReferenceCode' in incoming()) || incoming().hexzReferenceCode == '')
+            && (!('giftCardCode' in incoming()) || incoming().giftCardCode == '')
+            && (!('deliveredCodes' in incoming()) || incoming().deliveredCodes.size() == 0)
             && (
-              get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.currency == 'ALL'
-              || get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.currency == incoming().saleCurrency
+              !('hexzProductId' in incoming()) || incoming().hexzProductId == ''
+              || incoming().hexzProductId == get(/databases/$(database)/documents/publicCatalog/$(incoming().catalogItemId)).data.get('hexzProductId', '')
             )
-            && (incoming().unitPrice * incoming().quantity) + 0.01 >= get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.minOrderAmount
-            && incoming().discountAmount <= (
-              get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.discountType == 'percent'
-                ? (incoming().unitPrice * incoming().quantity * (get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.discountValue / 100.0) + 0.02)
-                : (get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.discountValue + 0.02)
+            && exists(/databases/$(database)/documents/publicCatalog/$(incoming().catalogItemId))
+            && get(/databases/$(database)/documents/publicCatalog/$(incoming().catalogItemId)).data.published == true
+            && get(/databases/$(database)/documents/publicCatalog/$(incoming().catalogItemId)).data.inStock == true
+            && incoming().unitPrice >= expectedCatalogUnitPrice(
+              get(/databases/$(database)/documents/publicCatalog/$(incoming().catalogItemId)).data,
+              incoming().saleCurrency
+            ) - 0.02
+            && (
+              ((!('promoCode' in incoming()) || incoming().promoCode == '') && incoming().discountAmount == 0) ||
+              (
+                'promoCode' in incoming()
+                && incoming().promoCode != ''
+                && exists(/databases/$(database)/documents/promoCodes/$(incoming().promoCode))
+                && get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.active == true
+                && (
+                  get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.currency == 'ALL'
+                  || get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.currency == incoming().saleCurrency
+                )
+                && (incoming().unitPrice * incoming().quantity) + 0.01 >= get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.minOrderAmount
+                && incoming().discountAmount <= (
+                  get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.discountType == 'percent'
+                    ? (incoming().unitPrice * incoming().quantity * (get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.discountValue / 100.0) + 0.02)
+                    : (get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.discountValue + 0.02)
+                )
+                && existsAfter(/databases/$(database)/documents/promoCodes/$(incoming().promoCode))
+                && getAfter(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.lastOrderId == orderId
+              )
             )
-            && existsAfter(/databases/$(database)/documents/promoCodes/$(incoming().promoCode))
-            && getAfter(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.lastOrderId == orderId
+            && incoming().totalAmount >= (incoming().unitPrice * incoming().quantity) - incoming().discountAmount - 0.02
+            && existsAfter(/databases/$(database)/documents/clientWallets/$(request.auth.uid + '_' + incoming().saleCurrency))
+            && getAfter(/databases/$(database)/documents/clientWallets/$(request.auth.uid + '_' + incoming().saleCurrency)).data.lastTxId == orderId
+            && existsAfter(/databases/$(database)/documents/clientLedger/$(orderId))
+            && getAfter(/databases/$(database)/documents/clientLedger/$(orderId)).data.ownerUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/clientLedger/$(orderId)).data.type == 'PURCHASE'
           )
-        )
-        && incoming().totalAmount >= (incoming().unitPrice * incoming().quantity) - incoming().discountAmount - 0.02
-        && existsAfter(/databases/$(database)/documents/clientWallets/$(request.auth.uid + '_' + incoming().saleCurrency))
-        && getAfter(/databases/$(database)/documents/clientWallets/$(request.auth.uid + '_' + incoming().saleCurrency)).data.lastTxId == orderId
-        && existsAfter(/databases/$(database)/documents/clientLedger/$(orderId))
-        && getAfter(/databases/$(database)/documents/clientLedger/$(orderId)).data.ownerUid == request.auth.uid
-        && getAfter(/databases/$(database)/documents/clientLedger/$(orderId)).data.type == 'PURCHASE';
+        );
       allow update: if isValidId(orderId)
         && isVerifiedUser()
         && isValidClientOrder(incoming())

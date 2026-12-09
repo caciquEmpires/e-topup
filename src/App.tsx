@@ -4,7 +4,11 @@ import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import { Eye, LogIn, LogOut, Store } from 'lucide-react';
 import { AdminOperationsView, type AdminSubTab } from './components/admin/AdminOperationsView';
 import { CatalogManagerView } from './components/CatalogManagerView';
-import { ClientPortal, type ClientTab } from './components/client/ClientPortal';
+import {
+  ClientPortal,
+  type ClientTab,
+  type StripeCheckoutReturnInfo,
+} from './components/client/ClientPortal';
 import { EtopupLogo } from './components/EtopupLogo';
 import { EWalletView } from './components/EWalletView';
 import { HexzIntegrationModal } from './components/HexzIntegrationModal';
@@ -247,6 +251,7 @@ function readInitialPortalBootstrap() {
       requestedAdminGate: false,
       hasWalletClaimParam: false,
       stripeReturnInfo: null as { outcome: 'success' | 'cancel'; topupId: string } | null,
+      stripeCheckoutReturn: null as StripeCheckoutReturnInfo | null,
     };
   }
 
@@ -273,15 +278,50 @@ function readInitialPortalBootstrap() {
       ? { outcome: rawStripeOutcome, topupId: rawTopupId }
       : null;
 
+  const rawCheckoutOutcome = urlParams.get('stripe_checkout');
+  const rawCheckoutFlow = urlParams.get('flow');
+  const rawTxRef = (urlParams.get('tx_ref') || '').trim().slice(0, 64);
+  const rawTxId = (urlParams.get('tx_id') || '').trim().slice(0, 128);
+  const rawSessionId = (urlParams.get('session_id') || '').trim().slice(0, 160);
+  const stripeCheckoutReturn: StripeCheckoutReturnInfo | null =
+    rawCheckoutOutcome === 'success' || rawCheckoutOutcome === 'cancel'
+      ? {
+          outcome: rawCheckoutOutcome,
+          flow:
+            rawCheckoutFlow === 'wallet_topup' ||
+            rawCheckoutFlow === 'client_product' ||
+            rawCheckoutFlow === 'guest_product'
+              ? rawCheckoutFlow
+              : 'client_product',
+          txRef: rawTxRef,
+          txId: rawTxId,
+          sessionId: rawSessionId,
+        }
+      : null;
+
   let pendingClaimHref: string | null = null;
   const hasWalletClaimParam = boot.walletClaimRaw !== null;
-  if (boot.walletClaimRaw !== null || rawStripeOutcome !== null || rawTopupId !== '') {
+  if (
+    boot.walletClaimRaw !== null ||
+    rawStripeOutcome !== null ||
+    rawTopupId !== '' ||
+    rawCheckoutOutcome !== null ||
+    rawCheckoutFlow !== null ||
+    rawTxRef !== '' ||
+    rawTxId !== '' ||
+    rawSessionId !== ''
+  ) {
     if (boot.walletClaimRaw !== null) {
       pendingClaimHref = window.location.href;
     }
     urlParams.delete('wallet_claim');
     urlParams.delete('stripe_topup');
     urlParams.delete('topup_id');
+    urlParams.delete('stripe_checkout');
+    urlParams.delete('flow');
+    urlParams.delete('tx_ref');
+    urlParams.delete('tx_id');
+    urlParams.delete('session_id');
     const cleanQuery = urlParams.toString();
     const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
     hashParams.delete('wallet_claim');
@@ -306,6 +346,7 @@ function readInitialPortalBootstrap() {
     requestedAdminGate: boot.requestedAdminGate,
     hasWalletClaimParam,
     stripeReturnInfo,
+    stripeCheckoutReturn,
   };
 }
 
@@ -315,17 +356,27 @@ export default function App() {
     initialBoot.clientLocked
   );
   const [adminPortalMode, setAdminPortalMode] = useState<'admin' | 'client'>(
-    initialBoot.clientLocked || initialBoot.stripeReturnInfo ? 'client' : 'admin'
+    initialBoot.clientLocked ||
+      initialBoot.stripeReturnInfo ||
+      initialBoot.stripeCheckoutReturn
+      ? 'client'
+      : 'admin'
   );
   const [stripeReturnInfo, setStripeReturnInfo] = useState<{
     outcome: 'success' | 'cancel';
     topupId: string;
   } | null>(initialBoot.stripeReturnInfo);
+  const [stripeCheckoutReturn, setStripeCheckoutReturn] =
+    useState<StripeCheckoutReturnInfo | null>(initialBoot.stripeCheckoutReturn);
   const [pendingClaimHref, setPendingClaimHref] = useState<string | null>(
     initialBoot.pendingClaimHref
   );
   const [clientInitialTab, setClientInitialTab] = useState<ClientTab>(
-    initialBoot.hasWalletClaimParam || initialBoot.stripeReturnInfo ? 'wallet' : 'home'
+    initialBoot.hasWalletClaimParam ||
+      initialBoot.stripeReturnInfo ||
+      initialBoot.stripeCheckoutReturn?.flow === 'wallet_topup'
+      ? 'wallet'
+      : 'home'
   );
   const [clientInitialWalletSubTab, setClientInitialWalletSubTab] = useState<
     'balances' | 'ledger' | 'qrcards'
@@ -1695,6 +1746,8 @@ export default function App() {
           initialWalletSubTab={clientInitialWalletSubTab}
           stripeReturnInfo={stripeReturnInfo}
           onDismissStripeReturn={() => setStripeReturnInfo(null)}
+          stripeCheckoutReturn={stripeCheckoutReturn}
+          onDismissStripeCheckoutReturn={() => setStripeCheckoutReturn(null)}
           catalogFromCache={catalogFromCache}
           forceLiveVerification={quotaWarning}
           platformHasMore={platformHasMore}

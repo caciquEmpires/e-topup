@@ -33,6 +33,7 @@ import type {
   ClientWallet,
   DepositMethod,
   StoreSettings,
+  StripeCheckoutMethodChoice,
   StripePublicStatus,
   WalletCurrency,
 } from '../../types/client';
@@ -110,10 +111,11 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
     [depositMethods]
   );
 
-  // Stripe card top-up state
+  // Stripe card / USDC top-up state
   const [stripeStatus, setStripeStatus] = useState<StripePublicStatus | null>(null);
   const [stripeStatusError, setStripeStatusError] = useState<string | null>(null);
   const [stripeCurrency, setStripeCurrency] = useState<WalletCurrency>(activeCurrency);
+  const [stripeMethodChoice, setStripeMethodChoice] = useState<StripeCheckoutMethodChoice>('card');
   const [stripeAmountInput, setStripeAmountInput] = useState<string>('20');
   const [stripeSubmitting, setStripeSubmitting] = useState(false);
   const [stripeError, setStripeError] = useState<string | null>(null);
@@ -246,6 +248,10 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
       const quote = computeStripeTopupQuote({
         requestedCurrency: stripeCurrency,
         requestedCreditAmount: amount,
+        paymentMethodChoice:
+          stripeMethodChoice === 'crypto' && stripeStatus?.enableCryptoUsdc === false
+            ? 'card'
+            : stripeMethodChoice,
         settings: {
           activeCurrencies: settings.activeCurrencies,
           dopPerUsd: stripeStatus?.dopPerUsd ?? settings.dopPerUsd,
@@ -256,6 +262,9 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
               active: stripeStatus.active,
               feePercent: stripeStatus.feePercent,
               feeFixedUsd: stripeStatus.feeFixedUsd,
+              cryptoFeePercent: stripeStatus.cryptoFeePercent,
+              cryptoFeeFixedUsd: stripeStatus.cryptoFeeFixedUsd,
+              enableCryptoUsdc: stripeStatus.enableCryptoUsdc,
               minUsd: stripeStatus.minUsd,
               maxUsd: stripeStatus.maxUsd,
               minFeeUsd: stripeStatus.minFeeUsd,
@@ -268,7 +277,7 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
     } catch (err) {
       return { quote: null, error: err instanceof Error ? err.message : null };
     }
-  }, [stripeAmountInput, stripeCurrency, settings, stripeStatus]);
+  }, [stripeAmountInput, stripeCurrency, stripeMethodChoice, settings, stripeStatus]);
 
   const handleStartStripeCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -297,6 +306,7 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
       const res = await createStripeCheckoutSession(user, {
         currency: stripeCurrency,
         creditAmount: stripeQuoteResult.quote.requestedCreditAmount,
+        paymentMethodChoice: stripeQuoteResult.quote.paymentMethodChoice,
         idempotencyKey,
         clientName: profile?.displayName || user.displayName || undefined,
       });
@@ -681,6 +691,38 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
               </div>
             )}
 
+            {(!stripeStatus || stripeStatus.enableCryptoUsdc) && (
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                  {t(lang, 'stripeMethodLabel')}
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setStripeMethodChoice('card')}
+                    className={`py-2 px-3 rounded-lg border text-xs font-semibold text-left transition-colors cursor-pointer ${
+                      stripeMethodChoice === 'card'
+                        ? 'bg-amber-500/15 border-amber-500 text-zinc-950 dark:text-white'
+                        : 'bg-zinc-50 dark:bg-[#09090B] border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400'
+                    }`}
+                  >
+                    {t(lang, 'stripeCardOption')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStripeMethodChoice('crypto')}
+                    className={`py-2 px-3 rounded-lg border text-xs font-semibold text-left transition-colors cursor-pointer ${
+                      stripeMethodChoice === 'crypto'
+                        ? 'bg-amber-500/15 border-amber-500 text-zinc-950 dark:text-white'
+                        : 'bg-zinc-50 dark:bg-[#09090B] border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400'
+                    }`}
+                  >
+                    {t(lang, 'stripeUsdcOption')}
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
               <div className="md:col-span-4 space-y-1.5">
                 <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
@@ -754,6 +796,14 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
             {stripeQuoteResult.quote && (
               <div className="bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg p-3.5 text-xs space-y-1.5 tabular-nums">
                 <div className="flex justify-between text-zinc-600 dark:text-zinc-400">
+                  <span>{t(lang, 'stripeMethodLabel')}</span>
+                  <span className="font-semibold text-zinc-900 dark:text-zinc-200">
+                    {stripeQuoteResult.quote.paymentMethodChoice === 'crypto'
+                      ? t(lang, 'stripeUsdcOption')
+                      : t(lang, 'stripeCardOption')}
+                  </span>
+                </div>
+                <div className="flex justify-between text-zinc-600 dark:text-zinc-400">
                   <span>{t(lang, 'stripeCreditAmountLabel')}</span>
                   <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
                     {formatCurrencyAmount(
@@ -781,8 +831,11 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
                     {formatCurrencyAmount(stripeQuoteResult.quote.totalChargeUsd, 'USD', lang)}
                   </span>
                 </div>
+                <p className="text-[11px] text-zinc-500 pt-1">
+                  {t(lang, 'estimatedFeeBreakdownNote')}
+                </p>
                 {stripeStatus?.adaptivePricingEnabled && (
-                  <p className="text-[11px] text-zinc-500 pt-1">{t(lang, 'stripeAdaptiveNote')}</p>
+                  <p className="text-[11px] text-zinc-500">{t(lang, 'stripeAdaptiveNote')}</p>
                 )}
               </div>
             )}

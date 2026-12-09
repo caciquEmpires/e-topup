@@ -44,12 +44,28 @@ test('firestore.rules enforces global deny-by-default and verified email admin/o
   );
 });
 
-test('paymentConfig and stripeEvents never allow public reads or client writes', () => {
+test('paymentConfig, publicIndexes/stripe_config, stripeTransactions, and stripeEvents enforce strict access controls', () => {
   const paymentConfigBlock = extractMatchBlock(rulesText, 'match /paymentConfig/{configId}');
   assert.match(paymentConfigBlock, /allow get: if isValidId\(configId\) && isAdmin\(\);/);
   assert.doesNotMatch(paymentConfigBlock, /configId == 'stripe'/);
   assert.match(paymentConfigBlock, /allow list: if false;/);
-  assert.match(paymentConfigBlock, /allow write: if false;/);
+  assert.match(
+    paymentConfigBlock,
+    /allow create, update: if isValidId\(configId\)\s*&& isAdmin\(\)\s*&& isValidStripePaymentConfig\(incoming\(\)\)/
+  );
+  assert.match(paymentConfigBlock, /allow delete: if false;/);
+
+  const publicIndexesBlock = extractMatchBlock(rulesText, 'match /publicIndexes/{indexId}');
+  assert.match(publicIndexesBlock, /indexId in \['platforms', 'stripe_config'\] \|\| isAdmin\(\)/);
+  assert.match(publicIndexesBlock, /indexId == 'stripe_config'\s*&& isValidStripePaymentConfig\(incoming\(\)\)/);
+
+  const stripeTxBlock = extractMatchBlock(rulesText, 'match /stripeTransactions/{txId}');
+  assert.match(stripeTxBlock, /allow get: if isValidId\(txId\)\s*&& isVerifiedUser\(\)\s*&& \(existing\(\)\.ownerUid == request\.auth\.uid \|\| isAdmin\(\)\);/);
+  assert.match(stripeTxBlock, /allow update: if isValidId\(txId\)\s*&& isAdmin\(\)/);
+  assert.match(stripeTxBlock, /allow delete: if false;/);
+
+  const ordersBlock = extractMatchBlock(rulesText, 'match /clientOrders/{orderId}');
+  assert.match(ordersBlock, /isAdmin\(\)\s*&& incoming\(\)\.paymentMethod == 'STRIPE'\s*&& incoming\(\)\.paymentStatus == 'PAYE'/);
 
   const stripeEventsBlock = extractMatchBlock(rulesText, 'match /stripeEvents/{eventId}');
   assert.match(stripeEventsBlock, /allow get: if isValidId\(eventId\) && isAdmin\(\);/);

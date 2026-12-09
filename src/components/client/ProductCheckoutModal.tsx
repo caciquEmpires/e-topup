@@ -3,9 +3,12 @@ import { EmailAuthProvider, GoogleAuthProvider, reauthenticateWithPopup, type Us
 import {
   AlertTriangle,
   CheckCircle2,
+  CreditCard,
   Download,
+  ExternalLink,
   Loader2,
   Lock,
+  LogIn,
   RefreshCw,
   ShieldCheck,
   Tag,
@@ -15,6 +18,9 @@ import {
 } from 'lucide-react';
 import {
   createClientOrderAtomic,
+  createGuestStripeCheckoutSession,
+  createStripeProductCheckoutSession,
+  fetchStripePublicStatus,
   fulfillClientOrderServer,
   lookupPromoCode,
   validateClientPlayerId,
@@ -27,6 +33,8 @@ import type {
   PromoCode,
   PublicCatalogItem,
   StoreSettings,
+  StripeCheckoutMethodChoice,
+  StripePublicStatus,
   TargetSchemaField,
   WalletCurrency,
 } from '../../types/client';
@@ -49,6 +57,7 @@ import {
 import { t } from '../../utils/i18n';
 import { resolveReceiptCategoryLabel } from '../../utils/receiptCategory';
 import { downloadReceiptAsPng } from '../../utils/receiptCanvasExport';
+import { computeStripeProductQuote } from '../../utils/stripeTopup';
 import { useOnlineStatus } from '../OfflineIndicator';
 import { PlatformLogoBadge } from './PlatformLogoBadge';
 
@@ -108,6 +117,18 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
     'idle' | 'verifying' | 'verified' | 'error'
   >('idle');
   const [verificationError, setVerificationError] = useState<string | null>(null);
+
+  const [stripeStatus, setStripeStatus] = useState<StripePublicStatus | null>(null);
+  const [stripeLoadingStatus, setStripeLoadingStatus] = useState(false);
+  const [paymentChannel, setPaymentChannel] = useState<'wallet' | 'stripe'>(
+    user ? 'wallet' : 'stripe'
+  );
+  const [stripeMethodChoice, setStripeMethodChoice] =
+    useState<StripeCheckoutMethodChoice>('card');
+  const [guestEmail, setGuestEmail] = useState('');
+  const [guestName, setGuestName] = useState('');
+  const [stripeRedirectUrl, setStripeRedirectUrl] = useState<string | null>(null);
+  const userChangedChannelRef = useRef(false);
 
   const [step, setStep] = useState<'details' | 'security' | 'processing' | 'done'>('details');
   const [pinInput, setPinInput] = useState('');
@@ -182,6 +203,10 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
       setCreatedInfo(null);
       setVerifiedItemOverride(null);
       setVerificationError(null);
+      setStripeRedirectUrl(null);
+      setStripeMethodChoice('card');
+      setPaymentChannel(user ? 'wallet' : 'stripe');
+      userChangedChannelRef.current = false;
       setIsSubmitting(false);
       submitLockRef.current = false;
       idempotencyKeyRef.current = generateCheckoutIdempotencyKey();
@@ -192,7 +217,32 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
         setVerificationState('idle');
       }
     }
-  }, [item?.id, defaultCurrency, mustVerifyLiveServer, runLiveServerVerification]);
+  }, [item?.id, defaultCurrency, mustVerifyLiveServer, runLiveServerVerification, user]);
+
+  useEffect(() => {
+    if (!item || !isOnline) return;
+    let cancelled = false;
+    setStripeLoadingStatus(true);
+    void fetchStripePublicStatus()
+      .then((next) => {
+        if (!cancelled) {
+          setStripeStatus(next);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setStripeStatus(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setStripeLoadingStatus(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [item?.id, isOnline]);
 
   useEffect(() => {
     if (!item) return;
@@ -237,6 +287,48 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
     estimatedLoyaltyPts >= 10
       ? computeLoyaltyConversionCredit(estimatedLoyaltyPts, saleCurrency, settings)
       : roundForCurrency(estimatedLoyaltyPts / (settings.loyaltyRedeemPtsPerUnit || 100), saleCurrency);
+
+  // Auto-prioritize Wallet when signed-in client has sufficient balance
+  const effectivePaymentChannel: 'wallet' | 'stripe' = !user
+    ? 'stripe'
+    : !userChangedChannelRef.current && hasEnoughFunds
+    ? 'wallet'
+    : paymentChannel;
+
+  const stripeQuoteResult = (() => {
+    try {
+      const quote = computeStripeProductQuote({
+        item: effectiveItem,
+        quantity,
+        saleCurrency,
+        promo: user && promoEval.valid ? appliedPromo : null,
+        paymentMethodChoice: stripeMethodChoice,
+        settings: {
+          activeCurrencies: settings.activeCurrencies,
+          dopPerUsd: stripeStatus?.dopPerUsd ?? settings.dopPerUsd,
+          htgPerUsd: stripeStatus?.htgPerUsd ?? settings.htgPerUsd,
+        },
+        config: stripeStatus
+          ? {
+              active: stripeStatus.active,
+              feePercent: stripeStatus.feePercent,
+              feeFixedUsd: stripeStatus.feeFixedUsd,
+              cryptoFeePercent: stripeStatus.cryptoFeePercent,
+              cryptoFeeFixedUsd: stripeStatus.cryptoFeeFixedUsd,
+              enableCryptoUsdc: stripeStatus.enableCryptoUsdc,
+              minUsd: stripeStatus.minUsd,
+              maxUsd: stripeStatus.maxUsd,
+              minFeeUsd: stripeStatus.minFeeUsd,
+              maxFeeUsd: stripeStatus.maxFeeUsd,
+              adaptivePricingEnabled: stripeStatus.adaptivePricingEnabled,
+            }
+          : undefined,
+      });
+      return { quote, error: null as string | null };
+    } catch (err) {
+      return { quote: null, error: err instanceof Error ? err.message : null };
+    }
+  })();
 
   const resolvedTargetSchema: TargetSchemaField[] = (() => {
     const schema = Array.isArray(effectiveItem.targetSchema) ? effectiveItem.targetSchema : [];
@@ -312,10 +404,135 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
     }
   };
 
+  const validateTargetFields = (): boolean => {
+    for (const field of resolvedTargetSchema) {
+      const val = (targetFieldsMap[field.key] || '').trim();
+      const label = field.label || field.key;
+      if (!val) {
+        setErrorMsg(
+          lang === 'es'
+            ? `Completa el campo obligatorio (${label}).`
+            : `Veuillez renseigner le champ requis (${label}).`
+        );
+        return false;
+      }
+      if (val && typeof field.minLength === 'number' && val.length < field.minLength) {
+        setErrorMsg(
+          lang === 'es'
+            ? `${label} debe tener al menos ${field.minLength} caracteres.`
+            : `${label} doit contenir au moins ${field.minLength} caractères.`
+        );
+        return false;
+      }
+      if (val && typeof field.maxLength === 'number' && val.length > field.maxLength) {
+        setErrorMsg(
+          lang === 'es'
+            ? `${label} no puede superar ${field.maxLength} caracteres.`
+            : `${label} ne peut pas dépasser ${field.maxLength} caractères.`
+        );
+        return false;
+      }
+    }
+    return true;
+  };
+
+  const handleStartDirectStripeCheckout = async (
+    forcedMethod?: StripeCheckoutMethodChoice
+  ) => {
+    if (submitLockRef.current || isSubmitting) return;
+    setErrorMsg(null);
+    setStripeRedirectUrl(null);
+    if (!isOnline) {
+      setErrorMsg(t(lang, 'offlineNotice'));
+      return;
+    }
+    if (verificationLocked) {
+      setErrorMsg(
+        verificationError ||
+          (verificationState === 'verifying'
+            ? t(lang, 'verifyingLivePrice')
+            : t(lang, 'verificationFailedRetry'))
+      );
+      return;
+    }
+    if (!stripeStatus?.available) {
+      setErrorMsg(stripeStatus?.blockReason || t(lang, 'stripeUnavailableFallback'));
+      return;
+    }
+    if (!validateTargetFields()) return;
+
+    const methodChoice = forcedMethod ?? stripeMethodChoice;
+    if (!stripeQuoteResult.quote) {
+      setErrorMsg(
+        stripeQuoteResult.error ||
+          (lang === 'es'
+            ? 'Monto incompatible con Stripe Checkout.'
+            : 'Montant non éligible au paiement Stripe Checkout.')
+      );
+      return;
+    }
+
+    if (!user) {
+      const cleanEmail = guestEmail.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+        setErrorMsg(
+          lang === 'es'
+            ? 'Ingresa un correo electrónico válido para recibir tu recibo.'
+            : 'Veuillez saisir une adresse e-mail valide pour recevoir votre reçu.'
+        );
+        return;
+      }
+    } else if (profile?.accountStatus === 'SUSPENDU') {
+      setErrorMsg(lang === 'es' ? 'Cuenta suspendida.' : 'Compte suspendu.');
+      return;
+    }
+
+    submitLockRef.current = true;
+    setIsSubmitting(true);
+    try {
+      const targetPayload = targetKeys.length > 0 ? targetFieldsMap : undefined;
+      const result = user
+        ? await createStripeProductCheckoutSession(user, {
+            catalogItemId: effectiveItem.id,
+            quantity,
+            saleCurrency,
+            promoCode: promoEval.valid && appliedPromo ? appliedPromo.code : undefined,
+            targetPayload,
+            giftMessage: giftMessage.trim() || undefined,
+            paymentMethodChoice: methodChoice,
+            idempotencyKey: idempotencyKeyRef.current,
+            clientName: profile?.displayName || user.displayName || undefined,
+          })
+        : await createGuestStripeCheckoutSession({
+            guestEmail: guestEmail.trim().toLowerCase(),
+            guestName: guestName.trim() || undefined,
+            catalogItemId: effectiveItem.id,
+            quantity,
+            saleCurrency,
+            targetPayload,
+            giftMessage: giftMessage.trim() || undefined,
+            paymentMethodChoice: methodChoice,
+            idempotencyKey: idempotencyKeyRef.current,
+          });
+
+      if (!result.url) {
+        throw new Error('URL Stripe Checkout introuvable.');
+      }
+      setStripeRedirectUrl(result.url);
+      window.location.assign(result.url);
+    } catch (err) {
+      idempotencyKeyRef.current = generateCheckoutIdempotencyKey();
+      setErrorMsg(err instanceof Error ? err.message : t(lang, 'stripeUnavailableFallback'));
+    } finally {
+      submitLockRef.current = false;
+      setIsSubmitting(false);
+    }
+  };
+
   const handleContinueToConfirm = () => {
     setErrorMsg(null);
     if (!user) {
-      onRequireSignIn();
+      void handleStartDirectStripeCheckout();
       return;
     }
     if (!isOnline) {
@@ -335,33 +552,10 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
       setErrorMsg(lang === 'es' ? 'Cuenta suspendida.' : 'Compte suspendu.');
       return;
     }
-    for (const field of resolvedTargetSchema) {
-      const val = (targetFieldsMap[field.key] || '').trim();
-      const label = field.label || field.key;
-      if (!val) {
-        setErrorMsg(
-          lang === 'es'
-            ? `Completa el campo obligatorio (${label}).`
-            : `Veuillez renseigner le champ requis (${label}).`
-        );
-        return;
-      }
-      if (val && typeof field.minLength === 'number' && val.length < field.minLength) {
-        setErrorMsg(
-          lang === 'es'
-            ? `${label} debe tener al menos ${field.minLength} caracteres.`
-            : `${label} doit contenir au moins ${field.minLength} caractères.`
-        );
-        return;
-      }
-      if (val && typeof field.maxLength === 'number' && val.length > field.maxLength) {
-        setErrorMsg(
-          lang === 'es'
-            ? `${label} no puede superar ${field.maxLength} caracteres.`
-            : `${label} ne peut pas dépasser ${field.maxLength} caractères.`
-        );
-        return;
-      }
+    if (!validateTargetFields()) return;
+    if (effectivePaymentChannel === 'stripe') {
+      void handleStartDirectStripeCheckout();
+      return;
     }
     if (!hasEnoughFunds) {
       setErrorMsg(t(lang, 'insufficientBalance'));
@@ -776,42 +970,117 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
               </div>
             )}
 
-            {/* Promo Code */}
-            <div>
-              <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                {t(lang, 'promoCodeLabel')}
-              </label>
-              <div className="flex gap-2">
-                <div className="relative flex-1">
-                  <Tag className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={promoInput}
-                    onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
-                    placeholder={t(lang, 'promoCodePlaceholder')}
-                    className="w-full bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg pl-8 pr-3 py-2 text-xs font-mono uppercase text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
-                  />
+            {/* Guest Checkout Contact Info (when unauthenticated) */}
+            {!user && (
+              <div className="space-y-3 bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-amber-600 dark:text-amber-400">
+                    {t(lang, 'guestCheckoutBadge')}
+                  </span>
+                  {stripeStatus?.mode === 'test' && (
+                    <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 font-mono text-[10px] font-bold text-amber-600 dark:text-amber-300">
+                      TEST
+                    </span>
+                  )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void handleApplyPromo()}
-                  className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:border-amber-500 cursor-pointer"
-                >
-                  {t(lang, 'applyPromoBtn')}
-                </button>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label
+                      htmlFor="guest-checkout-email"
+                      className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1"
+                    >
+                      {t(lang, 'guestEmailLabel')}
+                    </label>
+                    <input
+                      id="guest-checkout-email"
+                      type="email"
+                      required
+                      value={guestEmail}
+                      onChange={(e) => setGuestEmail(e.target.value)}
+                      placeholder="client@email.com"
+                      className="w-full bg-white dark:bg-[#111216] border border-zinc-200 dark:border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="guest-checkout-name"
+                      className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1"
+                    >
+                      {t(lang, 'guestNameLabel')}
+                    </label>
+                    <input
+                      id="guest-checkout-name"
+                      type="text"
+                      maxLength={120}
+                      value={guestName}
+                      onChange={(e) => setGuestName(e.target.value)}
+                      placeholder="Jean Dupont"
+                      className="w-full bg-white dark:bg-[#111216] border border-zinc-200 dark:border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label
+                    htmlFor="guest-stripe-method"
+                    className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1"
+                  >
+                    {t(lang, 'stripeMethodLabel')}
+                  </label>
+                  <select
+                    id="guest-stripe-method"
+                    value={stripeMethodChoice}
+                    onChange={(e) =>
+                      setStripeMethodChoice(e.target.value === 'crypto' ? 'crypto' : 'card')
+                    }
+                    className="w-full bg-white dark:bg-[#111216] border border-zinc-200 dark:border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500 cursor-pointer"
+                  >
+                    <option value="card">{t(lang, 'stripeCardOption')}</option>
+                    {(!stripeStatus || stripeStatus.enableCryptoUsdc) && (
+                      <option value="crypto">{t(lang, 'stripeUsdcOption')}</option>
+                    )}
+                  </select>
+                </div>
               </div>
-              {promoMsg && (
-                <p
-                  className={`text-[11px] mt-1 font-medium ${
-                    appliedPromo
-                      ? 'text-emerald-600 dark:text-emerald-400'
-                      : 'text-rose-600 dark:text-rose-400'
-                  }`}
-                >
-                  {promoMsg}
-                </p>
-              )}
-            </div>
+            )}
+
+            {/* Promo Code (for signed-in clients) */}
+            {user && (
+              <div>
+                <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
+                  {t(lang, 'promoCodeLabel')}
+                </label>
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <Tag className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={promoInput}
+                      onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                      placeholder={t(lang, 'promoCodePlaceholder')}
+                      className="w-full bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg pl-8 pr-3 py-2 text-xs font-mono uppercase text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleApplyPromo()}
+                    className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:border-amber-500 cursor-pointer"
+                  >
+                    {t(lang, 'applyPromoBtn')}
+                  </button>
+                </div>
+                {promoMsg && (
+                  <p
+                    className={`text-[11px] mt-1 font-medium ${
+                      appliedPromo
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {promoMsg}
+                  </p>
+                )}
+              </div>
+            )}
 
             {/* Transparent Financial Summary */}
             <div className="bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 space-y-2 text-xs tabular-nums">
@@ -839,75 +1108,257 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
               </div>
 
               {user && (
-                <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 space-y-1 text-[11px]">
-                  <div className="flex justify-between text-zinc-600 dark:text-zinc-400">
-                    <span>
-                      {t(lang, 'walletBalanceLabel')} ({saleCurrency})
-                    </span>
-                    <span className="font-mono">
-                      {formatCurrencyAmount(walletBalance, saleCurrency, lang)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-zinc-600 dark:text-zinc-400">
-                      {t(lang, 'balanceAfterLabel')}
-                    </span>
-                    <span
-                      className={`font-mono font-bold ${
-                        hasEnoughFunds
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-rose-600 dark:text-rose-400'
-                      }`}
+                <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 space-y-2 text-[11px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label
+                      htmlFor="checkout-payment-mode"
+                      className="text-zinc-600 dark:text-zinc-400 font-semibold"
                     >
-                      {hasEnoughFunds
-                        ? formatCurrencyAmount(balanceAfter, saleCurrency, lang)
-                        : t(lang, 'insufficientBalance')}
-                    </span>
+                      {t(lang, 'paymentModeLabel')}
+                    </label>
+                    <select
+                      id="checkout-payment-mode"
+                      value={
+                        effectivePaymentChannel === 'wallet'
+                          ? 'wallet'
+                          : stripeMethodChoice === 'crypto'
+                          ? 'stripe_crypto'
+                          : 'stripe_card'
+                      }
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        userChangedChannelRef.current = true;
+                        if (val === 'wallet') {
+                          setPaymentChannel('wallet');
+                        } else if (val === 'stripe_crypto') {
+                          setPaymentChannel('stripe');
+                          setStripeMethodChoice('crypto');
+                        } else {
+                          setPaymentChannel('stripe');
+                          setStripeMethodChoice('card');
+                        }
+                      }}
+                      className="bg-white dark:bg-[#111216] border border-zinc-200 dark:border-zinc-700 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500 cursor-pointer"
+                    >
+                      <option value="wallet">{t(lang, 'walletPriorityOption')}</option>
+                      {stripeStatus?.available && (
+                        <>
+                          <option value="stripe_card">Stripe — {t(lang, 'stripeCardOption')}</option>
+                          {stripeStatus.enableCryptoUsdc && (
+                            <option value="stripe_crypto">Stripe — {t(lang, 'stripeUsdcOption')}</option>
+                          )}
+                        </>
+                      )}
+                    </select>
                   </div>
-                  {estimatedLoyaltyPts > 0 && (
-                    <div className="flex justify-between text-amber-600 dark:text-amber-400 pt-1">
-                      <span>
-                        {lang === 'es'
-                          ? `Fidelidad ganada (${settings.loyaltyCashbackPercent ?? 1}%)`
-                          : `Fidélité gagnée (${settings.loyaltyCashbackPercent ?? 1}%)`}
-                      </span>
-                      <span className="font-mono font-semibold">
-                        +{estimatedLoyaltyPts} pts ({formatCurrencyAmount(estimatedLoyaltyCredit, saleCurrency, lang)})
-                      </span>
-                    </div>
+
+                  {effectivePaymentChannel === 'wallet' && (
+                    <>
+                      <div className="flex justify-between text-zinc-600 dark:text-zinc-400">
+                        <span>
+                          {t(lang, 'walletBalanceLabel')} ({saleCurrency})
+                        </span>
+                        <span className="font-mono">
+                          {formatCurrencyAmount(walletBalance, saleCurrency, lang)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-zinc-600 dark:text-zinc-400">
+                          {t(lang, 'balanceAfterLabel')}
+                        </span>
+                        <span
+                          className={`font-mono font-bold ${
+                            hasEnoughFunds
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-rose-600 dark:text-rose-400'
+                          }`}
+                        >
+                          {hasEnoughFunds
+                            ? formatCurrencyAmount(balanceAfter, saleCurrency, lang)
+                            : t(lang, 'insufficientBalance')}
+                        </span>
+                      </div>
+                      {estimatedLoyaltyPts > 0 && (
+                        <div className="flex justify-between text-amber-600 dark:text-amber-400 pt-1">
+                          <span>
+                            {lang === 'es'
+                              ? `Fidelidad ganada (${settings.loyaltyCashbackPercent ?? 1}%)`
+                              : `Fidélité gagnée (${settings.loyaltyCashbackPercent ?? 1}%)`}
+                          </span>
+                          <span className="font-mono font-semibold">
+                            +{estimatedLoyaltyPts} pts ({formatCurrencyAmount(estimatedLoyaltyCredit, saleCurrency, lang)})
+                          </span>
+                        </div>
+                      )}
+                    </>
                   )}
+                </div>
+              )}
+
+              {/* Pre-Checkout Stripe Estimated Fee Breakdown */}
+              {(effectivePaymentChannel === 'stripe' || !user) && (
+                <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 space-y-1 text-[11px]">
+                  {stripeQuoteResult.quote ? (
+                    <>
+                      <div className="flex justify-between text-zinc-600 dark:text-zinc-400">
+                        <span>{t(lang, 'stripeUsdRefLabel')}</span>
+                        <span className="font-mono">
+                          {formatCurrencyAmount(stripeQuoteResult.quote.usdReferenceAmount, 'USD', lang)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-zinc-600 dark:text-zinc-400">
+                        <span>{t(lang, 'stripeFeeLabel')}</span>
+                        <span className="font-mono">
+                          {formatCurrencyAmount(stripeQuoteResult.quote.estimatedFeeUsd, 'USD', lang)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between font-bold text-zinc-950 dark:text-white">
+                        <span>{t(lang, 'stripeTotalUsdLabel')}</span>
+                        <span className="font-mono text-amber-600 dark:text-amber-400">
+                          {formatCurrencyAmount(stripeQuoteResult.quote.totalChargeUsd, 'USD', lang)}
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-zinc-500 pt-0.5">
+                        {t(lang, 'estimatedFeeBreakdownNote')}
+                      </p>
+                    </>
+                  ) : stripeQuoteResult.error ? (
+                    <p className="text-rose-600 dark:text-rose-400">{stripeQuoteResult.error}</p>
+                  ) : null}
                 </div>
               )}
             </div>
 
+            {stripeRedirectUrl && (
+              <div className="text-xs px-3.5 py-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/35 text-emerald-800 dark:text-emerald-200 flex items-center justify-between gap-3">
+                <span>{t(lang, 'stripeRedirectingBtn')}</span>
+                <a
+                  href={stripeRedirectUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold underline shrink-0"
+                >
+                  <span>Stripe Checkout</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            )}
+
             {/* Action Buttons */}
-            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
+            <div className="space-y-2 pt-1">
               {!user ? (
+                <>
+                  {stripeStatus && !stripeStatus.available && (
+                    <div className="text-xs px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/35 text-amber-800 dark:text-amber-200 flex items-center gap-2">
+                      <Lock className="w-3.5 h-3.5 shrink-0" />
+                      <span>{stripeStatus.blockReason || t(lang, 'stripeUnavailableFallback')}</span>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    disabled={
+                      verificationLocked ||
+                      isSubmitting ||
+                      stripeLoadingStatus ||
+                      !stripeStatus?.available ||
+                      !stripeQuoteResult.quote
+                    }
+                    onClick={() => void handleStartDirectStripeCheckout()}
+                    data-testid="checkout-submit-btn"
+                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  >
+                    {isSubmitting || verificationState === 'verifying' ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <CreditCard className="w-4 h-4" />
+                    )}
+                    <span>
+                      {isSubmitting
+                        ? t(lang, 'stripeRedirectingBtn')
+                        : verificationState === 'verifying'
+                        ? t(lang, 'verifyingLivePrice')
+                        : verificationLocked
+                        ? t(lang, 'priceUnconfirmedBadge')
+                        : stripeQuoteResult.quote
+                        ? `${t(lang, 'payDirectStripeBtn')} · ${formatCurrencyAmount(
+                            stripeQuoteResult.quote.totalChargeUsd,
+                            'USD',
+                            lang
+                          )}`
+                        : t(lang, 'payDirectStripeBtn')}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onRequireSignIn}
+                    className="w-full inline-flex items-center justify-center gap-2 py-2 px-4 rounded-xl text-xs font-semibold bg-zinc-100 dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:border-amber-500 transition-colors cursor-pointer"
+                  >
+                    <LogIn className="w-3.5 h-3.5 text-amber-500" />
+                    <span>{t(lang, 'signInGoogleOptional')}</span>
+                  </button>
+                </>
+              ) : effectivePaymentChannel === 'stripe' ? (
                 <button
                   type="button"
-                  disabled={verificationLocked}
-                  onClick={onRequireSignIn}
+                  disabled={
+                    verificationLocked ||
+                    isSubmitting ||
+                    !stripeStatus?.available ||
+                    !stripeQuoteResult.quote
+                  }
+                  onClick={() => void handleStartDirectStripeCheckout()}
                   data-testid="checkout-submit-btn"
-                  className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
-                  {verificationState === 'verifying'
-                    ? t(lang, 'verifyingLivePrice')
-                    : verificationLocked
-                    ? t(lang, 'priceUnconfirmedBadge')
-                    : t(lang, 'signInGoogle')}
+                  {isSubmitting || verificationState === 'verifying' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <CreditCard className="w-4 h-4" />
+                  )}
+                  <span>
+                    {isSubmitting
+                      ? t(lang, 'stripeRedirectingBtn')
+                      : stripeQuoteResult.quote
+                      ? `${t(lang, 'payDirectStripeBtn')} · ${formatCurrencyAmount(
+                          stripeQuoteResult.quote.totalChargeUsd,
+                          'USD',
+                          lang
+                        )}`
+                      : t(lang, 'payDirectStripeBtn')}
+                  </span>
                 </button>
               ) : !hasEnoughFunds ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onGoToWalletDeposit(saleCurrency);
-                  }}
-                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 transition-colors cursor-pointer"
-                >
-                  <Wallet className="w-4 h-4" />
-                  <span>{t(lang, 'goToDepositBtn')}</span>
-                </button>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onGoToWalletDeposit(saleCurrency);
+                    }}
+                    className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 transition-colors cursor-pointer"
+                  >
+                    <Wallet className="w-4 h-4" />
+                    <span>{t(lang, 'goToDepositBtn')}</span>
+                  </button>
+                  {stripeStatus?.available && stripeQuoteResult.quote && (
+                    <button
+                      type="button"
+                      disabled={verificationLocked || isSubmitting}
+                      onClick={() => {
+                        userChangedChannelRef.current = true;
+                        setPaymentChannel('stripe');
+                        void handleStartDirectStripeCheckout();
+                      }}
+                      className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-semibold bg-zinc-900 dark:bg-zinc-800 text-white border border-zinc-700 hover:border-amber-500 disabled:opacity-40 transition-colors cursor-pointer"
+                    >
+                      <CreditCard className="w-4 h-4 text-amber-400" />
+                      <span>
+                        {t(lang, 'payDirectStripeBtn')} (
+                        {formatCurrencyAmount(stripeQuoteResult.quote.totalChargeUsd, 'USD', lang)})
+                      </span>
+                    </button>
+                  )}
+                </div>
               ) : (
                 <button
                   type="button"

@@ -8,8 +8,10 @@ import { DEFAULT_STORE_SETTINGS } from '../data/clientDefaults';
 import {
   createStripeApiRouter,
   createStripeWebhookHandler,
+  type LiveHexzFulfillResult,
   type StripeAuthenticatedRequest,
 } from '../server/stripeRouter';
+import type { StripeCheckoutStore } from '../server/stripeRestStore';
 import {
   StripeFirestorePermissionError,
   type CreateGatewayDepositInput,
@@ -23,17 +25,24 @@ import type {
   ClientDepositStatus,
   ClientLedgerEntry,
   ClientWallet,
+  PromoCode,
+  PublicCatalogItem,
   StoreSettings,
   StripePaymentConfig,
+  StripeTransaction,
   WalletCurrency,
 } from '../types/client';
 import { roundForCurrency } from './clientMath';
 import {
   assertManualDepositPendingForTransition,
+  canCreditRealWalletFromStripeTx,
+  canTriggerRealHexzOrderFromStripeTx,
+  computeStripeProductQuote,
   computeStripeTopupQuote,
   DEFAULT_STRIPE_PAYMENT_CONFIG,
   detectClientTopupTampering,
   extractStripeSettlementSnapshot,
+  resolveStripeKeysFromEnv,
   sanitizeStripePaymentConfig,
   STRIPE_GATEWAY_METHOD_ID,
   StripeTopupValidationError,
@@ -884,3 +893,635 @@ test('Stripe Express endpoints + Webhook cryptographically handle USD/HTG/DOP wa
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('resolveStripeKeysFromEnv strictly separates test and live keys and refuses fallback across modes', () => {
+  const testEnv = {
+    STRIPE_MODE: 'test',
+    STRIPE_SECRET_KEY_TEST: 'sk_test_abc123',
+    STRIPE_PUBLISHABLE_KEY_TEST: 'pk_test_abc123',
+    STRIPE_SECRET_KEY_LIVE: 'sk_live_prod999',
+    STRIPE_PUBLISHABLE_KEY_LIVE: 'pk_live_prod999',
+  };
+  const resolvedTest = resolveStripeKeysFromEnv(testEnv);
+  assert.equal(resolvedTest.mode, 'test');
+  assert.equal(resolvedTest.secretKey, 'sk_test_abc123');
+  assert.equal(resolvedTest.publishableKey, 'pk_test_abc123');
+
+  const resolvedLive = resolveStripeKeysFromEnv({ ...testEnv, STRIPE_MODE: 'live' });
+  assert.equal(resolvedLive.mode, 'live');
+  assert.equal(resolvedLive.secretKey, 'sk_live_prod999');
+  assert.equal(resolvedLive.publishableKey, 'pk_live_prod999');
+
+  // If STRIPE_MODE=live but only TEST key is present, it MUST NOT fall back to TEST key
+  const liveMissingKey = resolveStripeKeysFromEnv({
+    STRIPE_MODE: 'live',
+    STRIPE_SECRET_KEY_TEST: 'sk_test_abc123',
+  });
+  assert.equal(liveMissingKey.mode, 'live');
+  assert.equal(liveMissingKey.secretKey, '');
+});
+
+test('computeStripeProductQuote computes Card vs USDC 1.5% estimated fees and promo discounts accurately', () => {
+  const settings: StoreSettings = {
+    ...DEFAULT_STORE_SETTINGS,
+    activeCurrencies: ['USD', 'HTG', 'DOP'],
+    dopPerUsd: 68,
+    htgPerUsd: 148.99,
+  };
+  const item: PublicCatalogItem = {
+    id: 'ff-520',
+    category: 'topup_game',
+    brand: 'Free Fire',
+    productName: '520 Diamonds',
+    badgeEmoji: '💎',
+    logoUrl: '',
+    faceValue: 520,
+    currency: 'USD',
+    faceCurrency: 'DIAMONDS',
+    region: 'Global',
+    hexzProductId: 'hx-ff-520',
+    hexzFamilyId: 'ff',
+    hexzSection: 'Diamonds',
+    hexzType: 'topup',
+    priceUsd: 10,
+    priceDop: 680,
+    priceHtg: 1489.9,
+    promoPriceUsd: null,
+    promoPriceDop: null,
+    promoPriceHtg: null,
+    isPromo: false,
+    isPopular: true,
+    isNew: false,
+    inStock: true,
+    availableStock: null,
+    published: true,
+    customPriceOverride: false,
+    hexzRemoved: false,
+    requiresTarget: true,
+    targetFields: ['playerId'],
+    targetSchema: [],
+    targetFieldLabelFr: 'ID Joueur',
+    targetFieldLabelEs: 'ID Jugador',
+    acceptsGiftMessage: false,
+    descriptionFr: '',
+    descriptionEs: '',
+    instructionsFr: '',
+    instructionsEs: '',
+    minQuantity: 1,
+    maxQuantity: 10,
+  };
+  const cfg: StripePaymentConfig = {
+    ...DEFAULT_STRIPE_PAYMENT_CONFIG,
+    active: true,
+    feePercent: 3.9,
+    feeFixedUsd: 0.3,
+    cryptoFeePercent: 1.5,
+    cryptoFeeFixedUsd: 0,
+    enableCryptoUsdc: true,
+    minUsd: 2,
+    maxUsd: 1000,
+    minFeeUsd: 0,
+    maxFeeUsd: 100,
+  };
+
+  const cardQuote = computeStripeProductQuote({
+    item,
+    quantity: 1,
+    saleCurrency: 'USD',
+    promo: null,
+    paymentMethodChoice: 'card',
+    settings,
+    config: cfg,
+  });
+  assert.equal(cardQuote.usdReferenceAmount, 10);
+  assert.equal(cardQuote.estimatedFeeUsd, 0.69); // 10 * 3.9% + 0.30
+  assert.equal(cardQuote.totalChargeUsd, 10.69);
+
+  const usdcQuote = computeStripeProductQuote({
+    item,
+    quantity: 1,
+    saleCurrency: 'HTG',
+    promo: null,
+    paymentMethodChoice: 'crypto',
+    settings,
+    config: cfg,
+  });
+  assert.equal(usdcQuote.saleCurrency, 'HTG');
+  assert.equal(usdcQuote.netProductAmount, 1489.9);
+  assert.equal(usdcQuote.usdReferenceAmount, 10);
+  assert.equal(usdcQuote.estimatedFeeUsd, 0.15); // 1.5%
+  assert.equal(usdcQuote.totalChargeUsd, 10.15);
+});
+
+class InMemoryStripeCheckoutStore implements StripeCheckoutStore {
+  settings: StoreSettings = {
+    ...DEFAULT_STORE_SETTINGS,
+    activeCurrencies: ['USD', 'HTG', 'DOP'],
+    dopPerUsd: 68,
+    htgPerUsd: 148.99,
+    autoFulfillHexz: true,
+  };
+  config: StripePaymentConfig = {
+    ...DEFAULT_STRIPE_PAYMENT_CONFIG,
+    active: true,
+    enableCryptoUsdc: true,
+    minUsd: 2,
+    maxUsd: 1000,
+  };
+  catalog = new Map<string, PublicCatalogItem>();
+  promos = new Map<string, PromoCode>();
+  transactions = new Map<string, StripeTransaction>();
+  liveWalletCredits: Array<{ uid: string; currency: WalletCurrency; amount: number; ledgerId: string }> = [];
+  liveOrders: Array<{ orderId: string; receiptNumber: string; hexzOrderId?: string }> = [];
+
+  async getPublicStoreSettings(): Promise<StoreSettings> {
+    return this.settings;
+  }
+  async getPublicStripeConfig(): Promise<StripePaymentConfig> {
+    return this.config;
+  }
+  async getPublicCatalogItem(catalogItemId: string): Promise<PublicCatalogItem | null> {
+    return this.catalog.get(catalogItemId) ?? null;
+  }
+  async getPromoCodeForUser(code: string): Promise<PromoCode | null> {
+    return this.promos.get(code.toUpperCase()) ?? null;
+  }
+  async getAdminPaymentConfig(): Promise<StripePaymentConfig> {
+    return this.config;
+  }
+  async saveAdminPaymentConfig(config: StripePaymentConfig): Promise<StripePaymentConfig> {
+    this.config = sanitizeStripePaymentConfig(config);
+    return this.config;
+  }
+  async createStripeTransaction(
+    txId: string,
+    tx: Omit<StripeTransaction, 'id' | 'createdAtIso' | 'updatedAtIso'>
+  ): Promise<StripeTransaction> {
+    const now = new Date().toISOString();
+    const full: StripeTransaction = { ...tx, id: txId, createdAtIso: now, updatedAtIso: now };
+    this.transactions.set(txId, full);
+    return full;
+  }
+  async getStripeTransaction(txId: string): Promise<StripeTransaction | null> {
+    return this.transactions.get(txId) ?? null;
+  }
+  async listStripeTransactionsAdmin(): Promise<StripeTransaction[]> {
+    return Array.from(this.transactions.values());
+  }
+  async upsertDiscoveredSessionAdmin(
+    txId: string,
+    tx: Omit<StripeTransaction, 'id' | 'createdAtIso' | 'updatedAtIso'>
+  ): Promise<boolean> {
+    if (this.transactions.has(txId)) return false;
+    await this.createStripeTransaction(txId, tx);
+    return true;
+  }
+  async updateStripeTransactionAdmin(
+    txId: string,
+    patchFields: Record<string, unknown>
+  ): Promise<void> {
+    const cur = this.transactions.get(txId);
+    if (!cur) throw new Error('Transaction introuvable');
+    this.transactions.set(txId, {
+      ...cur,
+      ...(patchFields as Partial<StripeTransaction>),
+      updatedAtIso: new Date().toISOString(),
+    });
+  }
+  async approveWalletTopupLiveAtomicAdmin(params: {
+    tx: StripeTransaction;
+    adminEmail: string;
+    adminNote?: string;
+  }): Promise<{ nextBalance: number; ledgerId: string }> {
+    const ledgerId = `stled-${params.tx.id}`;
+    this.liveWalletCredits.push({
+      uid: params.tx.ownerUid,
+      currency: params.tx.requestedCurrency,
+      amount: params.tx.requestedAmount,
+      ledgerId,
+    });
+    await this.updateStripeTransactionAdmin(params.tx.id, {
+      status: 'APPROUVE',
+      walletCredited: true,
+      testModeSimulated: false,
+      creditedLedgerId: ledgerId,
+      approvedByEmail: params.adminEmail,
+      approvedAtIso: new Date().toISOString(),
+      adminNote: params.adminNote || 'Approuvé LIVE',
+    });
+    return { nextBalance: params.tx.requestedAmount, ledgerId };
+  }
+  async approveProductOrderLiveAtomicAdmin(params: {
+    tx: StripeTransaction;
+    orderId: string;
+    receiptNumber: string;
+    hexzOrderId?: string;
+    adminEmail: string;
+    adminNote?: string;
+  }): Promise<{ orderId: string }> {
+    this.liveOrders.push({
+      orderId: params.orderId,
+      receiptNumber: params.receiptNumber,
+      hexzOrderId: params.hexzOrderId,
+    });
+    await this.updateStripeTransactionAdmin(params.tx.id, {
+      status: 'APPROUVE',
+      hexzTriggered: true,
+      testModeSimulated: false,
+      createdOrderId: params.orderId,
+      createdHexzOrderId: params.hexzOrderId || '',
+      approvedByEmail: params.adminEmail,
+      approvedAtIso: new Date().toISOString(),
+      adminNote: params.adminNote || 'Approuvé LIVE',
+    });
+    return { orderId: params.orderId };
+  }
+}
+
+test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC fallback), Product, Wallet, and strictly isolates TEST vs LIVE', async () => {
+  const txStore = new InMemoryStripeCheckoutStore();
+  txStore.catalog.set('ff-520', {
+    id: 'ff-520',
+    category: 'topup_game',
+    brand: 'Free Fire',
+    productName: '520 Diamonds',
+    badgeEmoji: '💎',
+    logoUrl: '',
+    faceValue: 520,
+    currency: 'USD',
+    faceCurrency: 'DIAMONDS',
+    region: 'Global',
+    hexzProductId: 'hx-ff-520',
+    hexzFamilyId: 'ff',
+    hexzSection: 'Diamonds',
+    hexzType: 'topup',
+    priceUsd: 10,
+    priceDop: 680,
+    priceHtg: 1489.9,
+    promoPriceUsd: null,
+    promoPriceDop: null,
+    promoPriceHtg: null,
+    isPromo: false,
+    isPopular: true,
+    isNew: false,
+    inStock: true,
+    availableStock: null,
+    published: true,
+    customPriceOverride: false,
+    hexzRemoved: false,
+    requiresTarget: true,
+    targetFields: ['playerId'],
+    targetSchema: [],
+    targetFieldLabelFr: 'ID Joueur',
+    targetFieldLabelEs: 'ID Jugador',
+    acceptsGiftMessage: false,
+    descriptionFr: '',
+    descriptionEs: '',
+    instructionsFr: '',
+    instructionsEs: '',
+    minQuantity: 1,
+    maxQuantity: 10,
+  });
+
+  let activeMode: 'test' | 'live' = 'test';
+  let cryptoAccountEnabled = true;
+  let hexzCalls = 0;
+  let sessionCounter = 0;
+  const sessionsById = new Map<string, Record<string, unknown>>();
+
+  const fakeStripeFactory = () =>
+    ({
+      checkout: {
+        sessions: {
+          create: async (params: Record<string, unknown>) => {
+            const pmt = (params.allowed_payment_method_types ??
+              params.payment_method_types) as string[] | undefined;
+            if (pmt?.includes('crypto') && !cryptoAccountEnabled) {
+              throw new Error('crypto payment method is not activated on this Stripe account');
+            }
+            sessionCounter += 1;
+            const prefix = activeMode === 'live' ? 'cs_live_mock_' : 'cs_test_mock_';
+            const id = `${prefix}${sessionCounter}`;
+            const unitAmount = (
+              params.line_items as Array<{ price_data: { unit_amount: number } }>
+            )[0].price_data.unit_amount;
+            const sess = {
+              id,
+              url: `https://checkout.stripe.com/c/pay/${id}`,
+              livemode: activeMode === 'live',
+              status: 'open',
+              payment_status: 'unpaid',
+              currency: 'usd',
+              amount_total: unitAmount,
+              client_reference_id: params.client_reference_id,
+              metadata: params.metadata,
+            };
+            sessionsById.set(id, sess);
+            return sess;
+          },
+          retrieve: async (id: string) => {
+            const sess = sessionsById.get(id);
+            if (!sess) throw new Error('Session introuvable');
+            return sess;
+          },
+          list: async () => ({
+            data: Array.from(sessionsById.values()),
+          }),
+        },
+      },
+    }) as unknown as Stripe;
+
+  const app = express();
+  app.use(express.json());
+  app.use(
+    '/api',
+    createStripeApiRouter({
+      txStore,
+      stripeClientFactory: fakeStripeFactory,
+      getEnv: () => ({
+        stripeMode: activeMode,
+        secretKey: activeMode === 'live' ? 'sk_live_mock_123456' : 'sk_test_mock_123456',
+        publishableKey: activeMode === 'live' ? 'pk_live_mock_123456' : 'pk_test_mock_123456',
+        appUrl: 'https://e-topup.test',
+      }),
+      requireVerifiedUser: (req: StripeAuthenticatedRequest, _res, next) => {
+        req.userUid = 'uid-client-1';
+        req.userEmail = 'client@e-topup.test';
+        req.userName = 'Client Test';
+        req.userToken = 'tok-user-1';
+        next();
+      },
+      requireVerifiedAdmin: (req: StripeAuthenticatedRequest, _res, next) => {
+        req.adminUid = 'uid-admin-1';
+        req.adminEmail = 'harrysthilaire98@gmail.com';
+        req.adminToken = 'tok-admin-1';
+        next();
+      },
+      triggerLiveHexzOrder: async (params): Promise<LiveHexzFulfillResult> => {
+        hexzCalls += 1;
+        return {
+          hexzOrderId: `hxord-${params.orderId}`,
+          hexzReferenceCode: 'REF-HEXZ-LIVE',
+          deliveredCodes: ['CODE-1234'],
+          fulfillmentStatus: 'LIVRE',
+        };
+      },
+    })
+  );
+
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as AddressInfo).port;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. Guest checkout validates email & targetPayload before creating Stripe session
+    const badGuestRes = await fetch(`${baseUrl}/api/stripe/guest/checkout-session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        guestEmail: 'invalid-email',
+        catalogItemId: 'ff-520',
+        quantity: 1,
+        saleCurrency: 'USD',
+      }),
+    });
+    assert.equal(badGuestRes.status, 400);
+
+    // 2. Guest checkout with USDC succeeds when Stripe Crypto is active
+    const guestUsdcRes = await fetch(`${baseUrl}/api/stripe/guest/checkout-session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        guestEmail: 'guest@e-topup.test',
+        guestName: 'Invité Test',
+        catalogItemId: 'ff-520',
+        quantity: 1,
+        saleCurrency: 'USD',
+        paymentMethodChoice: 'crypto',
+        targetPayload: { playerId: '987654321' },
+        idempotencyKey: 'guest_usdc_1',
+      }),
+    });
+    assert.equal(guestUsdcRes.status, 201);
+    const guestUsdcJson = (await guestUsdcRes.json()) as {
+      txId: string;
+      internalRef: string;
+      sessionId: string;
+    };
+    assert.match(guestUsdcJson.internalRef, /^ETP-INV-/);
+
+    // If Stripe account doesn't have crypto enabled, backend reports a clean 400 error (no silent fallback to card)
+    cryptoAccountEnabled = false;
+    const guestUsdcUnsupportedRes = await fetch(`${baseUrl}/api/stripe/guest/checkout-session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        guestEmail: 'guest2@e-topup.test',
+        catalogItemId: 'ff-520',
+        quantity: 1,
+        saleCurrency: 'USD',
+        paymentMethodChoice: 'crypto',
+        targetPayload: { playerId: '111222333' },
+        idempotencyKey: 'guest_usdc_fb',
+      }),
+    });
+    assert.equal(guestUsdcUnsupportedRes.status, 400);
+    const guestUsdcUnsupportedJson = (await guestUsdcUnsupportedRes.json()) as {
+      code?: string;
+      error?: string;
+    };
+    assert.equal(guestUsdcUnsupportedJson.code, 'crypto_not_activated');
+    cryptoAccountEnabled = true;
+
+    // 3. Authenticated wallet top-up + read-only return-status check NEVER credits wallet
+    const topupRes = await fetch(`${baseUrl}/api/stripe/checkout-session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        currency: 'HTG',
+        creditAmount: 1489.9,
+        paymentMethodChoice: 'card',
+        idempotencyKey: 'test_topup_1',
+      }),
+    });
+    assert.equal(topupRes.status, 201);
+    const topupJson = (await topupRes.json()) as { txId: string; internalRef: string; sessionId: string };
+
+    // Simulate user paid on Stripe Checkout in TEST mode
+    const existingTopupSess = sessionsById.get(topupJson.sessionId)!;
+    sessionsById.set(topupJson.sessionId, {
+      ...existingTopupSess,
+      status: 'complete',
+      payment_status: 'paid',
+    });
+
+    const retRes = await fetch(
+      `${baseUrl}/api/stripe/return-status?session_id=${encodeURIComponent(
+        topupJson.sessionId
+      )}&tx_ref=${encodeURIComponent(topupJson.internalRef)}&outcome=success`
+    );
+    assert.equal(retRes.status, 200);
+    const retJson = (await retRes.json()) as {
+      verificationStatus: string;
+      manualVerificationRequired: boolean;
+      walletCredited: boolean;
+      hexzTriggered: boolean;
+    };
+    assert.equal(retJson.verificationStatus, 'PENDING_ADMIN_VERIFICATION');
+    assert.equal(retJson.manualVerificationRequired, true);
+    assert.equal(retJson.walletCredited, false);
+    assert.equal(retJson.hexzTriggered, false);
+    assert.equal(txStore.liveWalletCredits.length, 0);
+
+    // 4. Admin cannot approve BEFORE verifying on Stripe
+    const approveBeforeVerify = await fetch(`${baseUrl}/api/admin/stripe/approve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ txId: topupJson.txId }),
+    });
+    assert.equal(approveBeforeVerify.status, 400);
+
+    // 5. Admin verifies Guest session (auto-imported into txStore from Stripe metadata) & TEST topup
+    const guestSess = sessionsById.get(guestUsdcJson.sessionId)!;
+    sessionsById.set(guestUsdcJson.sessionId, {
+      ...guestSess,
+      status: 'complete',
+      payment_status: 'paid',
+      payment_intent: {
+        id: 'pi_test_guest_1',
+        payment_method: { type: 'crypto' },
+        latest_charge: {
+          id: 'ch_test_guest_1',
+          currency: 'usd',
+          amount: 1015,
+          balance_transaction: {
+            currency: 'usd',
+            amount: 1015,
+            fee: 15,
+            net: 1000,
+            fee_details: [{ type: 'stripe_fee', amount: 15, currency: 'usd' }],
+          },
+        },
+      },
+    });
+
+    const verifyGuestRes = await fetch(`${baseUrl}/api/admin/stripe/verify-session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: guestUsdcJson.sessionId }),
+    });
+    assert.equal(verifyGuestRes.status, 200);
+    const verifyGuestJson = (await verifyGuestRes.json()) as { ok: boolean; tx: StripeTransaction };
+    assert.equal(verifyGuestJson.ok, true);
+    assert.equal(verifyGuestJson.tx.status, 'VERIFIE_STRIPE');
+    assert.equal(verifyGuestJson.tx.realStripeFeeUsd, 0.15);
+    assert.equal(verifyGuestJson.tx.netMerchantUsd, 10);
+
+    // Approve Guest TEST transaction -> strictly simulated (NO HEXZ call, NO real order)
+    const approveGuestTestRes = await fetch(`${baseUrl}/api/admin/stripe/approve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ txId: guestUsdcJson.txId }),
+    });
+    assert.equal(approveGuestTestRes.status, 200);
+    const approveGuestTestJson = (await approveGuestTestRes.json()) as {
+      simulated: boolean;
+      tx: StripeTransaction;
+    };
+    assert.equal(approveGuestTestJson.simulated, true);
+    assert.equal(approveGuestTestJson.tx.testModeSimulated, true);
+    assert.equal(approveGuestTestJson.tx.hexzTriggered, false);
+    assert.equal(hexzCalls, 0);
+    assert.equal(txStore.liveOrders.length, 0);
+
+    // Verify & Approve TEST wallet topup -> strictly simulated (NO real wallet credit)
+    const verifyTopupTest = await fetch(`${baseUrl}/api/admin/stripe/verify-session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ txId: topupJson.txId }),
+    });
+    assert.equal(verifyTopupTest.status, 200);
+
+    const approveTopupTest = await fetch(`${baseUrl}/api/admin/stripe/approve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ txId: topupJson.txId }),
+    });
+    assert.equal(approveTopupTest.status, 200);
+    const approveTopupTestJson = (await approveTopupTest.json()) as {
+      simulated: boolean;
+      tx: StripeTransaction;
+    };
+    assert.equal(approveTopupTestJson.simulated, true);
+    assert.equal(approveTopupTestJson.tx.walletCredited, false);
+    assert.equal(txStore.liveWalletCredits.length, 0);
+
+    // Verify guard helpers explicitly reject test transactions in live mode
+    assert.equal(
+      canCreditRealWalletFromStripeTx(approveTopupTestJson.tx, 'live').allowed,
+      false
+    );
+    assert.equal(
+      canTriggerRealHexzOrderFromStripeTx(approveGuestTestJson.tx, 'live').allowed,
+      false
+    );
+
+    // 6. Switch runtime to LIVE mode: approving a verified LIVE product checkout triggers HEXZ once and records order
+    activeMode = 'live';
+    const liveProdRes = await fetch(`${baseUrl}/api/stripe/product-checkout-session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        catalogItemId: 'ff-520',
+        quantity: 1,
+        saleCurrency: 'USD',
+        paymentMethodChoice: 'card',
+        targetPayload: { playerId: '777888999' },
+        idempotencyKey: 'live_prod_1',
+      }),
+    });
+    assert.equal(liveProdRes.status, 201);
+    const liveProdJson = (await liveProdRes.json()) as { txId: string; sessionId: string };
+    const liveSess = sessionsById.get(liveProdJson.sessionId)!;
+    sessionsById.set(liveProdJson.sessionId, {
+      ...liveSess,
+      livemode: true,
+      status: 'complete',
+      payment_status: 'paid',
+    });
+
+    await fetch(`${baseUrl}/api/admin/stripe/verify-session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ txId: liveProdJson.txId }),
+    });
+
+    const approveLiveRes = await fetch(`${baseUrl}/api/admin/stripe/approve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ txId: liveProdJson.txId }),
+    });
+    assert.equal(approveLiveRes.status, 200);
+    const approveLiveJson = (await approveLiveRes.json()) as {
+      simulated: boolean;
+      tx: StripeTransaction;
+    };
+    assert.equal(approveLiveJson.simulated, false);
+    assert.equal(approveLiveJson.tx.hexzTriggered, true);
+    assert.equal(hexzCalls, 1);
+    assert.equal(txStore.liveOrders.length, 1);
+
+    // 7. Re-approving an already approved transaction is rejected with 409 (no duplicate HEXZ order)
+    const doubleApproveRes = await fetch(`${baseUrl}/api/admin/stripe/approve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ txId: liveProdJson.txId }),
+    });
+    assert.equal(doubleApproveRes.status, 409);
+    assert.equal(hexzCalls, 1);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
