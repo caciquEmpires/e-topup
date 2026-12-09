@@ -246,6 +246,7 @@ function readInitialPortalBootstrap() {
       pendingClaimHref: null as string | null,
       requestedAdminGate: false,
       hasWalletClaimParam: false,
+      stripeReturnInfo: null as { outcome: 'success' | 'cancel'; topupId: string } | null,
     };
   }
 
@@ -263,13 +264,25 @@ function readInitialPortalBootstrap() {
     storedClientLock: storedLock,
   });
 
+  const urlParams = new URLSearchParams(window.location.search);
+  const rawStripeOutcome = urlParams.get('stripe_topup');
+  const rawTopupId = (urlParams.get('topup_id') || '').trim();
+  const stripeReturnInfo: { outcome: 'success' | 'cancel'; topupId: string } | null =
+    (rawStripeOutcome === 'success' || rawStripeOutcome === 'cancel') &&
+    /^[a-zA-Z0-9_-]{3,128}$/.test(rawTopupId)
+      ? { outcome: rawStripeOutcome, topupId: rawTopupId }
+      : null;
+
   let pendingClaimHref: string | null = null;
   const hasWalletClaimParam = boot.walletClaimRaw !== null;
-  if (boot.walletClaimRaw !== null) {
-    pendingClaimHref = window.location.href;
-    const params = new URLSearchParams(window.location.search);
-    params.delete('wallet_claim');
-    const cleanQuery = params.toString();
+  if (boot.walletClaimRaw !== null || rawStripeOutcome !== null || rawTopupId !== '') {
+    if (boot.walletClaimRaw !== null) {
+      pendingClaimHref = window.location.href;
+    }
+    urlParams.delete('wallet_claim');
+    urlParams.delete('stripe_topup');
+    urlParams.delete('topup_id');
+    const cleanQuery = urlParams.toString();
     const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
     hashParams.delete('wallet_claim');
     const cleanHash = hashParams.toString();
@@ -292,6 +305,7 @@ function readInitialPortalBootstrap() {
     pendingClaimHref,
     requestedAdminGate: boot.requestedAdminGate,
     hasWalletClaimParam,
+    stripeReturnInfo,
   };
 }
 
@@ -301,13 +315,17 @@ export default function App() {
     initialBoot.clientLocked
   );
   const [adminPortalMode, setAdminPortalMode] = useState<'admin' | 'client'>(
-    initialBoot.clientLocked ? 'client' : 'admin'
+    initialBoot.clientLocked || initialBoot.stripeReturnInfo ? 'client' : 'admin'
   );
+  const [stripeReturnInfo, setStripeReturnInfo] = useState<{
+    outcome: 'success' | 'cancel';
+    topupId: string;
+  } | null>(initialBoot.stripeReturnInfo);
   const [pendingClaimHref, setPendingClaimHref] = useState<string | null>(
     initialBoot.pendingClaimHref
   );
   const [clientInitialTab, setClientInitialTab] = useState<ClientTab>(
-    initialBoot.hasWalletClaimParam ? 'wallet' : 'home'
+    initialBoot.hasWalletClaimParam || initialBoot.stripeReturnInfo ? 'wallet' : 'home'
   );
   const [clientInitialWalletSubTab, setClientInitialWalletSubTab] = useState<
     'balances' | 'ledger' | 'qrcards'
@@ -374,7 +392,7 @@ export default function App() {
 
   const [adminOpsSubTab, setAdminOpsSubTab] = useState<AdminSubTab>('catalog');
   const [clientActiveTab, setClientActiveTab] = useState<ClientTab>(
-    initialBoot.hasWalletClaimParam ? 'wallet' : 'home'
+    initialBoot.hasWalletClaimParam || initialBoot.stripeReturnInfo ? 'wallet' : 'home'
   );
   const [fullCatalogLoaded, setFullCatalogLoaded] = useState<boolean>(false);
   const [catalogFromCache, setCatalogFromCache] = useState<boolean>(false);
@@ -1675,6 +1693,8 @@ export default function App() {
           walletError={walletError}
           initialTab={clientInitialTab}
           initialWalletSubTab={clientInitialWalletSubTab}
+          stripeReturnInfo={stripeReturnInfo}
+          onDismissStripeReturn={() => setStripeReturnInfo(null)}
           catalogFromCache={catalogFromCache}
           forceLiveVerification={quotaWarning}
           platformHasMore={platformHasMore}

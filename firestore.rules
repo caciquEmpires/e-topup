@@ -489,7 +489,7 @@ service cloud.firestore {
           'status', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerUid', 'clientEmail', 'clientName', 'methodId', 'methodName', 'currency',
+          'ownerUid', 'clientEmail', 'clientName', 'methodId', 'methodName', 'kind', 'currency',
           'grossAmount', 'feeAmount', 'netCreditAmount', 'paymentRef', 'senderName',
           'note', 'status', 'adminNote', 'createdAt', 'updatedAt'
         ])
@@ -498,6 +498,7 @@ service cloud.firestore {
         && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120
         && data.methodId is string && data.methodId.size() >= 1 && data.methodId.size() <= 80
         && data.methodName is string && data.methodName.size() >= 1 && data.methodName.size() <= 80
+        && (!('kind' in data) || data.kind == 'manual')
         && isValidWalletCurrency(data.currency)
         && (data.grossAmount is int || data.grossAmount is float) && data.grossAmount > 0
         && isNonNegNum(data.feeAmount)
@@ -858,6 +859,18 @@ service cloud.firestore {
       allow delete: if isValidId(productId) && isAdmin();
     }
 
+    match /paymentConfig/{configId} {
+      allow get: if isValidId(configId) && isAdmin();
+      allow list: if false;
+      allow write: if false;
+    }
+
+    match /stripeEvents/{eventId} {
+      allow get: if isValidId(eventId) && isAdmin();
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
     match /promoCodes/{codeId} {
       allow get: if isValidId(codeId) && isVerifiedUser();
       allow list: if isAdmin();
@@ -881,9 +894,11 @@ service cloud.firestore {
             && incoming().usedCount <= existing().maxUses
             && incoming().diff(existing()).affectedKeys().hasOnly(['usedCount', 'lastOrderId', 'updatedAt'])
             && isValidId(incoming().lastOrderId)
+            && !exists(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId))
             && existsAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId))
             && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.ownerUid == request.auth.uid
             && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.promoCode == existing().code
+            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.createdAt == request.time
           )
         );
       allow delete: if isValidId(codeId) && isAdmin();
@@ -1066,10 +1081,14 @@ service cloud.firestore {
                 && incoming().get('loyaltyPointsDop', 0) == existing().get('loyaltyPointsDop', 0)
               )
             )
+            && !exists(/databases/$(database)/documents/clientLedger/$(incoming().lastLoyaltyTxId))
             && existsAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastLoyaltyTxId))
             && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastLoyaltyTxId)).data.ownerUid == uid
             && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastLoyaltyTxId)).data.currency == incoming().lastLoyaltyCurrency
             && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastLoyaltyTxId)).data.type == 'LOYALTY_CONVERSION'
+            && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastLoyaltyTxId)).data.createdAt == request.time
+            && existsAfter(/databases/$(database)/documents/clientWallets/$(uid + '_' + incoming().lastLoyaltyCurrency))
+            && getAfter(/databases/$(database)/documents/clientWallets/$(uid + '_' + incoming().lastLoyaltyCurrency)).data.lastTxId == incoming().lastLoyaltyTxId
           ) ||
           (
             request.auth.uid != uid
@@ -1169,9 +1188,11 @@ service cloud.firestore {
             && isValidId(incoming().lastTxId)
             && incoming().balance >= 0
             && incoming().balance < existing().balance
+            && !exists(/databases/$(database)/documents/clientOrders/$(incoming().lastTxId))
             && existsAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastTxId))
             && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastTxId)).data.ownerUid == request.auth.uid
             && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastTxId)).data.saleCurrency == existing().currency
+            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastTxId)).data.createdAt == request.time
             && existing().balance - incoming().balance >= getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastTxId)).data.totalAmount - 0.02
             && existing().balance - incoming().balance <= getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastTxId)).data.totalAmount + 0.02
           ) ||
@@ -1183,10 +1204,12 @@ service cloud.firestore {
             && existsAfter(/databases/$(database)/documents/clients/$(request.auth.uid))
             && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.lastLoyaltyTxId == incoming().lastTxId
             && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.lastLoyaltyCurrency == existing().currency
+            && !exists(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId))
             && existsAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId))
             && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId)).data.ownerUid == request.auth.uid
             && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId)).data.currency == existing().currency
             && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId)).data.type == 'LOYALTY_CONVERSION'
+            && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId)).data.createdAt == request.time
             && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId)).data.amount >= incoming().balance - existing().balance - 0.02
             && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId)).data.amount <= incoming().balance - existing().balance + 0.02
             && (
@@ -1236,6 +1259,8 @@ service cloud.firestore {
         && isVerifiedUser()
         && isValidClientDeposit(incoming())
         && incoming().ownerUid == request.auth.uid
+        && incoming().methodId != 'stripe-gateway'
+        && (!('kind' in incoming()) || incoming().kind == 'manual')
         && incoming().status == 'EN_ATTENTE'
         && (!('adminNote' in incoming()) || incoming().adminNote == '')
         && incoming().createdAt == request.time
@@ -1243,6 +1268,8 @@ service cloud.firestore {
       allow update: if isValidId(depositId)
         && isAdmin()
         && isValidClientDeposit(incoming())
+        && (!('kind' in existing()) || existing().kind == 'manual')
+        && existing().methodId != 'stripe-gateway'
         && incoming().ownerUid == existing().ownerUid
         && incoming().currency == existing().currency
         && incoming().createdAt == existing().createdAt
@@ -1298,6 +1325,7 @@ service cloud.firestore {
               get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.currency == 'ALL'
               || get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.currency == incoming().saleCurrency
             )
+            && (incoming().unitPrice * incoming().quantity) + 0.01 >= get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.minOrderAmount
             && incoming().discountAmount <= (
               get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.discountType == 'percent'
                 ? (incoming().unitPrice * incoming().quantity * (get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.discountValue / 100.0) + 0.02)
@@ -1364,15 +1392,20 @@ service cloud.firestore {
               (
                 incoming().type == 'PURCHASE'
                 && incoming().direction == 'DEBIT'
+                && !exists(/databases/$(database)/documents/clientOrders/$(txId))
                 && existsAfter(/databases/$(database)/documents/clientOrders/$(txId))
                 && getAfter(/databases/$(database)/documents/clientOrders/$(txId)).data.ownerUid == request.auth.uid
                 && getAfter(/databases/$(database)/documents/clientOrders/$(txId)).data.totalAmount == incoming().amount
+                && getAfter(/databases/$(database)/documents/clientOrders/$(txId)).data.createdAt == request.time
               ) ||
               (
                 incoming().type == 'LOYALTY_CONVERSION'
                 && incoming().direction == 'CREDIT'
                 && existsAfter(/databases/$(database)/documents/clients/$(request.auth.uid))
                 && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.lastLoyaltyTxId == txId
+                && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.lastLoyaltyCurrency == incoming().currency
+                && existsAfter(/databases/$(database)/documents/clientWallets/$(request.auth.uid + '_' + incoming().currency))
+                && getAfter(/databases/$(database)/documents/clientWallets/$(request.auth.uid + '_' + incoming().currency)).data.lastTxId == txId
               )
             )
           )
@@ -1397,6 +1430,9 @@ service cloud.firestore {
             && incoming().read == false
             && existsAfter(/databases/$(database)/documents/clients/$(incoming().ownerUid))
             && existsAfter(/databases/$(database)/documents/clients/$(request.auth.uid))
+            && get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referredByUid != ''
+            && exists(/databases/$(database)/documents/referralCodes/$(get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referredByUid))
+            && get(/databases/$(database)/documents/referralCodes/$(get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referredByUid)).data.ownerUid == incoming().ownerUid
             && get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referralRewarded == false
             && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referralRewarded == true
             && getAfter(/databases/$(database)/documents/clients/$(incoming().ownerUid)).data.get('lastReferralOrderId', '') == getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('lastOrderId', '')

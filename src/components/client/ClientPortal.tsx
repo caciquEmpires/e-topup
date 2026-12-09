@@ -75,6 +75,8 @@ interface ClientPortalProps {
   walletError: string | null;
   initialTab?: ClientTab;
   initialWalletSubTab?: 'balances' | 'ledger' | 'qrcards';
+  stripeReturnInfo?: { outcome: 'success' | 'cancel'; topupId: string } | null;
+  onDismissStripeReturn?: () => void;
   catalogFromCache?: boolean;
   forceLiveVerification?: boolean;
   platformHasMore?: Record<string, boolean>;
@@ -122,6 +124,8 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
   walletError,
   initialTab = 'home',
   initialWalletSubTab = 'balances',
+  stripeReturnInfo = null,
+  onDismissStripeReturn,
   catalogFromCache = false,
   forceLiveVerification = false,
   platformHasMore,
@@ -522,6 +526,8 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
             onDeleteWalletCard={onDeleteWalletCard}
             onRequireSignIn={onRequireSignIn}
             initialSubTab={walletSubTab}
+            stripeReturnInfo={stripeReturnInfo}
+            onDismissStripeReturn={onDismissStripeReturn}
           />
         )}
 

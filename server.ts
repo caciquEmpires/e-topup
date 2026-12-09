@@ -32,6 +32,8 @@ import {
   buildFirestorePatchCommitBody,
   decodeFirestoreFields,
 } from './src/utils/firestoreRest.ts';
+import { FirestoreAdminStripeStore } from './src/server/firestoreAdminStripeStore.ts';
+import { createStripeApiRouter, createStripeWebhookHandler } from './src/server/stripeRouter.ts';
 
 const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === 'production';
@@ -74,6 +76,7 @@ interface AuthenticatedAdminRequest extends Request {
 interface AuthenticatedUserRequest extends Request {
   userEmail?: string;
   userUid?: string;
+  userName?: string;
   userToken?: string;
 }
 
@@ -167,6 +170,7 @@ async function requireVerifiedUser(
     }
     req.userEmail = email;
     req.userUid = decoded.uid;
+    req.userName = typeof decoded.name === 'string' ? decoded.name.trim() : undefined;
     req.userToken = idToken;
     next();
   } catch {
@@ -554,12 +558,40 @@ async function startServer() {
     next();
   });
 
+  const stripeStore = firebaseAdminApp
+    ? new FirestoreAdminStripeStore(firebaseAdminApp, firebaseDatabaseId)
+    : null;
+
+  // Webhook Stripe DOIT être monté AVANT express.json() pour conserver le Buffer brut
+  if (stripeStore) {
+    app.post(
+      '/api/stripe/webhook',
+      express.raw({ type: 'application/json' }),
+      createStripeWebhookHandler({ store: stripeStore })
+    );
+  } else {
+    app.post('/api/stripe/webhook', (_req: Request, res: Response) => {
+      res.status(503).json({ error: 'Configuration Firebase serveur indisponible.' });
+    });
+  }
+
   // 6 Mo d'image en base64 ≈ 8 Mo de JSON.
   app.use(express.json({ limit: '8mb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true });
   });
+
+  if (stripeStore) {
+    app.use(
+      '/api',
+      createStripeApiRouter({
+        store: stripeStore,
+        requireVerifiedUser,
+        requireVerifiedAdmin,
+      })
+    );
+  }
 
   app.post(
     '/api/scan-supplier-screenshot',

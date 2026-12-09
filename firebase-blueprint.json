@@ -247,6 +247,17 @@
         "productCount", "inStockCount", "published", "updatedAt"
       ]
     },
+    "PublicPlatformIndex": {
+      "title": "PublicPlatformIndex",
+      "description": "Single-document aggregated index of published storefront platforms.",
+      "type": "object",
+      "properties": {
+        "platforms": { "type": "array", "items": { "type": "object" } },
+        "count": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["platforms", "count", "updatedAt"]
+    },
     "AdminHexzItem": {
       "title": "AdminHexzItem",
       "description": "Confidential Admin-only HEXZ supplier catalog record containing wholesale USD price and SKU.",
@@ -372,7 +383,7 @@
     },
     "ClientDeposit": {
       "title": "ClientDeposit",
-      "description": "Customer wallet deposit request awaiting manual admin approval.",
+      "description": "Customer wallet deposit request (manual admin approval or Stripe Checkout gateway).",
       "type": "object",
       "properties": {
         "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
@@ -380,6 +391,7 @@
         "clientName": { "type": "string", "maxLength": 120 },
         "methodId": { "type": "string", "minLength": 1, "maxLength": 80 },
         "methodName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "kind": { "type": "string", "enum": ["manual", "gateway"] },
         "currency": { "type": "string", "enum": ["HTG", "DOP", "USD"] },
         "grossAmount": { "type": "number" },
         "feeAmount": { "type": "number" },
@@ -387,8 +399,33 @@
         "paymentRef": { "type": "string", "minLength": 2, "maxLength": 120 },
         "senderName": { "type": "string", "minLength": 1, "maxLength": 120 },
         "note": { "type": "string", "maxLength": 300 },
-        "status": { "type": "string", "enum": ["EN_ATTENTE", "APPROUVE", "REJETE"] },
+        "status": {
+          "type": "string",
+          "enum": ["EN_ATTENTE", "APPROUVE", "REJETE", "CREE", "ANNULE", "ECHEC", "EXPIRE", "REMBOURSE", "LITIGE"]
+        },
         "adminNote": { "type": "string", "maxLength": 300 },
+        "requestedCurrency": { "type": "string", "enum": ["HTG", "DOP", "USD"] },
+        "requestedCreditAmount": { "type": "number" },
+        "usdReferenceAmount": { "type": "number" },
+        "appliedDopPerUsd": { "type": "number" },
+        "appliedHtgPerUsd": { "type": "number" },
+        "clientFeeUsd": { "type": "number" },
+        "stripeFeeUsd": { "type": "number" },
+        "conversionFeeUsd": { "type": "number" },
+        "merchantNetUsd": { "type": "number" },
+        "presentmentCurrency": { "type": "string" },
+        "presentmentAmount": { "type": "number" },
+        "capturedCurrency": { "type": "string" },
+        "capturedAmount": { "type": "number" },
+        "settlementCurrency": { "type": "string" },
+        "exchangeRate": { "type": "number" },
+        "stripeSessionId": { "type": "string" },
+        "stripePaymentIntentId": { "type": "string" },
+        "stripeChargeId": { "type": "string" },
+        "disputeStatus": { "type": "string" },
+        "failureReason": { "type": "string" },
+        "creditedAtIso": { "type": "string" },
+        "refundedAtIso": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -397,6 +434,39 @@
         "grossAmount", "feeAmount", "netCreditAmount", "paymentRef", "senderName",
         "status", "createdAt", "updatedAt"
       ]
+    },
+    "StripePaymentConfig": {
+      "title": "StripePaymentConfig",
+      "description": "Server-managed Stripe Checkout configuration written exclusively by Admin SDK.",
+      "type": "object",
+      "properties": {
+        "active": { "type": "boolean" },
+        "feePercent": { "type": "number" },
+        "feeFixedUsd": { "type": "number" },
+        "minUsd": { "type": "number" },
+        "maxUsd": { "type": "number" },
+        "minFeeUsd": { "type": "number" },
+        "maxFeeUsd": { "type": "number" },
+        "adaptivePricingEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["active", "feePercent", "feeFixedUsd", "minUsd", "maxUsd", "adaptivePricingEnabled"]
+    },
+    "StripeEvent": {
+      "title": "StripeEvent",
+      "description": "Idempotency ledger for processed Stripe webhook event IDs.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string" },
+        "eventType": { "type": "string" },
+        "action": { "type": "string" },
+        "depositId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "resultingStatus": { "type": "string" },
+        "outcome": { "type": "string" },
+        "processedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "eventType", "outcome", "processedAt"]
     },
     "ClientOrder": {
       "title": "ClientOrder",
@@ -530,6 +600,10 @@
       "schema": { "$ref": "#/entities/PublicPlatform" },
       "description": "Published platform summaries strictly grouped by category (topup_game or gift_cards)."
     },
+    "/publicIndexes/{indexId}": {
+      "schema": { "$ref": "#/entities/PublicPlatformIndex" },
+      "description": "Single-document platform index (`platforms`) rebuilt by verified Admin."
+    },
     "/adminHexzCatalog/{productId}": {
       "schema": { "$ref": "#/entities/AdminHexzItem" },
       "description": "Confidential Admin-only HEXZ wholesale supplier metadata."
@@ -569,6 +643,14 @@
     "/referralCodes/{code}": {
       "schema": { "$ref": "#/entities/ReferralCode" },
       "description": "Non-PII referral code -> sponsor UID lookup."
+    },
+    "/paymentConfig/{configId}": {
+      "schema": { "$ref": "#/entities/StripePaymentConfig" },
+      "description": "Admin-only Stripe payment gateway configuration (Admin get only; client writes forbidden)."
+    },
+    "/stripeEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/StripeEvent" },
+      "description": "Processed Stripe webhook event IDs for strict idempotency (Admin SDK write only)."
     }
   }
 }

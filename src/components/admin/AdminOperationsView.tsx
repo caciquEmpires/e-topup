@@ -10,6 +10,7 @@ import {
   ChevronUp,
   Clock,
   CloudDownload,
+  CreditCard,
   DollarSign,
   FileText,
   Gamepad2,
@@ -23,6 +24,8 @@ import {
   Save,
   Search,
   Settings,
+  ShieldAlert,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Tag,
@@ -37,11 +40,13 @@ import {
   approveClientDepositAtomic,
   approveClientRefundAtomic,
   deletePublicCatalogItemAdmin,
+  fetchAdminStripeOverview,
   rebuildPublicPlatformsAdmin,
   rebuildPublicPlatformsIndexOnlyAdmin,
   recalculateNonCustomPricesAdmin,
   rejectClientDepositAdmin,
   sanitizeId,
+  saveAdminStripeConfig,
   saveDepositMethodAdmin,
   savePromoCodeAdmin,
   saveStoreSettingsAdmin,
@@ -55,6 +60,7 @@ import type {
   ActiveCatalogCategory,
   AdminHexzItem,
   ClientDeposit,
+  ClientDepositStatus,
   ClientOrder,
   ClientProfile,
   DepositMethod,
@@ -63,6 +69,8 @@ import type {
   PublicCatalogItem,
   PublicPlatform,
   StoreSettings,
+  StripeAdminOverview,
+  StripePaymentConfig,
   WalletCurrency,
 } from '../../types/client';
 import {
@@ -98,6 +106,10 @@ import {
   subscribeFirestoreMetrics,
   type FirestoreMetricsSnapshot,
 } from '../../utils/firestoreMetrics';
+import {
+  DEFAULT_STRIPE_PAYMENT_CONFIG,
+  STRIPE_GATEWAY_METHOD_ID,
+} from '../../utils/stripeTopup';
 import { PlatformLogoBadge } from '../client/PlatformLogoBadge';
 import { ReceiptPreview } from '../ReceiptPreview';
 
@@ -273,6 +285,40 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
   const [savingSettings, setSavingSettings] = useState(false);
   const [methodAccountDrafts, setMethodAccountDrafts] = useState<Record<string, string>>({});
   const [savingMethodId, setSavingMethodId] = useState<string | null>(null);
+
+  // Stripe Admin Overview & Configuration
+  const [stripeOverview, setStripeOverview] = useState<StripeAdminOverview | null>(null);
+  const [stripeLoading, setStripeLoading] = useState(false);
+  const [stripeLoadError, setStripeLoadError] = useState<string | null>(null);
+  const [stripeConfigDraft, setStripeConfigDraft] = useState<StripePaymentConfig>({
+    ...DEFAULT_STRIPE_PAYMENT_CONFIG,
+  });
+  const [stripeConfigDirty, setStripeConfigDirty] = useState(false);
+  const [savingStripeConfig, setSavingStripeConfig] = useState(false);
+
+  const loadStripeOverview = async (force = false) => {
+    if (stripeLoading && !force) return;
+    setStripeLoading(true);
+    setStripeLoadError(null);
+    try {
+      const overview = await fetchAdminStripeOverview(user);
+      setStripeOverview(overview);
+      if (!stripeConfigDirty || force) {
+        setStripeConfigDraft(overview.config);
+        setStripeConfigDirty(false);
+      }
+    } catch (err) {
+      setStripeLoadError(err instanceof Error ? err.message : 'Erreur chargement Stripe Admin.');
+    } finally {
+      setStripeLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if ((subTab === 'settings' || subTab === 'deposits') && stripeOverview === null && !stripeLoading) {
+      void loadStripeOverview();
+    }
+  }, [subTab]);
 
   const updateSettingsDraft = (updater: (prev: StoreSettings) => StoreSettings) => {
     setSettingsDirty(true);
@@ -1792,31 +1838,119 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
       {/* SUB-TAB: CLIENT DEPOSITS QUEUE */}
       {subTab === 'deposits' && (
         <div className="bg-white dark:bg-[#111216] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-3">
+          {stripeOverview && !stripeOverview.status.adminFirestoreReady && (
+            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs flex items-start gap-2">
+              <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold">
+                  Passerelle Stripe Checkout bloquée côté serveur (7 PERMISSION_DENIED IAM)
+                </p>
+                <p className="text-[11px] opacity-90">
+                  Les webhooks Stripe ne peuvent pas encore enregistrer de crédits dans Firestore tant que le compte de service serveur n’a pas l’autorisation Firestore. Les dépôts manuels restent 100 % opérationnels.
+                </p>
+              </div>
+            </div>
+          )}
+
           {clientDeposits.length === 0 ? (
             <p className="text-xs text-zinc-500 py-8 text-center">Aucune demande de dépôt client.</p>
           ) : (
             <>
-            {clientDeposits.slice(0, depositsLimit).map((dep) => (
+            {clientDeposits.slice(0, depositsLimit).map((dep) => {
+              const isGatewayDeposit =
+                dep.kind === 'gateway' || dep.methodId === STRIPE_GATEWAY_METHOD_ID;
+              const statusTone =
+                dep.status === 'APPROUVE'
+                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                  : dep.status === 'EN_ATTENTE'
+                  ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30'
+                  : dep.status === 'CREE'
+                  ? 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/30'
+                  : dep.status === 'REMBOURSE'
+                  ? 'bg-violet-500/10 text-violet-700 dark:text-violet-300 border-violet-500/30'
+                  : dep.status === 'ANNULE' || dep.status === 'EXPIRE'
+                  ? 'bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border-zinc-300 dark:border-zinc-700'
+                  : 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/30';
+
+              return (
               <div
                 key={dep.id}
                 className="p-4 rounded-xl bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-4 text-xs"
               >
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
+                <div className="space-y-1 flex-1 min-w-[260px]">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-bold text-zinc-950 dark:text-white">{dep.clientName}</span>
                     <span className="text-zinc-500 font-mono">({dep.clientEmail})</span>
+                    <span
+                      className={`px-2 py-0.5 rounded border font-mono text-[10px] font-bold ${
+                        isGatewayDeposit
+                          ? 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/30'
+                          : 'bg-zinc-200/70 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border-zinc-300 dark:border-zinc-700'
+                      }`}
+                    >
+                      {isGatewayDeposit ? 'Carte Stripe (Auto)' : 'Dépôt manuel'}
+                    </span>
                   </div>
                   <p className="font-mono text-zinc-600 dark:text-zinc-300">
-                    {dep.methodName} · Réf: <strong>{dep.paymentRef}</strong> · Exp: {dep.senderName}
+                    {dep.methodName} · Réf: <strong>{dep.paymentRef}</strong>
+                    {dep.senderName ? ` · Exp: ${dep.senderName}` : ''}
                   </p>
                   <p className="font-mono text-amber-600 dark:text-amber-400 font-bold">
                     Brut: {formatCurrencyAmount(dep.grossAmount, dep.currency)} → Net crédité:{' '}
                     {formatCurrencyAmount(dep.netCreditAmount, dep.currency)}
                   </p>
+                  {isGatewayDeposit && (
+                    <div className="pt-1 flex flex-wrap gap-x-3 gap-y-1 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                      {typeof dep.usdReferenceAmount === 'number' && (
+                        <span>
+                          Réf USD: <strong className="text-zinc-800 dark:text-zinc-200">{dep.usdReferenceAmount.toFixed(2)} USD</strong>
+                          {typeof dep.clientFeeUsd === 'number' && dep.clientFeeUsd > 0
+                            ? ` (+ frais ${dep.clientFeeUsd.toFixed(2)} USD)`
+                            : ''}
+                        </span>
+                      )}
+                      {dep.presentmentAmount != null && dep.presentmentCurrency && (
+                        <span>
+                          Payé (client): {dep.presentmentAmount} {dep.presentmentCurrency}
+                        </span>
+                      )}
+                      {dep.capturedAmount != null && dep.capturedCurrency && (
+                        <span>
+                          Capturé: {dep.capturedAmount} {dep.capturedCurrency}
+                        </span>
+                      )}
+                      {dep.stripeFeeUsd != null && (
+                        <span>Frais Stripe: {dep.stripeFeeUsd.toFixed(2)} {dep.settlementCurrency || 'USD'}</span>
+                      )}
+                      {dep.conversionFeeUsd != null && dep.conversionFeeUsd > 0 && (
+                        <span>Frais conv.: {dep.conversionFeeUsd.toFixed(2)} {dep.settlementCurrency || 'USD'}</span>
+                      )}
+                      {dep.merchantNetUsd != null && (
+                        <span>Net marchand: {dep.merchantNetUsd.toFixed(2)} {dep.settlementCurrency || 'USD'}</span>
+                      )}
+                      {dep.exchangeRate != null && (
+                        <span>Taux FX Stripe: {dep.exchangeRate}</span>
+                      )}
+                      {dep.stripeSessionId && <span>Session: {dep.stripeSessionId}</span>}
+                      {dep.stripePaymentIntentId && <span>PI: {dep.stripePaymentIntentId}</span>}
+                      {dep.stripeChargeId && <span>Charge: {dep.stripeChargeId}</span>}
+                      {dep.disputeStatus && (
+                        <span className="text-rose-600 dark:text-rose-400 font-semibold">
+                          Litige: {dep.disputeStatus}
+                        </span>
+                      )}
+                      {dep.failureReason && (
+                        <span className="text-rose-600 dark:text-rose-400">{dep.failureReason}</span>
+                      )}
+                    </div>
+                  )}
+                  {dep.adminNote && (
+                    <p className="text-[11px] text-zinc-500 italic">{dep.adminNote}</p>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {dep.status === 'EN_ATTENTE' ? (
+                  {!isGatewayDeposit && dep.status === 'EN_ATTENTE' ? (
                     <>
                       <input
                         type="text"
@@ -1867,13 +2001,21 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                       </button>
                     </>
                   ) : (
-                    <span className="font-mono font-bold px-2.5 py-1 rounded border border-zinc-300 dark:border-zinc-700">
-                      {dep.status}
-                    </span>
+                    <div className="flex flex-col items-end gap-1">
+                      <span className={`font-mono font-bold px-2.5 py-1 rounded border ${statusTone}`}>
+                        {dep.status}
+                      </span>
+                      {isGatewayDeposit && (
+                        <span className="text-[10px] font-mono text-zinc-500">
+                          Validation webhook Stripe uniquement
+                        </span>
+                      )}
+                    </div>
                   )}
                 </div>
               </div>
-            ))}
+              );
+            })}
             {clientDeposits.length > depositsLimit && (
               <div className="flex justify-center pt-2">
                 <button
@@ -2576,8 +2718,8 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                     {m.nameFr} ({m.currency})
                   </span>
                   {m.kind === 'gateway' ? (
-                    <span className="font-mono text-[10px] text-zinc-500">
-                      Passerelle (clés API)
+                    <span className="font-mono text-[10px] text-sky-600 dark:text-sky-400">
+                      Passerelle Stripe (configurée ci-dessous)
                     </span>
                   ) : (
                     <button
@@ -2654,6 +2796,301 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                 )}
               </div>
             ))}
+          </div>
+
+          {/* Stripe Checkout Gateway Admin Config Panel */}
+          <div className="lg:col-span-12 bg-white dark:bg-[#111216] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center">
+                  <CreditCard className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="font-display text-base font-bold text-zinc-950 dark:text-white">
+                    Passerelle Carte Bancaire Stripe Checkout (Mode Test)
+                  </h2>
+                  <p className="text-[11px] text-zinc-500">
+                    Configuration stockée dans <code className="font-mono">paymentConfig/stripe</code> et appliquée uniquement côté serveur.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {stripeOverview && (
+                  <span
+                    className={`px-2.5 py-1 rounded border font-mono text-[11px] font-bold ${
+                      stripeOverview.status.available
+                        ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                        : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30'
+                    }`}
+                  >
+                    {stripeOverview.status.available
+                      ? `ACTIF (${stripeOverview.status.mode.toUpperCase()})`
+                      : `INACTIF (${stripeOverview.status.mode.toUpperCase()})`}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  disabled={stripeLoading}
+                  onClick={() => void loadStripeOverview(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-semibold hover:border-amber-500 cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${stripeLoading ? 'animate-spin' : ''}`} />
+                  <span>Actualiser</span>
+                </button>
+              </div>
+            </div>
+
+            {stripeLoadError && (
+              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs">
+                {stripeLoadError}
+              </div>
+            )}
+
+            {stripeOverview && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 font-mono text-[11px]">
+                <div className="p-2.5 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+                  <span className="text-zinc-500">STRIPE_MODE</span>
+                  <span className={stripeOverview.modeValid ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-rose-500 font-bold'}>
+                    {stripeOverview.status.mode.toUpperCase()} {stripeOverview.modeValid ? 'OK' : 'INVALIDE'}
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+                  <span className="text-zinc-500">STRIPE_SECRET_KEY</span>
+                  <span className={stripeOverview.secretConfigured ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-amber-600 dark:text-amber-400 font-bold'}>
+                    {stripeOverview.secretConfigured ? 'CONFIGURÉE' : 'MANQUANTE'}
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+                  <span className="text-zinc-500">WEBHOOK_SECRET</span>
+                  <span className={stripeOverview.webhookSecretConfigured ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-amber-600 dark:text-amber-400 font-bold'}>
+                    {stripeOverview.webhookSecretConfigured ? 'CONFIGURÉ' : 'MANQUANT'}
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+                  <span className="text-zinc-500">Firestore Admin</span>
+                  <span className={stripeOverview.status.adminFirestoreReady ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-rose-500 font-bold'}>
+                    {stripeOverview.status.adminFirestoreReady ? 'PRÊT' : 'PERMISSION_DENIED'}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {stripeOverview &&
+              (!stripeOverview.status.adminFirestoreReady ||
+                !stripeOverview.secretConfigured ||
+                !stripeOverview.webhookSecretConfigured ||
+                !stripeOverview.modeValid) && (
+                <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-200 space-y-1">
+                  <div className="flex items-center gap-2 font-semibold">
+                    {stripeOverview.status.adminFirestoreReady ? (
+                      <ShieldCheck className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <ShieldAlert className="w-4 h-4 shrink-0" />
+                    )}
+                    <span>
+                      {stripeOverview.status.adminFirestoreReady
+                        ? 'Prérequis serveur à compléter avant paiement réel'
+                        : 'Limitation Firebase Starter Tier gratuit (Stripe webhook serveur indisponible)'}
+                    </span>
+                  </div>
+                  {stripeOverview.adminFirestoreError && (
+                    <p className="text-[11px]">{stripeOverview.adminFirestoreError}</p>
+                  )}
+                  {stripeOverview.modeError && (
+                    <p className="text-[11px]">{stripeOverview.modeError}</p>
+                  )}
+                </div>
+              )}
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              <div>
+                <label className="block font-semibold mb-1" htmlFor="stripe-fee-percent">
+                  Frais client (%)
+                </label>
+                <input
+                  id="stripe-fee-percent"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="25"
+                  value={stripeConfigDraft.feePercent}
+                  onChange={(e) => {
+                    setStripeConfigDirty(true);
+                    setStripeConfigDraft((p) => ({
+                      ...p,
+                      feePercent: Math.max(0, Number(e.target.value) || 0),
+                    }));
+                  }}
+                  className="w-full bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1" htmlFor="stripe-fee-fixed">
+                  Frais fixe (USD)
+                </label>
+                <input
+                  id="stripe-fee-fixed"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="50"
+                  value={stripeConfigDraft.feeFixedUsd}
+                  onChange={(e) => {
+                    setStripeConfigDirty(true);
+                    setStripeConfigDraft((p) => ({
+                      ...p,
+                      feeFixedUsd: Math.max(0, Number(e.target.value) || 0),
+                    }));
+                  }}
+                  className="w-full bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1" htmlFor="stripe-min-usd">
+                  Min USD
+                </label>
+                <input
+                  id="stripe-min-usd"
+                  type="number"
+                  step="0.5"
+                  min="1"
+                  max="10000"
+                  value={stripeConfigDraft.minUsd}
+                  onChange={(e) => {
+                    setStripeConfigDirty(true);
+                    setStripeConfigDraft((p) => ({
+                      ...p,
+                      minUsd: Math.max(1, Number(e.target.value) || 5),
+                    }));
+                  }}
+                  className="w-full bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1" htmlFor="stripe-max-usd">
+                  Max USD
+                </label>
+                <input
+                  id="stripe-max-usd"
+                  type="number"
+                  step="1"
+                  min="1"
+                  max="50000"
+                  value={stripeConfigDraft.maxUsd}
+                  onChange={(e) => {
+                    setStripeConfigDirty(true);
+                    setStripeConfigDraft((p) => ({
+                      ...p,
+                      maxUsd: Math.max(1, Number(e.target.value) || 1000),
+                    }));
+                  }}
+                  className="w-full bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1" htmlFor="stripe-min-fee">
+                  Frais min (USD)
+                </label>
+                <input
+                  id="stripe-min-fee"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="500"
+                  value={stripeConfigDraft.minFeeUsd}
+                  onChange={(e) => {
+                    setStripeConfigDirty(true);
+                    setStripeConfigDraft((p) => ({
+                      ...p,
+                      minFeeUsd: Math.max(0, Number(e.target.value) || 0),
+                    }));
+                  }}
+                  className="w-full bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1" htmlFor="stripe-max-fee">
+                  Frais max (USD)
+                </label>
+                <input
+                  id="stripe-max-fee"
+                  type="number"
+                  step="1"
+                  min="0"
+                  max="5000"
+                  value={stripeConfigDraft.maxFeeUsd}
+                  onChange={(e) => {
+                    setStripeConfigDirty(true);
+                    setStripeConfigDraft((p) => ({
+                      ...p,
+                      maxFeeUsd: Math.max(0, Number(e.target.value) || 0),
+                    }));
+                  }}
+                  className="w-full bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
+              <div className="flex flex-wrap items-center gap-5">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={stripeConfigDraft.active}
+                    onChange={(e) => {
+                      setStripeConfigDirty(true);
+                      setStripeConfigDraft((p) => ({ ...p, active: e.target.checked }));
+                    }}
+                  />
+                  <span className="font-semibold">Activer Stripe Checkout côté client</span>
+                </label>
+
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={stripeConfigDraft.adaptivePricingEnabled}
+                    onChange={(e) => {
+                      setStripeConfigDirty(true);
+                      setStripeConfigDraft((p) => ({
+                        ...p,
+                        adaptivePricingEnabled: e.target.checked,
+                      }));
+                    }}
+                  />
+                  <span>Adaptive Pricing (devises locales)</span>
+                </label>
+              </div>
+
+              <button
+                type="button"
+                disabled={savingStripeConfig}
+                onClick={async () => {
+                  setSavingStripeConfig(true);
+                  try {
+                    const saved = await saveAdminStripeConfig(user, stripeConfigDraft);
+                    setStripeConfigDraft(saved);
+                    setStripeConfigDirty(false);
+                    setStripeOverview((prev) =>
+                      prev ? { ...prev, config: saved } : prev
+                    );
+                    await onStorefrontMutated?.();
+                    notifyOk('Configuration passerelle Stripe enregistrée dans paymentConfig/stripe.');
+                  } catch (err) {
+                    notifyErr(err);
+                  } finally {
+                    setSavingStripeConfig(false);
+                  }
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {savingStripeConfig ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Save className="w-4 h-4" />
+                )}
+                <span>Enregistrer configuration Stripe</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

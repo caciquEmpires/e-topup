@@ -15,6 +15,11 @@ import { roundMoney } from './orderMath.ts';
 
 export const WALLET_CURRENCIES: readonly WalletCurrency[] = ['HTG', 'DOP', 'USD'] as const;
 
+export const DEFAULT_FX_RATES = {
+  dopPerUsd: 68,
+  htgPerUsd: 148.99,
+} as const;
+
 export function roundForCurrency(amount: number, currency: WalletCurrency): number {
   if (!Number.isFinite(amount)) return 0;
   if (currency === 'USD') {
@@ -186,8 +191,10 @@ export function computeRetailPricesFromUsdCost(
   priceDop: number;
   priceHtg: number;
 } {
-  const dopRate = settings?.dopPerUsd && settings.dopPerUsd > 0 ? settings.dopPerUsd : 68;
-  const htgRate = settings?.htgPerUsd && settings.htgPerUsd > 0 ? settings.htgPerUsd : 148.99;
+  const dopRate =
+    settings?.dopPerUsd && settings.dopPerUsd > 0 ? settings.dopPerUsd : DEFAULT_FX_RATES.dopPerUsd;
+  const htgRate =
+    settings?.htgPerUsd && settings.htgPerUsd > 0 ? settings.htgPerUsd : DEFAULT_FX_RATES.htgPerUsd;
   const roundingMode: PricingRoundingMode = settings?.pricingRoundingMode ?? 'half_dollar';
 
   if (supplierUsd !== null && Number.isFinite(supplierUsd) && supplierUsd > 0) {
@@ -422,10 +429,10 @@ export function computeOrderUsdEquivalent(
   if (!Number.isFinite(totalAmount) || totalAmount <= 0) return 0;
   if (currency === 'USD') return totalAmount;
   if (currency === 'DOP') {
-    const dopRate = settings.dopPerUsd > 0 ? settings.dopPerUsd : 68;
+    const dopRate = settings.dopPerUsd > 0 ? settings.dopPerUsd : DEFAULT_FX_RATES.dopPerUsd;
     return totalAmount / dopRate;
   }
-  const htgRate = settings.htgPerUsd > 0 ? settings.htgPerUsd : 148.99;
+  const htgRate = settings.htgPerUsd > 0 ? settings.htgPerUsd : DEFAULT_FX_RATES.htgPerUsd;
   return totalAmount / htgRate;
 }
 
@@ -449,9 +456,14 @@ export function evaluateReferralBonusEligibility(params: {
   bonusUsd: number;
   bonusUsdPoints: number;
 } {
-  const dopPerUsd = params.settings.dopPerUsd && params.settings.dopPerUsd > 0 ? params.settings.dopPerUsd : 68;
+  const dopPerUsd =
+    params.settings.dopPerUsd && params.settings.dopPerUsd > 0
+      ? params.settings.dopPerUsd
+      : DEFAULT_FX_RATES.dopPerUsd;
   const htgPerUsd =
-    params.settings.htgPerUsd && params.settings.htgPerUsd > 0 ? params.settings.htgPerUsd : 148.99;
+    params.settings.htgPerUsd && params.settings.htgPerUsd > 0
+      ? params.settings.htgPerUsd
+      : DEFAULT_FX_RATES.htgPerUsd;
   const bonusUsd =
     typeof params.settings.referralBonusUsd === 'number' &&
     Number.isFinite(params.settings.referralBonusUsd) &&

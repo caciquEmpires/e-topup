@@ -96,6 +96,7 @@ import type {
   AppLanguage,
   AppTheme,
   ClientDeposit,
+  ClientDepositStatus,
   ClientLedgerEntry,
   ClientNotification,
   ClientOrder,
@@ -108,8 +109,15 @@ import type {
   PublicCatalogItem,
   PublicPlatform,
   StoreSettings,
+  StripeAdminOverview,
+  StripePaymentConfig,
+  StripePublicStatus,
   WalletCurrency,
 } from '../types/client';
+import {
+  assertManualDepositPendingForTransition,
+  STRIPE_GATEWAY_METHOD_ID,
+} from '../utils/stripeTopup';
 
 function tsToIso(val: unknown): string {
   if (val instanceof Timestamp) return val.toDate().toISOString();
@@ -1619,8 +1627,26 @@ export function subscribeClientDeposits(
       if (!snap.metadata.fromCache) {
         recordFirestoreRead('clientDeposits', snap.docChanges().length || snap.size, 'subscribeClientDeposits');
       }
+      const VALID_STATUSES: ReadonlySet<ClientDepositStatus> = new Set([
+        'EN_ATTENTE',
+        'APPROUVE',
+        'REJETE',
+        'CREE',
+        'ANNULE',
+        'ECHEC',
+        'EXPIRE',
+        'REMBOURSE',
+        'LITIGE',
+      ]);
       const items: ClientDeposit[] = snap.docs.map((docSnap) => {
         const d = docSnap.data();
+        const cur = (WALLET_CURRENCIES.includes(d.currency as WalletCurrency)
+          ? d.currency
+          : 'HTG') as WalletCurrency;
+        const rawStatus = typeof d.status === 'string' ? d.status : 'EN_ATTENTE';
+        const status: ClientDepositStatus = VALID_STATUSES.has(rawStatus as ClientDepositStatus)
+          ? (rawStatus as ClientDepositStatus)
+          : 'EN_ATTENTE';
         return {
           id: docSnap.id,
           ownerUid: String(d.ownerUid ?? ''),
@@ -1628,22 +1654,55 @@ export function subscribeClientDeposits(
           clientName: String(d.clientName ?? ''),
           methodId: String(d.methodId ?? ''),
           methodName: String(d.methodName ?? ''),
-          currency: (WALLET_CURRENCIES.includes(d.currency as WalletCurrency)
-            ? d.currency
-            : 'HTG') as WalletCurrency,
+          kind:
+            d.kind === 'gateway' || d.methodId === STRIPE_GATEWAY_METHOD_ID
+              ? 'gateway'
+              : 'manual',
+          currency: cur,
           grossAmount: Number(d.grossAmount ?? 0),
           feeAmount: Number(d.feeAmount ?? 0),
           netCreditAmount: Number(d.netCreditAmount ?? 0),
           paymentRef: String(d.paymentRef ?? ''),
           senderName: String(d.senderName ?? ''),
           note: String(d.note ?? ''),
-          status:
-            d.status === 'APPROUVE'
-              ? 'APPROUVE'
-              : d.status === 'REJETE'
-              ? 'REJETE'
-              : 'EN_ATTENTE',
+          status,
           adminNote: String(d.adminNote ?? ''),
+          requestedCurrency: WALLET_CURRENCIES.includes(d.requestedCurrency as WalletCurrency)
+            ? (d.requestedCurrency as WalletCurrency)
+            : cur,
+          requestedCreditAmount:
+            typeof d.requestedCreditAmount === 'number'
+              ? d.requestedCreditAmount
+              : Number(d.netCreditAmount ?? 0),
+          usdReferenceAmount:
+            typeof d.usdReferenceAmount === 'number' ? d.usdReferenceAmount : undefined,
+          appliedDopPerUsd:
+            typeof d.appliedDopPerUsd === 'number' ? d.appliedDopPerUsd : undefined,
+          appliedHtgPerUsd:
+            typeof d.appliedHtgPerUsd === 'number' ? d.appliedHtgPerUsd : undefined,
+          clientFeeUsd: typeof d.clientFeeUsd === 'number' ? d.clientFeeUsd : undefined,
+          stripeFeeUsd: typeof d.stripeFeeUsd === 'number' ? d.stripeFeeUsd : null,
+          conversionFeeUsd: typeof d.conversionFeeUsd === 'number' ? d.conversionFeeUsd : null,
+          merchantNetUsd: typeof d.merchantNetUsd === 'number' ? d.merchantNetUsd : null,
+          presentmentCurrency:
+            typeof d.presentmentCurrency === 'string' ? d.presentmentCurrency : undefined,
+          presentmentAmount:
+            typeof d.presentmentAmount === 'number' ? d.presentmentAmount : null,
+          capturedCurrency:
+            typeof d.capturedCurrency === 'string' ? d.capturedCurrency : undefined,
+          capturedAmount: typeof d.capturedAmount === 'number' ? d.capturedAmount : null,
+          settlementCurrency:
+            typeof d.settlementCurrency === 'string' ? d.settlementCurrency : undefined,
+          exchangeRate: typeof d.exchangeRate === 'number' ? d.exchangeRate : null,
+          stripeSessionId:
+            typeof d.stripeSessionId === 'string' ? d.stripeSessionId : undefined,
+          stripePaymentIntentId:
+            typeof d.stripePaymentIntentId === 'string' ? d.stripePaymentIntentId : undefined,
+          stripeChargeId: typeof d.stripeChargeId === 'string' ? d.stripeChargeId : undefined,
+          disputeStatus: typeof d.disputeStatus === 'string' ? d.disputeStatus : undefined,
+          failureReason: typeof d.failureReason === 'string' ? d.failureReason : undefined,
+          creditedAtIso: typeof d.creditedAtIso === 'string' ? d.creditedAtIso : undefined,
+          refundedAtIso: typeof d.refundedAtIso === 'string' ? d.refundedAtIso : undefined,
           createdAtIso: tsToIso(d.createdAt),
           updatedAtIso: tsToIso(d.updatedAt),
         };
@@ -2010,6 +2069,9 @@ export async function submitDepositRequest(params: {
   senderName: string;
   note: string;
 }): Promise<string> {
+  if (params.method.kind === 'gateway' || params.method.id === STRIPE_GATEWAY_METHOD_ID) {
+    throw new Error('Utilisez le paiement sécurisé Stripe Checkout pour cette méthode.');
+  }
   const depositId = sanitizeId(`dep-${params.uid.slice(0, 8)}-${Date.now()}`);
   const path = `clientDeposits/${depositId}`;
   try {
@@ -3121,70 +3183,93 @@ export async function approveClientDepositAtomic(
   deposit: ClientDeposit,
   adminNote: string
 ): Promise<void> {
+  const depositRef = doc(db, 'clientDeposits', deposit.id);
   const walletId = `${deposit.ownerUid}_${deposit.currency}`;
   const walletRef = doc(db, 'clientWallets', walletId);
-  const wSnap = await getDoc(walletRef);
-  const currentBalance = wSnap.exists() ? Number(wSnap.data().balance ?? 0) : 0;
-  const nextBalance = roundForCurrency(
-    currentBalance + deposit.netCreditAmount,
-    deposit.currency
-  );
   const txId = sanitizeId(`dep-tx-${deposit.id}`);
-  const batch = writeBatch(db);
-
-  if (wSnap.exists()) {
-    batch.update(walletRef, {
-      balance: nextBalance,
-      lastTxId: txId,
-      updatedAt: serverTimestamp(),
-    });
-  } else {
-    batch.set(walletRef, {
-      ownerUid: deposit.ownerUid,
-      currency: deposit.currency,
-      balance: nextBalance,
-      lastTxId: txId,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  }
-
-  batch.set(doc(db, 'clientLedger', txId), {
-    ownerUid: deposit.ownerUid,
-    currency: deposit.currency,
-    type: 'DEPOSIT',
-    direction: 'CREDIT',
-    amount: deposit.netCreditAmount,
-    balanceBefore: currentBalance,
-    balanceAfter: nextBalance,
-    reference: deposit.paymentRef,
-    descriptionFr: `Dépôt ${deposit.methodName} approuvé`,
-    descriptionEs: `Depósito ${deposit.methodName} aprobado`,
-    createdAt: serverTimestamp(),
-  });
-
-  batch.update(doc(db, 'clientDeposits', deposit.id), {
-    status: 'APPROUVE',
-    adminNote: clamp(adminNote, 300),
-    updatedAt: serverTimestamp(),
-  });
-
-  batch.set(doc(db, 'clientNotifications', sanitizeId(`notif-${txId}`)), {
-    ownerUid: deposit.ownerUid,
-    kind: 'deposit',
-    titleFr: `Dépôt crédité (${deposit.netCreditAmount} ${deposit.currency})`,
-    titleEs: `Depósito acreditado (${deposit.netCreditAmount} ${deposit.currency})`,
-    bodyFr: `Votre demande ${deposit.methodName} (réf. ${deposit.paymentRef}) a été approuvée.`,
-    bodyEs: `Tu solicitud ${deposit.methodName} (ref. ${deposit.paymentRef}) fue aprobada.`,
-    read: false,
-    linkView: 'wallet',
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
+  const ledgerRef = doc(db, 'clientLedger', txId);
+  const notifRef = doc(db, 'clientNotifications', sanitizeId(`notif-${txId}`));
 
   try {
-    await batch.commit();
+    await runTransaction(db, async (tx) => {
+      // ALL reads BEFORE any writes
+      const [depSnap, wSnap] = await Promise.all([tx.get(depositRef), tx.get(walletRef)]);
+      if (!depSnap.exists()) {
+        throw new Error('Demande de dépôt introuvable.');
+      }
+      const depData = depSnap.data();
+      if (depData.kind === 'gateway' || depData.methodId === STRIPE_GATEWAY_METHOD_ID) {
+        throw new Error(
+          'Les dépôts Stripe sont validés automatiquement par webhook signé uniquement.'
+        );
+      }
+      assertManualDepositPendingForTransition(String(depData.status ?? ''), 'approve');
+
+      const ownerUid = String(depData.ownerUid ?? deposit.ownerUid);
+      const currency = (WALLET_CURRENCIES.includes(depData.currency as WalletCurrency)
+        ? depData.currency
+        : deposit.currency) as WalletCurrency;
+      const netCreditAmount = Number(depData.netCreditAmount ?? deposit.netCreditAmount);
+      const methodName = String(depData.methodName ?? deposit.methodName);
+      const paymentRef = String(depData.paymentRef ?? deposit.paymentRef);
+
+      const currentBalance = wSnap.exists() ? Number(wSnap.data().balance ?? 0) : 0;
+      const nextBalance = roundForCurrency(currentBalance + netCreditAmount, currency);
+
+      if (wSnap.exists()) {
+        tx.update(walletRef, {
+          balance: nextBalance,
+          lastTxId: txId,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        tx.set(walletRef, {
+          ownerUid,
+          currency,
+          balance: nextBalance,
+          lastTxId: txId,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      tx.set(ledgerRef, {
+        ownerUid,
+        currency,
+        type: 'DEPOSIT',
+        direction: 'CREDIT',
+        amount: netCreditAmount,
+        balanceBefore: currentBalance,
+        balanceAfter: nextBalance,
+        reference: paymentRef,
+        descriptionFr: `Dépôt ${methodName} approuvé`,
+        descriptionEs: `Depósito ${methodName} aprobado`,
+        createdAt: serverTimestamp(),
+      });
+
+      tx.update(depositRef, {
+        status: 'APPROUVE',
+        adminNote: clamp(adminNote, 300),
+        updatedAt: serverTimestamp(),
+      });
+
+      tx.set(notifRef, {
+        ownerUid,
+        kind: 'deposit',
+        titleFr: `Dépôt crédité (${netCreditAmount} ${currency})`,
+        titleEs: `Depósito acreditado (${netCreditAmount} ${currency})`,
+        bodyFr: `Votre demande ${methodName} (réf. ${paymentRef}) a été approuvée.`,
+        bodyEs: `Tu solicitud ${methodName} (ref. ${paymentRef}) fue aprobada.`,
+        read: false,
+        linkView: 'wallet',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
   } catch (err) {
+    if (err instanceof Error && /ne peut plus être approuvé|introuvable|webhook/i.test(err.message)) {
+      throw err;
+    }
     handleFirestoreError(err, OperationType.WRITE, `clientDeposits/${deposit.id}`);
   }
 }
@@ -3193,27 +3278,44 @@ export async function rejectClientDepositAdmin(
   deposit: ClientDeposit,
   adminNote: string
 ): Promise<void> {
-  const batch = writeBatch(db);
-  batch.update(doc(db, 'clientDeposits', deposit.id), {
-    status: 'REJETE',
-    adminNote: clamp(adminNote, 300) || 'Justificatif non validé',
-    updatedAt: serverTimestamp(),
-  });
-  batch.set(doc(db, 'clientNotifications', sanitizeId(`notif-rej-${deposit.id}`)), {
-    ownerUid: deposit.ownerUid,
-    kind: 'deposit',
-    titleFr: `Dépôt rejeté (${deposit.grossAmount} ${deposit.currency})`,
-    titleEs: `Depósito rechazado (${deposit.grossAmount} ${deposit.currency})`,
-    bodyFr: adminNote || 'Votre demande de dépôt a été refusée par l’administrateur.',
-    bodyEs: adminNote || 'Tu solicitud de depósito fue rechazada por el administrador.',
-    read: false,
-    linkView: 'wallet',
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
+  const depositRef = doc(db, 'clientDeposits', deposit.id);
+  const notifRef = doc(db, 'clientNotifications', sanitizeId(`notif-rej-${deposit.id}`));
   try {
-    await batch.commit();
+    await runTransaction(db, async (tx) => {
+      const depSnap = await tx.get(depositRef);
+      if (!depSnap.exists()) {
+        throw new Error('Demande de dépôt introuvable.');
+      }
+      const depData = depSnap.data();
+      if (depData.kind === 'gateway' || depData.methodId === STRIPE_GATEWAY_METHOD_ID) {
+        throw new Error(
+          'Les transactions Stripe sont gérées automatiquement par webhook.'
+        );
+      }
+      assertManualDepositPendingForTransition(String(depData.status ?? ''), 'reject');
+
+      tx.update(depositRef, {
+        status: 'REJETE',
+        adminNote: clamp(adminNote, 300) || 'Justificatif non validé',
+        updatedAt: serverTimestamp(),
+      });
+      tx.set(notifRef, {
+        ownerUid: String(depData.ownerUid ?? deposit.ownerUid),
+        kind: 'deposit',
+        titleFr: `Dépôt rejeté (${deposit.grossAmount} ${deposit.currency})`,
+        titleEs: `Depósito rechazado (${deposit.grossAmount} ${deposit.currency})`,
+        bodyFr: adminNote || 'Votre demande de dépôt a été refusée par l’administrateur.',
+        bodyEs: adminNote || 'Tu solicitud de depósito fue rechazada por el administrador.',
+        read: false,
+        linkView: 'wallet',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
   } catch (err) {
+    if (err instanceof Error && /ne peut plus être rejeté|introuvable|automatiquement/i.test(err.message)) {
+      throw err;
+    }
     handleFirestoreError(err, OperationType.WRITE, `clientDeposits/${deposit.id}`);
   }
 }
@@ -3529,3 +3631,115 @@ export async function seedStorefrontDataAdmin(): Promise<{
   invalidateStorefrontCache();
   return { seededSettings, seededMethods, seededCatalog };
 }
+
+async function callAuthenticatedJsonApi<T>(
+  user: User,
+  url: string,
+  options?: { method?: string; body?: unknown }
+): Promise<T> {
+  const token = await user.getIdToken();
+  const res = await fetch(url, {
+    method: options?.method ?? 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/json',
+      ...(options?.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: options?.body !== undefined ? JSON.stringify(options.body) : undefined,
+  });
+  const text = await res.text();
+  let json: Record<string, unknown> | null = null;
+  try {
+    json = text ? (JSON.parse(text) as Record<string, unknown>) : null;
+  } catch {
+    json = null;
+  }
+  if (!res.ok) {
+    const errMsg =
+      typeof json?.error === 'string' && json.error.trim()
+        ? json.error.trim()
+        : `Erreur serveur (${res.status})`;
+    throw new Error(errMsg);
+  }
+  return (json ?? {}) as T;
+}
+
+export async function fetchStripePublicStatus(): Promise<StripePublicStatus> {
+  const res = await fetch('/api/stripe/config', {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+  });
+  const text = await res.text();
+  const json = text ? (JSON.parse(text) as StripePublicStatus & { error?: string }) : null;
+  if (!res.ok || !json) {
+    throw new Error(json?.error || `Erreur lecture statut Stripe (${res.status})`);
+  }
+  return json;
+}
+
+export async function createStripeCheckoutSession(
+  user: User,
+  params: {
+    currency: WalletCurrency;
+    creditAmount: number;
+    idempotencyKey: string;
+    clientName?: string;
+  }
+): Promise<{
+  depositId: string;
+  sessionId: string;
+  url: string | null;
+}> {
+  return callAuthenticatedJsonApi(user, '/api/stripe/checkout-session', {
+    method: 'POST',
+    body: {
+      currency: params.currency,
+      creditAmount: params.creditAmount,
+      idempotencyKey: params.idempotencyKey,
+      clientName: params.clientName,
+    },
+  });
+}
+
+export async function fetchStripeTopupStatus(
+  user: User,
+  depositId: string
+): Promise<ClientDeposit> {
+  const res = await callAuthenticatedJsonApi<{ deposit: ClientDeposit }>(
+    user,
+    `/api/stripe/topups/${encodeURIComponent(depositId)}`
+  );
+  return res.deposit;
+}
+
+export async function cancelStripeTopupClient(
+  user: User,
+  depositId: string
+): Promise<ClientDeposit> {
+  const res = await callAuthenticatedJsonApi<{ deposit: ClientDeposit }>(
+    user,
+    `/api/stripe/topups/${encodeURIComponent(depositId)}/cancel`,
+    { method: 'POST' }
+  );
+  return res.deposit;
+}
+
+export async function fetchAdminStripeOverview(user: User): Promise<StripeAdminOverview> {
+  return callAuthenticatedJsonApi<StripeAdminOverview>(user, '/api/admin/stripe/overview');
+}
+
+export async function saveAdminStripeConfig(
+  user: User,
+  config: StripePaymentConfig
+): Promise<StripePaymentConfig> {
+  const res = await callAuthenticatedJsonApi<{ config: StripePaymentConfig }>(
+    user,
+    '/api/admin/stripe/config',
+    {
+      method: 'PUT',
+      body: config,
+    }
+  );
+  return res.config;
+}
+

@@ -1,13 +1,13 @@
-import { INITIAL_SUPPLIER_CATALOG } from './initialCatalog';
-import { buildPlatformBucketKey, getHexzProductBadge } from '../utils/hexzApi';
-import { computeRetailPricesFromUsdCost } from '../utils/clientMath';
+import { INITIAL_SUPPLIER_CATALOG } from './initialCatalog.ts';
+import { buildPlatformBucketKey, getHexzProductBadge } from '../utils/hexzApi.ts';
+import { computeRetailPricesFromUsdCost, DEFAULT_FX_RATES } from '../utils/clientMath.ts';
 import type {
   DepositMethod,
   PublicCatalogItem,
   PublicPlatform,
   ServiceCategoryId,
   StoreSettings,
-} from '../types/client';
+} from '../types/client.ts';
 
 export interface ServiceCategoryDescriptor {
   id: ServiceCategoryId;
@@ -89,8 +89,8 @@ export const SERVICE_CATEGORIES: ServiceCategoryDescriptor[] = [
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   isPublic: true,
   activeCurrencies: ['HTG', 'DOP', 'USD'],
-  dopPerUsd: 68,
-  htgPerUsd: 148.99,
+  dopPerUsd: DEFAULT_FX_RATES.dopPerUsd,
+  htgPerUsd: DEFAULT_FX_RATES.htgPerUsd,
   whatsappNumber: '',
   supportEmail: '',
   promoBannerActive: true,
@@ -215,12 +215,12 @@ export const DEFAULT_DEPOSIT_METHODS: DepositMethod[] = [
     currency: 'USD',
     minAmount: 5,
     maxAmount: 1000,
-    feePercent: 3.5,
-    feeFixed: 0.3,
-    instructionsFr: 'Intégration Stripe en attente de clés API marchandes.',
-    instructionsEs: 'Integración Stripe pendiente de claves API del comercio.',
+    feePercent: 0,
+    feeFixed: 0,
+    instructionsFr: 'Paiement instantané par carte bancaire via Stripe Checkout (mode test).',
+    instructionsEs: 'Pago instantáneo con tarjeta mediante Stripe Checkout (modo prueba).',
     accountLabel: 'Passerelle Stripe',
-    accountValue: 'Non configurée',
+    accountValue: 'Stripe Checkout (TEST)',
     active: false,
     isConfigured: false,
     visibleInClient: true,

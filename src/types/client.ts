@@ -236,6 +236,17 @@ export interface ClientWallet {
   updatedAtIso: string;
 }
 
+export type ClientDepositStatus =
+  | 'EN_ATTENTE'
+  | 'APPROUVE'
+  | 'REJETE'
+  | 'CREE'
+  | 'ANNULE'
+  | 'ECHEC'
+  | 'EXPIRE'
+  | 'REMBOURSE'
+  | 'LITIGE';
+
 export interface ClientDeposit {
   id: string;
   ownerUid: string;
@@ -243,6 +254,7 @@ export interface ClientDeposit {
   clientName: string;
   methodId: string;
   methodName: string;
+  kind?: 'manual' | 'gateway';
   currency: WalletCurrency;
   grossAmount: number;
   feeAmount: number;
@@ -250,10 +262,73 @@ export interface ClientDeposit {
   paymentRef: string;
   senderName: string;
   note: string;
-  status: 'EN_ATTENTE' | 'APPROUVE' | 'REJETE';
+  status: ClientDepositStatus;
   adminNote: string;
+  requestedCurrency?: WalletCurrency;
+  requestedCreditAmount?: number;
+  usdReferenceAmount?: number;
+  appliedDopPerUsd?: number;
+  appliedHtgPerUsd?: number;
+  clientFeeUsd?: number;
+  stripeFeeUsd?: number | null;
+  conversionFeeUsd?: number | null;
+  merchantNetUsd?: number | null;
+  presentmentCurrency?: string;
+  presentmentAmount?: number | null;
+  capturedCurrency?: string;
+  capturedAmount?: number | null;
+  settlementCurrency?: string;
+  exchangeRate?: number | null;
+  stripeSessionId?: string;
+  stripePaymentIntentId?: string;
+  stripeChargeId?: string;
+  disputeStatus?: string;
+  failureReason?: string;
+  creditedAtIso?: string;
+  refundedAtIso?: string;
   createdAtIso: string;
   updatedAtIso: string;
+}
+
+export interface StripePaymentConfig {
+  active: boolean;
+  feePercent: number;
+  feeFixedUsd: number;
+  minUsd: number;
+  maxUsd: number;
+  minFeeUsd: number;
+  maxFeeUsd: number;
+  adaptivePricingEnabled: boolean;
+  updatedAtIso?: string;
+}
+
+export interface StripePublicStatus {
+  available: boolean;
+  active: boolean;
+  mode: 'test' | 'live';
+  configured: boolean;
+  adminFirestoreReady: boolean;
+  blockReason: string | null;
+  minUsd: number;
+  maxUsd: number;
+  feePercent: number;
+  feeFixedUsd: number;
+  minFeeUsd: number;
+  maxFeeUsd: number;
+  adaptivePricingEnabled: boolean;
+  dopPerUsd: number;
+  htgPerUsd: number;
+}
+
+export interface StripeAdminOverview {
+  status: StripePublicStatus;
+  secretConfigured: boolean;
+  webhookSecretConfigured: boolean;
+  modeValid: boolean;
+  modeError: string | null;
+  adminFirestoreError: string | null;
+  config: StripePaymentConfig;
+  recentDeposits: ClientDeposit[];
 }
 
 export interface ClientOrder {

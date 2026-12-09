@@ -5,16 +5,26 @@ import {
   ArrowDownCircle,
   CheckCircle2,
   Clock,
+  CreditCard,
   Download,
+  ExternalLink,
   FileText,
+  Loader2,
   Lock,
   Printer,
   QrCode,
+  RefreshCw,
   ShieldCheck,
   Wallet,
   XCircle,
 } from 'lucide-react';
-import { submitDepositRequest } from '../../services/clientFirestore';
+import {
+  cancelStripeTopupClient,
+  createStripeCheckoutSession,
+  fetchStripePublicStatus,
+  fetchStripeTopupStatus,
+  submitDepositRequest,
+} from '../../services/clientFirestore';
 import type {
   AppLanguage,
   ClientDeposit,
@@ -23,6 +33,7 @@ import type {
   ClientWallet,
   DepositMethod,
   StoreSettings,
+  StripePublicStatus,
   WalletCurrency,
 } from '../../types/client';
 import type { WalletCard, WalletCardStatus } from '../../types/receipt';
@@ -33,6 +44,7 @@ import {
   ledgerEntriesToCsv,
   WALLET_CURRENCIES,
 } from '../../utils/clientMath';
+import { computeStripeTopupQuote, STRIPE_GATEWAY_METHOD_ID } from '../../utils/stripeTopup';
 import { t } from '../../utils/i18n';
 import { EWalletView } from '../EWalletView';
 import { useOnlineStatus } from '../OfflineIndicator';
@@ -56,6 +68,8 @@ interface ClientWalletViewProps {
   onDeleteWalletCard: (cardId: string) => Promise<void> | void;
   onRequireSignIn: () => void;
   initialSubTab?: 'balances' | 'ledger' | 'qrcards';
+  stripeReturnInfo?: { outcome: 'success' | 'cancel'; topupId: string } | null;
+  onDismissStripeReturn?: () => void;
 }
 
 export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
@@ -77,6 +91,8 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
   onDeleteWalletCard,
   onRequireSignIn,
   initialSubTab = 'balances',
+  stripeReturnInfo = null,
+  onDismissStripeReturn,
 }) => {
   const isOnline = useOnlineStatus();
   const [subTab, setSubTab] = useState<'balances' | 'ledger' | 'qrcards'>(initialSubTab);
@@ -86,10 +102,24 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
     () => depositMethods.filter((m) => m.kind === 'manual' && m.visibleInClient),
     [depositMethods]
   );
-  const gatewayMethods = useMemo(
-    () => depositMethods.filter((m) => m.kind === 'gateway' && m.visibleInClient),
+  const otherGatewayMethods = useMemo(
+    () =>
+      depositMethods.filter(
+        (m) => m.kind === 'gateway' && m.visibleInClient && m.id !== STRIPE_GATEWAY_METHOD_ID
+      ),
     [depositMethods]
   );
+
+  // Stripe card top-up state
+  const [stripeStatus, setStripeStatus] = useState<StripePublicStatus | null>(null);
+  const [stripeStatusError, setStripeStatusError] = useState<string | null>(null);
+  const [stripeCurrency, setStripeCurrency] = useState<WalletCurrency>(activeCurrency);
+  const [stripeAmountInput, setStripeAmountInput] = useState<string>('20');
+  const [stripeSubmitting, setStripeSubmitting] = useState(false);
+  const [stripeError, setStripeError] = useState<string | null>(null);
+  const [stripeCheckoutUrl, setStripeCheckoutUrl] = useState<string | null>(null);
+  const [stripeReturnDeposit, setStripeReturnDeposit] = useState<ClientDeposit | null>(null);
+  const [stripeReturnLoading, setStripeReturnLoading] = useState(false);
 
   const [selectedMethodId, setSelectedMethodId] = useState<string>(() => {
     const firstActive = manualMethods.find((m) => m.currency === activeCurrency && m.active);
@@ -99,6 +129,72 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
   useEffect(() => {
     setSubTab(initialSubTab);
   }, [initialSubTab]);
+
+  useEffect(() => {
+    setStripeCurrency(activeCurrency);
+    setStripeAmountInput(activeCurrency === 'HTG' ? '1500' : activeCurrency === 'DOP' ? '1000' : '20');
+  }, [activeCurrency]);
+
+  useEffect(() => {
+    if (!user || subTab !== 'balances') return;
+    let cancelled = false;
+    void fetchStripePublicStatus()
+      .then((next) => {
+        if (!cancelled) {
+          setStripeStatus(next);
+          setStripeStatusError(null);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setStripeStatusError(err instanceof Error ? err.message : t(lang, 'stripeUnavailableFallback'));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, subTab, lang]);
+
+  // Read-only polling when returning from Stripe Checkout (never credits client-side)
+  useEffect(() => {
+    if (!user || !stripeReturnInfo) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let attempts = 0;
+
+    const runCheck = async () => {
+      if (cancelled) return;
+      setStripeReturnLoading(true);
+      try {
+        const dep =
+          stripeReturnInfo.outcome === 'cancel' && attempts === 0
+            ? await cancelStripeTopupClient(user, stripeReturnInfo.topupId)
+            : await fetchStripeTopupStatus(user, stripeReturnInfo.topupId);
+        if (cancelled) return;
+        setStripeReturnDeposit(dep);
+        if (
+          stripeReturnInfo.outcome === 'success' &&
+          (dep.status === 'CREE' || dep.status === 'EN_ATTENTE') &&
+          attempts < 7
+        ) {
+          attempts += 1;
+          timer = setTimeout(() => void runCheck(), 2500);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setStripeError(err instanceof Error ? err.message : t(lang, 'stripeUnavailableFallback'));
+        }
+      } finally {
+        if (!cancelled) setStripeReturnLoading(false);
+      }
+    };
+
+    void runCheck();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [user, stripeReturnInfo, lang]);
 
   useEffect(() => {
     if (manualMethods.length === 0) return;
@@ -140,6 +236,81 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
   const breakdown = selectedMethod
     ? computeDepositBreakdown(grossNumeric, selectedMethod)
     : { grossAmount: 0, feeAmount: 0, netCreditAmount: 0 };
+
+  const stripeQuoteResult = useMemo(() => {
+    const amount = Number(stripeAmountInput);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return { quote: null, error: null as string | null };
+    }
+    try {
+      const quote = computeStripeTopupQuote({
+        requestedCurrency: stripeCurrency,
+        requestedCreditAmount: amount,
+        settings: {
+          activeCurrencies: settings.activeCurrencies,
+          dopPerUsd: stripeStatus?.dopPerUsd ?? settings.dopPerUsd,
+          htgPerUsd: stripeStatus?.htgPerUsd ?? settings.htgPerUsd,
+        },
+        config: stripeStatus
+          ? {
+              active: stripeStatus.active,
+              feePercent: stripeStatus.feePercent,
+              feeFixedUsd: stripeStatus.feeFixedUsd,
+              minUsd: stripeStatus.minUsd,
+              maxUsd: stripeStatus.maxUsd,
+              minFeeUsd: stripeStatus.minFeeUsd,
+              maxFeeUsd: stripeStatus.maxFeeUsd,
+              adaptivePricingEnabled: stripeStatus.adaptivePricingEnabled,
+            }
+          : undefined,
+      });
+      return { quote, error: null as string | null };
+    } catch (err) {
+      return { quote: null, error: err instanceof Error ? err.message : null };
+    }
+  }, [stripeAmountInput, stripeCurrency, settings, stripeStatus]);
+
+  const handleStartStripeCheckout = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setStripeError(null);
+    setStripeCheckoutUrl(null);
+    if (!user) {
+      onRequireSignIn();
+      return;
+    }
+    if (!isOnline) {
+      setStripeError(t(lang, 'offlineNotice'));
+      return;
+    }
+    if (!stripeStatus?.available) {
+      setStripeError(stripeStatus?.blockReason || t(lang, 'stripeUnavailableFallback'));
+      return;
+    }
+    if (!stripeQuoteResult.quote) {
+      setStripeError(stripeQuoteResult.error || 'Montant invalide.');
+      return;
+    }
+
+    setStripeSubmitting(true);
+    try {
+      const idempotencyKey = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      const res = await createStripeCheckoutSession(user, {
+        currency: stripeCurrency,
+        creditAmount: stripeQuoteResult.quote.requestedCreditAmount,
+        idempotencyKey,
+        clientName: profile?.displayName || user.displayName || undefined,
+      });
+      if (!res.url) {
+        throw new Error('URL Stripe Checkout introuvable.');
+      }
+      setStripeCheckoutUrl(res.url);
+      window.location.assign(res.url);
+    } catch (err) {
+      setStripeError(err instanceof Error ? err.message : t(lang, 'stripeUnavailableFallback'));
+    } finally {
+      setStripeSubmitting(false);
+    }
+  };
 
   const handleSubmitDeposit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -361,6 +532,262 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
             <span>{t(lang, 'noCrossConvertNote')}</span>
           </p>
 
+          {/* Stripe Checkout Return Status Banner (Strictly read-only until webhook confirms) */}
+          {stripeReturnInfo && (
+            <div
+              role="status"
+              className={`rounded-xl border p-4 text-xs flex flex-wrap items-center justify-between gap-3 ${
+                stripeReturnDeposit?.status === 'APPROUVE'
+                  ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-800 dark:text-emerald-200'
+                  : stripeReturnInfo.outcome === 'cancel' ||
+                    stripeReturnDeposit?.status === 'ANNULE' ||
+                    stripeReturnDeposit?.status === 'ECHEC' ||
+                    stripeReturnDeposit?.status === 'EXPIRE'
+                  ? 'bg-rose-500/10 border-rose-500/35 text-rose-800 dark:text-rose-200'
+                  : 'bg-amber-500/10 border-amber-500/35 text-amber-900 dark:text-amber-200'
+              }`}
+            >
+              <div className="space-y-1">
+                <div className="font-bold flex items-center gap-2">
+                  {stripeReturnLoading && <Loader2 className="w-4 h-4 animate-spin shrink-0" />}
+                  <span>
+                    {stripeReturnDeposit?.status === 'APPROUVE'
+                      ? t(lang, 'stripeReturnApproved')
+                      : stripeReturnInfo.outcome === 'cancel' ||
+                        stripeReturnDeposit?.status === 'ANNULE'
+                      ? t(lang, 'stripeReturnCancelled')
+                      : stripeReturnDeposit?.status === 'ECHEC' ||
+                        stripeReturnDeposit?.status === 'EXPIRE'
+                      ? t(lang, 'stripeReturnFailed')
+                      : stripeReturnLoading && !stripeReturnDeposit
+                      ? t(lang, 'stripeReturnChecking')
+                      : t(lang, 'stripeReturnPending')}
+                  </span>
+                </div>
+                {stripeReturnDeposit && (
+                  <div className="font-mono text-[11px] opacity-90">
+                    Réf: {stripeReturnDeposit.id} ·{' '}
+                    {formatCurrencyAmount(
+                      stripeReturnDeposit.requestedCreditAmount ?? stripeReturnDeposit.netCreditAmount,
+                      stripeReturnDeposit.requestedCurrency ?? stripeReturnDeposit.currency,
+                      lang
+                    )}{' '}
+                    · {t(lang, `depositStatus_${stripeReturnDeposit.status}`)}
+                  </div>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {stripeReturnDeposit?.status !== 'APPROUVE' && (
+                  <button
+                    type="button"
+                    disabled={stripeReturnLoading}
+                    onClick={async () => {
+                      if (!user) return;
+                      setStripeReturnLoading(true);
+                      try {
+                        const latest = await fetchStripeTopupStatus(user, stripeReturnInfo.topupId);
+                        setStripeReturnDeposit(latest);
+                      } catch (err) {
+                        setStripeError(
+                          err instanceof Error ? err.message : t(lang, 'stripeUnavailableFallback')
+                        );
+                      } finally {
+                        setStripeReturnLoading(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/80 dark:bg-zinc-900 border border-current/25 font-semibold cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${stripeReturnLoading ? 'animate-spin' : ''}`} />
+                    <span>{t(lang, 'stripeRefreshStatusBtn')}</span>
+                  </button>
+                )}
+                {onDismissStripeReturn && (
+                  <button
+                    type="button"
+                    onClick={onDismissStripeReturn}
+                    className="px-2.5 py-1.5 rounded-lg underline cursor-pointer"
+                  >
+                    {lang === 'es' ? 'Cerrar' : 'Fermer'}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Stripe Card Top-Up Section (Direct multi-currency wallet credit via webhook) */}
+          <form
+            onSubmit={(e) => void handleStartStripeCheckout(e)}
+            className="bg-white dark:bg-[#111216] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h2 className="font-display text-base font-bold text-zinc-950 dark:text-white flex items-center gap-2">
+                  <CreditCard className="w-4 h-4 text-amber-500" />
+                  <span>{t(lang, 'stripeCardTitle')}</span>
+                </h2>
+                <p className="text-xs text-zinc-600 dark:text-zinc-400">
+                  {t(lang, 'stripeCardSubtitle')}
+                </p>
+              </div>
+              {stripeStatus?.mode === 'test' && (
+                <span className="px-2.5 py-1 rounded-md border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-mono text-[10px] font-bold">
+                  {t(lang, 'stripeTestModeBadge')}
+                </span>
+              )}
+            </div>
+
+            {stripeStatusError && (
+              <div className="text-xs px-3.5 py-2.5 rounded-lg bg-zinc-100 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400">
+                {stripeStatusError}
+              </div>
+            )}
+
+            {stripeStatus && !stripeStatus.available && (
+              <div
+                role="status"
+                className="text-xs px-3.5 py-2.5 rounded-lg bg-amber-500/10 border border-amber-500/35 text-amber-800 dark:text-amber-200 flex items-start gap-2"
+              >
+                <Lock className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>
+                  {!stripeStatus.adminFirestoreReady || !stripeStatus.configured
+                    ? t(lang, 'stripeUnavailableFallback')
+                    : stripeStatus.blockReason || t(lang, 'stripeUnavailableFallback')}
+                </span>
+              </div>
+            )}
+
+            {stripeError && (
+              <div
+                role="alert"
+                className="text-xs px-3.5 py-2.5 rounded-lg bg-rose-500/10 border border-rose-500/35 text-rose-700 dark:text-rose-200 flex items-start gap-2"
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{stripeError}</span>
+              </div>
+            )}
+
+            {stripeCheckoutUrl && (
+              <div className="text-xs px-3.5 py-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/35 text-emerald-800 dark:text-emerald-200 flex items-center justify-between gap-3">
+                <span>{t(lang, 'stripeRedirectingBtn')}</span>
+                <a
+                  href={stripeCheckoutUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold underline shrink-0"
+                >
+                  <span>Stripe Checkout</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+              <div className="md:col-span-4 space-y-1.5">
+                <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                  {t(lang, 'stripeCreditCurrencyLabel')}
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {WALLET_CURRENCIES.map((cur) => {
+                    const enabled = settings.activeCurrencies.includes(cur);
+                    return (
+                      <button
+                        key={cur}
+                        type="button"
+                        disabled={!enabled}
+                        onClick={() => {
+                          setStripeCurrency(cur);
+                          setStripeAmountInput(
+                            cur === 'HTG' ? '1500' : cur === 'DOP' ? '1000' : '20'
+                          );
+                        }}
+                        className={`py-2 px-2 rounded-lg border font-mono text-xs font-bold transition-colors cursor-pointer disabled:opacity-40 ${
+                          stripeCurrency === cur
+                            ? 'bg-amber-500 text-zinc-950 border-amber-500'
+                            : 'bg-zinc-50 dark:bg-[#09090B] border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300'
+                        }`}
+                      >
+                        {cur}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="md:col-span-4 space-y-1.5">
+                <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                  {t(lang, 'stripeCreditAmountLabel')} ({stripeCurrency})
+                </label>
+                <input
+                  type="number"
+                  step={stripeCurrency === 'USD' ? '0.01' : '1'}
+                  min="0.5"
+                  required
+                  value={stripeAmountInput}
+                  onChange={(e) => setStripeAmountInput(e.target.value)}
+                  className="w-full bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 text-sm font-mono text-zinc-950 dark:text-white focus:outline-none focus:border-amber-500"
+                />
+              </div>
+
+              <div className="md:col-span-4">
+                <button
+                  type="submit"
+                  disabled={
+                    stripeSubmitting ||
+                    !isOnline ||
+                    !stripeStatus?.available ||
+                    !stripeQuoteResult.quote
+                  }
+                  className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 disabled:opacity-40 cursor-pointer transition-colors inline-flex items-center justify-center gap-2"
+                >
+                  <CreditCard className="w-4 h-4" />
+                  <span>
+                    {stripeSubmitting ? t(lang, 'stripeRedirectingBtn') : t(lang, 'stripePayBtn')}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {stripeQuoteResult.error && (
+              <p className="text-xs text-rose-600 dark:text-rose-400">{stripeQuoteResult.error}</p>
+            )}
+
+            {stripeQuoteResult.quote && (
+              <div className="bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg p-3.5 text-xs space-y-1.5 tabular-nums">
+                <div className="flex justify-between text-zinc-600 dark:text-zinc-400">
+                  <span>{t(lang, 'stripeCreditAmountLabel')}</span>
+                  <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                    {formatCurrencyAmount(
+                      stripeQuoteResult.quote.requestedCreditAmount,
+                      stripeQuoteResult.quote.requestedCurrency,
+                      lang
+                    )}
+                  </span>
+                </div>
+                <div className="flex justify-between text-zinc-600 dark:text-zinc-400">
+                  <span>{t(lang, 'stripeUsdRefLabel')}</span>
+                  <span className="font-mono">
+                    {formatCurrencyAmount(stripeQuoteResult.quote.usdReferenceAmount, 'USD', lang)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-zinc-600 dark:text-zinc-400">
+                  <span>{t(lang, 'stripeFeeLabel')}</span>
+                  <span className="font-mono">
+                    {formatCurrencyAmount(stripeQuoteResult.quote.clientFeeUsd, 'USD', lang)}
+                  </span>
+                </div>
+                <div className="flex justify-between font-bold text-zinc-950 dark:text-white pt-1 border-t border-zinc-200 dark:border-zinc-800">
+                  <span>{t(lang, 'stripeTotalUsdLabel')}</span>
+                  <span className="font-mono">
+                    {formatCurrencyAmount(stripeQuoteResult.quote.totalChargeUsd, 'USD', lang)}
+                  </span>
+                </div>
+                {stripeStatus?.adaptivePricingEnabled && (
+                  <p className="text-[11px] text-zinc-500 pt-1">{t(lang, 'stripeAdaptiveNote')}</p>
+                )}
+              </div>
+            )}
+          </form>
+
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Deposit Form */}
             <form
@@ -531,10 +958,10 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
                 {submitting ? '...' : t(lang, 'submitDepositBtn')}
               </button>
 
-              {/* Honest Disabled Automated Gateways */}
-              {gatewayMethods.length > 0 && (
+              {/* Honest Disabled Other Automated Gateways (non-Stripe) */}
+              {otherGatewayMethods.length > 0 && (
                 <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
-                  {gatewayMethods.map((gw) => (
+                  {otherGatewayMethods.map((gw) => (
                     <div
                       key={gw.id}
                       className="flex items-center justify-between gap-3 p-3 rounded-lg bg-zinc-100/70 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 opacity-75"
@@ -570,47 +997,67 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
                 </p>
               ) : (
                 <div className="space-y-2.5">
-                  {deposits.map((dep) => (
-                    <div
-                      key={dep.id}
-                      className="p-3.5 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 space-y-1.5 text-xs"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-zinc-900 dark:text-white">
-                          {dep.methodName}
-                        </span>
-                        <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono text-[10px] font-bold border ${
-                            dep.status === 'APPROUVE'
-                              ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
-                              : dep.status === 'REJETE'
-                              ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/30'
-                              : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30'
-                          }`}
-                        >
-                          {dep.status === 'APPROUVE' ? (
-                            <CheckCircle2 className="w-3 h-3" />
-                          ) : dep.status === 'REJETE' ? (
-                            <XCircle className="w-3 h-3" />
-                          ) : (
-                            <Clock className="w-3 h-3" />
-                          )}
-                          <span>{t(lang, `depositStatus_${dep.status}`)}</span>
-                        </span>
+                  {deposits.map((dep) => {
+                    const isGreen = dep.status === 'APPROUVE';
+                    const isRed =
+                      dep.status === 'REJETE' || dep.status === 'ECHEC' || dep.status === 'LITIGE';
+                    const isRefunded = dep.status === 'REMBOURSE';
+                    const isNeutral = dep.status === 'ANNULE' || dep.status === 'EXPIRE';
+                    const badgeCls = isGreen
+                      ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                      : isRed
+                      ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/30'
+                      : isRefunded
+                      ? 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/30'
+                      : isNeutral
+                      ? 'bg-zinc-500/10 text-zinc-600 dark:text-zinc-400 border-zinc-500/30'
+                      : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30';
+                    return (
+                      <div
+                        key={dep.id}
+                        className="p-3.5 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 space-y-1.5 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-zinc-900 dark:text-white">
+                            {dep.methodName}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono text-[10px] font-bold border ${badgeCls}`}
+                          >
+                            {isGreen ? (
+                              <CheckCircle2 className="w-3 h-3" />
+                            ) : isRed ? (
+                              <XCircle className="w-3 h-3" />
+                            ) : (
+                              <Clock className="w-3 h-3" />
+                            )}
+                            <span>{t(lang, `depositStatus_${dep.status}`)}</span>
+                          </span>
+                        </div>
+                        <div className="flex justify-between text-zinc-600 dark:text-zinc-400 tabular-nums">
+                          <span className="font-mono truncate max-w-[60%]">Réf: {dep.paymentRef}</span>
+                          <span className="font-mono font-bold text-zinc-950 dark:text-white">
+                            +{formatCurrencyAmount(dep.netCreditAmount, dep.currency, lang)}
+                          </span>
+                        </div>
+                        {dep.kind === 'gateway' && typeof dep.usdReferenceAmount === 'number' && (
+                          <div className="flex justify-between text-[11px] font-mono text-zinc-500 tabular-nums">
+                            <span>Réf. USD: {dep.usdReferenceAmount.toFixed(2)} USD</span>
+                            {dep.presentmentCurrency && dep.presentmentAmount != null && (
+                              <span>
+                                Affiché: {dep.presentmentAmount} {dep.presentmentCurrency}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {dep.adminNote && (
+                          <p className="text-[11px] text-zinc-500 pt-1 border-t border-zinc-200 dark:border-zinc-800">
+                            {dep.adminNote}
+                          </p>
+                        )}
                       </div>
-                      <div className="flex justify-between text-zinc-600 dark:text-zinc-400 tabular-nums">
-                        <span className="font-mono">Réf: {dep.paymentRef}</span>
-                        <span className="font-mono font-bold text-zinc-950 dark:text-white">
-                          +{formatCurrencyAmount(dep.netCreditAmount, dep.currency, lang)}
-                        </span>
-                      </div>
-                      {dep.adminNote && (
-                        <p className="text-[11px] text-zinc-500 pt-1 border-t border-zinc-200 dark:border-zinc-800">
-                          {dep.adminNote}
-                        </p>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

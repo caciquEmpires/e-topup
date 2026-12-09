@@ -1,5 +1,5 @@
-import type { CatalogItem } from '../types/receipt';
-import { computePvuForCurrency } from '../utils/orderMath';
+import type { CatalogItem } from '../types/receipt.ts';
+import { computePvuForCurrency } from '../utils/orderMath.ts';
 
 export const BRAND_REGIONS: Record<string, string[]> = {
   Netflix: ['US (Estados Unidos)', 'Global', 'Brasil', 'México', 'Europa', 'Reino Unido'],
