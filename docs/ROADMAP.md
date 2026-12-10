@@ -1,0 +1,2 @@
+# Feuille de route proposée
+1. Stabiliser environnement Codex et dépendances. 2. Valider compilation, tests et préproduction isolée. 3. Protéger main et définir CI/CD. 4. Introduire /admin et navigation après validation. 5. Réintégrer commandes et catalogue. 6. Paramètres métier, modules et intégrations. 7. Apparence, pages et médiathèque. 8. Tests et fusion autorisée. Les phases ne sont pas des fonctionnalités livrées.

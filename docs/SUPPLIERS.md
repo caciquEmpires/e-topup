@@ -1,0 +1,2 @@
+# Fournisseurs
+HEXZ est le fournisseur actuel de référence pour jeux et cartes cadeaux. Vérifier catalogue, région, prix et identifiant produit auprès du fournisseur avant commande ; ne pas inventer ni généraliser les équivalences régionales. Prévoir idempotence et rapprochement des réponses ambiguës, jamais de nouvelle commande aveugle après timeout. Simuler HEXZ dans les tests. Autres fournisseurs à étudier.

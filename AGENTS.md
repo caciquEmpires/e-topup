@@ -1,0 +1,8 @@
+# Instructions E-TOPUP
+Lire docs/PROJECT_CONTEXT.md, docs/DECISIONS.md et docs/PROJECT_STATUS.md avant toute mission, puis les documents métier pertinents. Répondre en français. Préserver les fonctions existantes. Ne jamais modifier main, fusionner, déployer, toucher aux données de production ou effectuer des transactions réelles sans autorisation distincte. Travailler sur branche isolée, tester, documenter les résultats et limites. Ne jamais enregistrer de secrets ni données personnelles. Distinguer décisions validées, propositions et état observé. Mettre à jour le registre et le statut après chaque mission autorisée. En cas de contradiction demander arbitrage.
+
+## Conformité graphique
+
+- Avant toute modification graphique, consulter les [maquettes PNG](https://github.com/caciquEmpires/e-topup/tree/22e1f96f4fd0e1b512a6a74efc32f7dad3d6a370/docs/design/mockups), les [prototypes HTML/CSS](https://github.com/caciquEmpires/e-topup/tree/22e1f96f4fd0e1b512a6a74efc32f7dad3d6a370/docs/design/references) et les [critères de conformité](https://github.com/caciquEmpires/e-topup/blob/22e1f96f4fd0e1b512a6a74efc32f7dad3d6a370/docs/design/DESIGN_ACCEPTANCE.md) du Design System. Utiliser les références locales dans `docs/design/` lorsqu’elles sont présentes dans la branche.
+- Prendre pour référence les maquettes approuvées par le propriétaire. Avant de terminer, comparer le rendu aux maquettes correspondantes pour chaque thème et taille concernés. Documenter les écarts et leur justification dans la PR.
+- Obtenir l’approbation du propriétaire avant tout écart important de disposition, de navigation ou d’identité, ainsi qu’avant l’intégration définitive des maquettes dans l’Admin Center.
