@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Commandes · E-TOPUP</title><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="orders.css"><script defer src="prototype.js"></script></head>
+<body>
+<a href="#main" class="skip">Aller au contenu</a>
+<header class="top">
+  <button class="btn icon" id="menu" type="button" aria-label="Afficher ou replier le menu" aria-controls="sidebar" aria-expanded="true">☰</button>
+  <div class="brand"><img src="../../../../../public/assets/aistudio/-topup_e251e601.png" alt="E-TOPUP"><span>Admin Center</span></div>
+  <div class="top-actions"><span class="demo">Démonstration</span><button class="btn icon" id="theme" type="button" aria-label="Basculer le thème" aria-pressed="false">◐</button></div>
+</header>
+<div class="layout" id="layout">
+  <aside class="side" id="sidebar">
+    <nav aria-label="Administration"><p class="nav-heading">Espace marchand</p><ul>
+    <li><span class="nav-item" aria-disabled="true">Tableau de bord</span></li>
+    <li><a class="nav-item module" href="#liste">Commandes</a><ul class="subnav"><li><a class="nav-item" href="#liste">Toutes les commandes</a></li><li><a class="nav-item" href="#creation">Nouvelle commande</a></li><li><a class="nav-item" href="#automation">Automatisation</a></li><li><a class="nav-item" href="#incidents">Incidents et litiges</a></li><li><a class="nav-item" href="#remboursements">Remboursements</a></li><li><a class="nav-item" href="#documents">Documents</a></li><li><a class="nav-item" href="#notifications">Notifications</a></li><li><a class="nav-item" href="#surveillance">Surveillance</a></li></ul></li>
+    <li><span class="nav-item" aria-disabled="true">Catalogue</span></li>
+    <li><span class="nav-item" aria-disabled="true">Clients</span></li>
+    <li><span class="nav-item" aria-disabled="true">e-Wallet</span></li>
+    <li><span class="nav-item" aria-disabled="true">Finances</span></li>
+    <li><span class="nav-item" aria-disabled="true">Fournisseurs</span></li>
+    <li><span class="nav-item" aria-disabled="true">Marketing</span></li>
+    <li><span class="nav-item" aria-disabled="true">Boutique</span></li>
+    <li><span class="nav-item" aria-disabled="true">Apparence</span></li>
+    <li><span class="nav-item" aria-disabled="true">Extensions</span></li>
+    <li><span class="nav-item">Utilisateurs</span><ul class="subnav"><li><a class="nav-item" href="#permissions">Rôles et permissions</a></li></ul></li>
+    <li><span class="nav-item" aria-disabled="true">Outils</span></li>
+    <li><span class="nav-item" aria-disabled="true">Paramètres</span></li>
+    </ul></nav>
+  </aside>
+  <main id="main" tabindex="-1">
+  <section class="screen" id="liste" >
+    <div class="title-row"><div><p class="crumb">Administration / Commandes</p><h1 tabindex="-1">Commandes</h1><p class="muted">Retrouvez les commandes de la boutique et de l’espace marchand.</p></div><a class="btn primary" href="#creation">Nouvelle commande</a></div>
+    <form id="filtres" class="panel fields" aria-label="Filtrer les commandes">
+<label>Référence<input id="search" type="search" placeholder="Ex. DEMO-ALPHA"></label>
+<label>Origine<select id="origine" ><option>Toutes</option><option>Boutique</option><option>Marchand</option></select></label><label>Marché<select id="marche" ><option>Tous</option><option>Haïti</option><option>Rép. dominicaine</option></select></label><label>Fournisseur<select id="fournisseur" ><option>Tous</option><option>HEXZ</option><option>Stock interne</option></select></label><label>Période<select id="periode" ><option>Toutes</option><option>Aujourd’hui</option><option>Avant aujourd’hui</option></select></label><label>Paiement<select id="paiement" ><option>Tous</option><option>Confirmé</option><option>En vérification</option><option>En attente</option></select></label><label>Livraison<select id="livraison" ><option>Toutes</option><option>Livrée</option><option>Incertaine</option><option>En attente</option></select></label><button class="btn" type="reset">Réinitialiser</button></form>
+<section class="panel"><div class="panel-head"><h2>Liste des commandes</h2><span id="count" class="muted" role="status"></span></div>
+<ul class="order-list" aria-label="Résultats">
+<li class="record order" data-ref="DEMO-ALPHA" data-origine="Boutique" data-marche="Haïti" data-fournisseur="HEXZ" data-periode="Aujourd’hui" data-paiement="Confirmé" data-livraison="Livrée" data-product="Recharge jeu"><div><a class="link" href="#fiche/ALPHA">DEMO-ALPHA</a><strong class="product">Recharge jeu</strong><p class="muted">Boutique · Haïti · HEXZ</p></div><div><small>Paiement</small><span class="badge ok">Confirmé</span></div><div><small>Livraison</small><span class="badge ok">Livrée</span></div></li>
+<li class="record order" data-ref="DEMO-BRAVO" data-origine="Marchand" data-marche="Rép. dominicaine" data-fournisseur="HEXZ" data-periode="Aujourd’hui" data-paiement="Confirmé" data-livraison="Incertaine" data-product="Recharge jeu"><div><a class="link" href="#fiche/BRAVO">DEMO-BRAVO</a><strong class="product">Recharge jeu</strong><p class="muted">Marchand · Rép. dominicaine · HEXZ</p></div><div><small>Paiement</small><span class="badge ok">Confirmé</span></div><div><small>Livraison</small><span class="badge danger">Incertaine</span></div></li>
+<li class="record order" data-ref="DEMO-CHARLIE" data-origine="Boutique" data-marche="Haïti" data-fournisseur="Stock interne" data-periode="Avant aujourd’hui" data-paiement="En vérification" data-livraison="En attente" data-product="Carte cadeau"><div><a class="link" href="#fiche/CHARLIE">DEMO-CHARLIE</a><strong class="product">Carte cadeau</strong><p class="muted">Boutique · Haïti · Stock interne</p></div><div><small>Paiement</small><span class="badge warn">En vérification</span></div><div><small>Livraison</small><span class="badge warn">En attente</span></div></li>
+<li class="record order" data-ref="DEMO-DELTA" data-origine="Marchand" data-marche="Haïti" data-fournisseur="Stock interne" data-periode="Avant aujourd’hui" data-paiement="En attente" data-livraison="En attente" data-product="Carte cadeau"><div><a class="link" href="#fiche/DELTA">DEMO-DELTA</a><strong class="product">Carte cadeau</strong><p class="muted">Marchand · Haïti · Stock interne</p></div><div><small>Paiement</small><span class="badge warn">En attente</span></div><div><small>Livraison</small><span class="badge warn">En attente</span></div></li>
+</ul><p id="empty" hidden>Aucune commande. Modifiez les filtres ou réinitialisez la recherche.</p></section>
+  </section>
+  <section class="screen" id="fiche" hidden>
+    <div class="title-row"><div><p class="crumb">Administration / Commandes</p><h1 tabindex="-1">Fiche commande</h1><p class="muted">Données et historique de la commande sélectionnée.</p></div></div>
+    <section class="panel"><div class="panel-head"><h2 id="detail-ref">DEMO-BRAVO</h2><a class="link" href="#liste">Retour aux commandes</a></div><div class="split"><div><span class="muted">Paiement</span><br><strong class="badge" id="detail-payment"></strong></div><div><span class="muted">Livraison</span><br><strong class="badge" id="detail-delivery"></strong></div></div></section>
+<div class="split"><section class="panel"><h2>Client et produit</h2><dl><dt>Client</dt><dd>Compte de démonstration · masqué</dd><dt>Produit</dt><dd id="detail-product"></dd><dt>Destinataire</dt><dd>Identifiant masqué</dd><dt>Origine et marché</dt><dd id="detail-origin"></dd></dl></section>
+<section class="panel"><h2>Paiement et fournisseur</h2><dl><dt>Confirmation serveur</dt><dd id="detail-proof"></dd><dt>Fournisseur</dt><dd id="detail-supplier"></dd><dt>Coût et marge</dt><dd>Indisponibles en démonstration</dd></dl></section></div>
+<section class="panel"><h2>Historique</h2><ol class="timeline" id="detail-history"></ol><div class="toolbar"><a class="btn" href="#documents">Documents</a><a class="btn" href="#incidents">Incidents</a><a class="btn" href="#remboursements">Remboursements</a></div></section>
+  </section>
+  <section class="screen" id="creation" hidden>
+    <div class="title-row"><div><p class="crumb">Administration / Commandes</p><h1 tabindex="-1">Nouvelle commande</h1><p class="muted">Préparez un brouillon à partir d’une saisie manuelle ou d’un reçu.</p></div></div>
+    <section class="panel"><h2>Mode de saisie</h2><label>Origine des champs<select id="entry" ><option>Saisie manuelle</option><option>Reçu OCR</option></select></label><div id="ocr-fields" hidden><p class="muted">Relisez et corrigez les champs extraits. Le reçu ne confirme pas le paiement.</p><button class="btn" id="ocr" type="button">Charger le reçu de démonstration</button></div></section>
+<form class="panel" data-preview="Brouillon simulé · paiement en attente de confirmation serveur."><h2>Informations de commande</h2><div class="fields"><label>Produit<select id="product" required><option value="">Sélectionner</option><option>Recharge jeu</option><option>Carte cadeau</option></select></label><label>Marché<select id="market" required><option value="">Sélectionner</option><option>Haïti</option><option>Rép. dominicaine</option></select></label><label>Destinataire<input id="recipient" required placeholder="Identifiant de démonstration"></label><label>Justificatif<input type="file" accept="image/*,.pdf"></label></div><button class="btn primary">Prévisualiser le brouillon</button></form>
+  </section>
+  <section class="screen" id="automation" hidden>
+    <div class="title-row"><div><p class="crumb">Administration / Commandes</p><h1 tabindex="-1">Paramètres d’automatisation</h1><p class="muted">Consultez l’héritage des règles et prévisualisez une décision.</p></div></div>
+    <section class="panel"><h2>Hiérarchie des limites</h2><div class="fields"><label>Périmètre<select id="policy" ><option>Global</option><option>Marché</option><option>Fournisseur</option><option>Produit</option></select></label><label>Politique effective<output id="inherit">Paramètres globaux à confirmer</output></label></div><dl><dt>Plafond de dépenses</dt><dd>À confirmer</dd><dt>Réserve et marge minimales</dt><dd>À confirmer</dd><dt>Mode de dérogation</dt><dd>Héritage ou règle plus restrictive</dd></dl></section>
+<div class="split"><section class="panel"><h2>Garde-fous verrouillés</h2><ul class="checklist"><li>Paiement confirmé côté serveur</li><li>Déduplication et réservation atomique</li><li>Rapprochement obligatoire si le fournisseur ne confirme pas le résultat</li><li>Approbation humaine de chaque remboursement</li></ul></section>
+<form class="panel" id="simulate-policy"><h2>Simuler une décision</h2><label>Cas testé<select id="scenario" ><option>Paiement non confirmé</option><option>Limites non configurées</option><option>Résultat fournisseur incertain</option></select></label><button class="btn primary">Simuler</button><p id="policy-result" role="status"></p></form></div>
+  </section>
+  <section class="screen" id="incidents" hidden>
+    <div class="title-row"><div><p class="crumb">Administration / Commandes</p><h1 tabindex="-1">Incidents et litiges</h1><p class="muted">Priorisez les anomalies et rapprochez les tentatives existantes.</p></div></div>
+    <section class="panel"><div class="panel-head"><h2>File d’incidents</h2><label>Priorité<select id="severity" ><option>Toutes</option><option>Critique</option><option>Haute</option><option>Faible</option></select></label></div>
+<article class="record incident" data-level="Critique"><div><span class="badge danger">Critique</span> <strong>Livraison incertaine</strong><p class="muted">DEMO-BRAVO</p></div><button class="btn" data-dialog="Livraison incertaine" data-message="Réservation conservée · consulter la tentative initiale.">Examiner</button></article>
+<article class="record incident" data-level="Haute"><div><span class="badge warn">Haute</span> <strong>Solde fournisseur à vérifier</strong><p class="muted">DEMO-FOURNISSEUR</p></div><button class="btn" data-dialog="Solde fournisseur à vérifier" data-message="Transmission suspendue dans le périmètre concerné.">Examiner</button></article>
+<article class="record incident" data-level="Faible"><div><span class="badge warn">Faible</span> <strong>Notification à examiner</strong><p class="muted">DEMO-MESSAGE</p></div><button class="btn" data-dialog="Notification à examiner" data-message="Vérifier le journal de communication.">Examiner</button></article>
+</section><section class="panel"><h2>Rapprochement</h2><p>Consultez la référence initiale. La reprise attend le résultat confirmé du fournisseur.</p><a class="btn" href="#surveillance">Voir la surveillance</a></section>
+  </section>
+  <section class="screen" id="remboursements" hidden>
+    <div class="title-row"><div><p class="crumb">Administration / Commandes</p><h1 tabindex="-1">Remboursement manuel</h1><p class="muted">Examinez la demande et ses preuves avant toute approbation humaine.</p></div></div>
+    <div class="split"><section class="panel"><h2>Demande DEMO-RETOUR</h2><dl><dt>État</dt><dd><span class="badge warn">En revue</span></dd><dt>Paiement d’origine</dt><dd>Référence de démonstration</dd><dt>Éligibilité et montant</dt><dd>Politique à confirmer</dd><dt>Livraison</dt><dd>Vérifier le rapprochement</dd></dl></section>
+<form class="panel" data-preview="Prévisualisation uniquement · éligibilité et montant à confirmer."><h2>Contrôles d’approbation</h2><label>Motif de la décision<textarea required placeholder="Saisir un motif de démonstration"></textarea></label><label class="check"><input type="checkbox" required> J’ai relu les éléments du dossier.</label><div class="toolbar"><button class="btn primary">Prévisualiser la décision</button><button class="btn" type="button" disabled>Approuver</button></div><p class="muted">L’approbation exige une politique validée, une permission dédiée et une authentification récente.</p></form></div>
+  </section>
+  <section class="screen" id="documents" hidden>
+    <div class="title-row"><div><p class="crumb">Administration / Commandes</p><h1 tabindex="-1">Centre des documents</h1><p class="muted">Retrouvez les pièces et les versions rattachées aux commandes.</p></div></div>
+    <section class="panel"><div class="panel-head"><h2>Documents de la commande DEMO-ALPHA</h2><label>Type<select id="doc-type" ><option>Tous</option><option>Reçu</option><option>Justificatif</option><option>Facture</option></select></label></div>
+<article class="record document" data-type="Reçu"><div><strong>Reçu de paiement</strong><p class="muted">Émis · version de démonstration</p></div><button class="btn" data-dialog="Reçu de paiement" data-message="Aperçu neutre du document et de sa référence publique. Aucun accès aux pièces privées depuis le QR.">Aperçu</button></article>
+<article class="record document" data-type="Justificatif"><div><strong>Justificatif OCR</strong><p class="muted">Archivé · pièce de démonstration</p></div><button class="btn" data-dialog="Justificatif OCR" data-message="La pièce source d’un OCR reste disponible aux utilisateurs autorisés.">Aperçu</button></article>
+<article class="record document" data-type="Facture"><div><strong>Facture fiscale</strong><p class="muted">Émission désactivée · règles à confirmer</p></div><button class="btn" data-dialog="Facture fiscale" data-message="Juridiction, mentions, numérotation et conservation restent à valider.">Aperçu</button></article></section>
+  </section>
+  <section class="screen" id="notifications" hidden>
+    <div class="title-row"><div><p class="crumb">Administration / Commandes</p><h1 tabindex="-1">Notifications</h1><p class="muted">Prévisualisez un message selon l’événement et les préférences du client.</p></div></div>
+    <div class="split"><form class="panel" id="notify"><h2>Préparer un aperçu</h2><div class="fields"><label>Événement<select id="event" ><option>Paiement confirmé</option><option>Livraison confirmée</option><option>Incident ouvert</option></select></label><label>Canal illustré<select id="channel" ><option>Centre client</option><option>Courriel</option><option>WhatsApp</option></select></label><label>Langue illustrée<select id="language" ><option>Français</option><option>Créole haïtien</option><option>Espagnol</option></select></label></div><button class="btn primary">Prévisualiser le message</button><p class="muted">Langues, consentement et canaux restent à confirmer.</p></form>
+<section class="panel"><h2>Journal de communication</h2><dl><dt>Confirmation de paiement</dt><dd>Exemple · en attente de configuration</dd><dt>Dernière tentative</dt><dd>Aucun envoi</dd></dl></section></div>
+  </section>
+  <section class="screen" id="surveillance" hidden>
+    <div class="title-row"><div><p class="crumb">Administration / Commandes</p><h1 tabindex="-1">Surveillance commerciale</h1><p class="muted">Suivez la santé des services et l’exposition fournisseur.</p></div></div>
+    <section class="panel fields" aria-label="Périmètre des indicateurs"><label>Période<select id="monitor-period" ><option>Aujourd’hui</option><option>Derniers jours</option></select></label><label>Marché<select id="monitor-market" ><option>Tous</option><option>Haïti</option><option>Rép. dominicaine</option></select></label><output id="monitor-scope" class="muted">Aujourd’hui · Tous les marchés</output></section>
+<div class="triple"><section class="panel stat"><h2>Budget fournisseur</h2><strong>Non configuré</strong><p class="muted">Budget, réserve minimale et devise à confirmer.</p></section><section class="panel stat"><h2>Dépensé et réservé</h2><strong>Indisponibles</strong><p class="muted">Aucune mesure fournisseur pour ce périmètre.</p></section><section class="panel stat"><h2>Moteur d’automatisation</h2><strong>Revue manuelle</strong><p class="muted">Configuration non validée.</p></section></div>
+<section class="panel"><h2>Alertes et protections</h2><div class="record"><div><strong>Livraison incertaine</strong><p class="muted">Exemple · suspension limitée au périmètre concerné</p></div><a class="btn" href="#incidents">Examiner</a></div><button class="btn" type="button" data-dialog="Simulation de suspension" data-message="Le périmètre sélectionné serait suspendu. Les autres périmètres resteraient disponibles. Aucun remboursement ne serait déclenché.">Simuler une suspension</button></section>
+  </section>
+  <section class="screen" id="permissions" hidden>
+    <div class="title-row"><div><p class="crumb">Administration / Utilisateurs</p><h1 tabindex="-1">Rôles et permissions</h1><p class="muted">Utilisateurs / Rôles / Commandes</p></div></div>
+    <div class="split"><form class="panel" id="role"><h2>Configuration de démonstration</h2><label>Rôle illustratif<select id="role-choice" ><option>Support</option><option>Opérateur</option><option>Finance</option></select></label><label>Périmètre de la simulation<select id="role-scope" ><option>Marché autorisé</option><option>Hors marché</option></select></label>
+<label class="check"><input type="checkbox" id="grant-read"> Proposer la lecture des commandes</label><label class="check"><input type="checkbox" id="grant-refund"> Proposer l’approbation des remboursements</label><button class="btn primary">Simuler les droits</button></form>
+<section class="panel"><h2>Décision simulée</h2><p id="role-result" role="status">Aucun droit attribué. La matrice initiale reste à confirmer.</p><p class="muted">Le serveur applique le refus par défaut et contrôle chaque périmètre. L’approbation d’un remboursement exige aussi une authentification récente.</p></section></div>
+  </section>
+  </main>
+</div>
+<dialog id="dialog" aria-labelledby="dialog-title">
+<form method="dialog"><div class="panel-head"><h2 id="dialog-title"></h2><button class="btn" autofocus>Fermer</button></div></form>
+<p id="dialog-content"></p></dialog>
+</body></html>
