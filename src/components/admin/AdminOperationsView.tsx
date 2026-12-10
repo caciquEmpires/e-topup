@@ -174,6 +174,7 @@ interface AdminOperationsViewProps {
   clients: ClientProfile[];
   onStorefrontMutated?: () => Promise<void> | void;
   onPlatformsIndexed?: (nextPlatforms: PublicPlatform[]) => void;
+  defaultSubTab?: AdminSubTab;
   onSubTabChange?: (tab: AdminSubTab) => void;
 }
 
@@ -190,9 +191,10 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
   clients,
   onStorefrontMutated,
   onPlatformsIndexed,
+  defaultSubTab = 'catalog',
   onSubTabChange,
 }) => {
-  const [subTab, setSubTab] = useState<AdminSubTab>('catalog');
+  const [subTab, setSubTab] = useState<AdminSubTab>(defaultSubTab);
   const [catalogPage, setCatalogPage] = useState<number>(1);
   const [depositsLimit, setDepositsLimit] = useState<number>(ADMIN_TABLE_PAGE_SIZE);
   const [ordersLimit, setOrdersLimit] = useState<number>(ADMIN_TABLE_PAGE_SIZE);
