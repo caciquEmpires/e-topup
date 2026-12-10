@@ -13,6 +13,28 @@ Ouvrir les fichiers HTML depuis une copie complète du dépôt. Ils fonctionnent
 
 Ordinateur à 1 440 × 1 080 px et smartphone à 390 × 844 px, en mode clair pour la capture mobile. Captures de page entière, zoom 100 %, devise DOP, filtres initiaux, menu ouvert sur ordinateur et fermé sur mobile.
 
+## Maquettes à valider
+
+### Tableau de bord · mode clair
+
+[![Tableau de bord · mode clair](mockups/dashboard-light.png)](mockups/dashboard-light.png)
+
+### Tableau de bord · mode sombre
+
+[![Tableau de bord · mode sombre](mockups/dashboard-dark.png)](mockups/dashboard-dark.png)
+
+### Tableau de bord · mobile
+
+[![Tableau de bord · mobile](mockups/dashboard-mobile.png)](mockups/dashboard-mobile.png)
+
+### e-Wallet · mode clair
+
+[![e-Wallet · mode clair](mockups/ewallet-light.png)](mockups/ewallet-light.png)
+
+### e-Wallet · mode sombre
+
+[![e-Wallet · mode sombre](mockups/ewallet-dark.png)](mockups/ewallet-dark.png)
+
 ## Identité et composition
 
 Utiliser le [logo officiel du dépôt](../../public/assets/aistudio/-topup_e251e601.png) sans modifier ses couleurs ou son rapport largeur-hauteur. Utiliser les icônes Lucide avec un libellé visible ou un nom accessible. L’or `#C99B32` sert aux actions principales, à la sélection et aux graphiques. Le texte des boutons dorés utilise `#171717`. Les couleurs officielles de succès et d’erreur restent les couleurs de marque. Les libellés emploient les déclinaisons par thème spécifiées dans [DESIGN_TOKENS.json](DESIGN_TOKENS.json).
