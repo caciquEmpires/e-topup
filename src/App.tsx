@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import { Eye, LogIn, LogOut, Store } from 'lucide-react';
+import { readLegacyAdminView, type LegacyAdminView } from './components/admin/adminNavigation';
 import { AdminOperationsView, type AdminSubTab } from './components/admin/AdminOperationsView';
 import { CatalogManagerView } from './components/CatalogManagerView';
 import {
@@ -135,7 +136,7 @@ import {
   buildDepositMethodsVersionKey,
 } from './utils/checkoutSecurity';
 
-type ActiveView = 'order' | 'catalog' | 'history' | 'ewallet' | 'storefront';
+type ActiveView = LegacyAdminView;
 
 const LOCAL_CATALOG_KEY = 'etopup_giftcard_catalog_v2';
 const LOCAL_ORDERS_KEY = 'etopup_giftcard_orders_v1';
@@ -383,7 +384,7 @@ export default function App() {
   >(initialBoot.hasWalletClaimParam ? 'qrcards' : 'balances');
 
   const [activeView, setActiveView] = useState<ActiveView>(
-    initialBoot.clientLocked ? 'ewallet' : 'order'
+    initialBoot.clientLocked ? 'ewallet' : readLegacyAdminView(window.location.search)
   );
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -1857,6 +1858,9 @@ export default function App() {
 
           {/* Zone 3: Switch to Storefront & Account */}
           <div className="shrink-0 flex items-center gap-2.5">
+            <a href="/admin" aria-label="Admin Center" className="rounded-lg border border-amber-500/40 px-2 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-500/15">
+              Admin
+            </a>
             <button
               type="button"
               onClick={() => {

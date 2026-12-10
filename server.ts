@@ -585,6 +585,16 @@ async function startServer() {
   // 6 Mo d'image en base64 ≈ 8 Mo de JSON.
   app.use(express.json({ limit: '8mb' }));
 
+  app.get(
+    '/api/admin/session',
+    (_req, res, next) => {
+      res.setHeader('Cache-Control', 'no-store');
+      next();
+    },
+    requireVerifiedAdmin,
+    (_req, res) => res.status(204).end()
+  );
+
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true });
   });
