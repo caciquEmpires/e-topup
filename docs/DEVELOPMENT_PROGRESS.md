@@ -114,3 +114,7 @@ Les interfaces de boutique, la couverture graphique, l’intégration de nouveau
 137/137 tests séquentiels hors réseau. Les nouveaux contrôles couvrent la signature interne, le refus des preuves contradictoires et du mode réel, le rejeu, le droit documentaire, les notifications simulées, les transitions d’incident et la révocation. Le lanceur de validation inclut aussi une vérification pour Firestore Emulator qui reste à exécuter. C2, C3, E2 et E4 restent ouverts.
 
 Priorité suivante. Raccorder la revue des conflits aux commandes, vérifier les refus directs et l’isolation des données sous émulateur, puis intégrer les écrans selon les maquettes approuvées. Poursuivre les tranches indépendantes si les sockets demeurent bloquées.
+
+## 11 décembre 2026 — reprise contrôlée de fbb6e10
+
+La reprise manuelle de la tâche a retrouvé le même SHA local et distant. Aucun historique horaire antérieur n’était disponible. Pas de crédit supplémentaire. Le moteur Firestore Emulator 1.22.0 embarqué a traité 73 contrôles sous règles inchangées, dont 62 refus attendus, 6 succès et 5 lectures autorisées de documents absents. La [recette](knowledge-base/ISOLATED_CHECKS.md) distingue ce résultat du test intégré Firebase Auth et REST.

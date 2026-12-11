@@ -39,3 +39,15 @@ Le lanceur isolé propose GET /api/admin/studio avec view=draft, preview, releas
 Les scénarios proof.test.ts et actions.test.ts sont inclus dans la commande de recette. Une signature interne éphémère authentifie exclusivement un événement de démonstration. Elle ne reproduit pas les signatures Stripe ou PayPal réelles. Le rapprochement exige la version du rattachement, la commande, le contexte checkout, le client, le périmètre, la devise et le montant en unités mineures. Une seconde preuve concurrente incompatible place le conflit en revue. L’accès au reçu non fiscal exige une permission documentaire distincte.
 
 Le succès enregistre une intention de notification de démonstration si la région du produit est connue. Aucune région n’est déduite du marché. La simulation ne possède aucun transport externe. Un canal indisponible, un quota insuffisant ou un consentement absent bloque l’aperçu. Les essais ne constituent ni une intégration marchande ni une preuve d’accès aux collections réelles.
+
+## Firestore Emulator sans port réseau
+
+Depuis la racine, avec les dépendances npm verrouillées, Java 21 et le JAR local de Firestore Emulator 1.22.0, exécuter la commande suivante en remplaçant les deux arguments par leurs chemins locaux.
+
+```sh
+node scripts/orders-lot1/embedded-rules.mjs java /chemin/cloud-firestore-emulator-v1.22.0.jar
+```
+
+Le script contrôle le SHA-256 du JAR, utilise le routeur CloudFirestoreV1Router du moteur installé, charge firestore.rules, puis transmet des messages protobuf au projet synthétique demo-et-isolated, base etopup-fixtures. Il produit une classe JVM temporaire pour le JRE sans compilateur. Aucune écoute réseau, aucun compte administrateur et aucun accès à une base distante. Les identités sont des jetons de démonstration non signés acceptés uniquement par le moteur local. Les messages de validation du JAR nécessitent la locale anglaise. Tester en série sur une machine à mémoire limitée.
+
+Les essais distinguent une lecture refusée d’un document absent. Ils créent les trois portefeuilles à solde nul, les relisent, refusent les crédits directs, les suppressions et les écritures intercomptes. Une opération groupée mixte doit être entièrement annulée. Des accès directs aux collections de rôles, preuves, publications, incidents et paramètres sont également refusés. La suite ne valide pas la transmission REST, la vérification de signature Firebase Auth ou les autorisations IAM. Cette interface interne est dépendante de la version du JAR.

@@ -15,3 +15,5 @@ La confirmation du propriétaire remplace la suspension antérieure de develop. 
 C7 validé sur trois devises synthétiques. Le suivi multi-source et les exports sont limités au lanceur isolé. Voir le tableau et la recette de la Knowledge Base.
 
 Atelier CMS et contrôle de restauration disponibles en local. M1, M4 et A3 validés sur fixtures. Le tableau de progression fait foi.
+
+Le moteur Firestore fonctionne en mémoire sans socket. Voir QA-02 et SEC-01 pour les limites et la suite de la recette.
