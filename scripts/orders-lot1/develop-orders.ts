@@ -1,3 +1,5 @@
+import { delegationRouter, effective } from '../../src/server/admin/delegation.ts';
+import { incidentRouter } from '../../src/server/orders/incidentRouter.ts';
 import { createHmac } from 'node:crypto';
 import { recordFixtureProof } from '../../src/server/orders/fixtureProof.ts';
 import { contentRouter } from '../../src/server/admin/contentRouter.ts';
@@ -133,6 +135,10 @@ if (testOnly) {
   const signature = createHmac('sha256',key).update(raw).digest('hex');
   assert.equal(await recordFixtureProof(db,raw,signature,key),'confirmed');
   assert.equal(await recordFixtureProof(db,raw,signature,key),'replay');
+  await db.collection('demoIncidentPolicies').doc(ids.reader).set({
+    uid:ids.reader,version:1,revoked:false,grants:[{action:'incidents.manage',effect:'allow',
+      scope:{entity:'demo-entity',market:'demo-market',region:'demo-global',currency:'USD'}}],
+  });
   const withDocuments = {...scopePolicy,documents:[scopeId],denyDocuments:[]};
   await policy(ids.reader).set(withDocuments);
   const detail = await store.detail(ids.reader,scopeId,entry.id);
@@ -152,10 +158,15 @@ app.get('/api/admin/session', async (req, res) => {
   } catch { res.sendStatus(401); }
 });
 app.use('/api/admin/studio',contentRouter(auth,db,assets));
-app.use('/api/admin/finance', fixtureFinance(auth, async uid => ({
-  policy: (await financeGrants.doc(uid).get()).data() as ReturnType<typeof financePolicy> | undefined,
-  statements: demoWallets(),
-})));
+app.use('/api/admin/finance', fixtureFinance(auth, uid => db.runTransaction(async tx => {
+  const base=(await tx.get(financeGrants.doc(uid))).data() as ReturnType<typeof financePolicy> | undefined;
+  const policy=await effective(db,tx,base,Date.now());
+  const statements=demoWallets().filter(s=>!policy || !('managed' in (base??{})) ||
+    policy.grants.some(g=>g.effect==='allow' && g.scope.currency===s.scope.currency));
+  return {policy,statements};
+},{readOnly:true})));
+app.use('/api/admin/delegations',delegationRouter(auth,db));
+app.use('/api/admin/incidents',incidentRouter(auth,db));
 app.use('/api/admin/orders', createOrdersRouter(auth, store, signingKey));
 app.use('/api/admin/catalog-draft', createCatalogDraftRouter(auth, db, async (id,cursor,limit) => {
   const page = await db.collection('demoSupplyFeeds').doc(id).collection('pages').doc(cursor ?? 'first').get();

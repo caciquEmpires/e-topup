@@ -55,7 +55,8 @@ export async function recordFixtureProof(db:Firestore,raw:Buffer,signature:strin
         claimed.get('orderId')===e.orderId && issued.get('eventKey')===eventKey) return 'replay';
     if (previous.exists || claimed.exists || issued.exists) {
       const conflict=db.collection('demoProofConflicts').doc(fingerprint);
-      if (!(await tx.get(conflict)).exists) tx.create(conflict,{eventKey,kind:'conflict',scope:e.scope,status:'open',priority:'critical',version:1,recordedAt:new Date()});
+      if (!(await tx.get(conflict)).exists) tx.create(conflict,{eventKey,kind:'conflict',scope:e.scope,orderId:e.orderId,orderVersion:e.version,
+        currency:e.currency,status:'open',priority:'critical',version:1,recordedAt:new Date()});
       return 'review';
     }
     const code=digest(JSON.stringify([eventKey,e.orderId,e.version]));

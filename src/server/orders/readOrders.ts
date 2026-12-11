@@ -392,6 +392,8 @@ export function verifiedOperator(auth: Auth): RequestHandler {
         res.status(403).json({ error: 'Session refusée' }); return;
       }
       res.locals.uid = identity.uid;
+      res.locals.authTime = typeof identity.auth_time === 'number' ? identity.auth_time * 1000 : NaN;
+      res.locals.secondFactor = Boolean(identity.firebase?.sign_in_second_factor);
     } catch { res.status(401).json({ error: 'Session invalide' }); return; }
     next();
   };

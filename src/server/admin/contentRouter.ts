@@ -1,3 +1,4 @@
+import { effective } from './delegation.ts';
 import { Router, json } from 'express';
 import type { Auth } from 'firebase-admin/auth';
 import type { Firestore } from 'firebase-admin/firestore';
@@ -21,7 +22,7 @@ export function contentRouter(auth:Auth,db:Firestore,assets:ReadonlySet<string>)
     try {
       const result=await db.runTransaction(async tx=>{
         const [grant,doc]=await tx.getAll(db.collection('demoContentPolicies').doc(uid),root);
-        const policy=grant.data() as Policy|undefined;
+        const policy=await effective(db,tx,grant.data() as Policy|undefined,Date.now());
         const work=doc.data() as Workspace;
         if (!policy) throw new Forbidden();
         authorize(policy,{uid,version:policy.version},view==='modules'?'extensions.manage':
@@ -42,7 +43,7 @@ export function contentRouter(auth:Auth,db:Firestore,assets:ReadonlySet<string>)
     try {
       const result=await db.runTransaction(async tx=>{
         const [grant,doc]=await tx.getAll(db.collection('demoContentPolicies').doc(uid),root);
-        const policy=grant.data() as Policy|undefined;
+        const policy=await effective(db,tx,grant.data() as Policy|undefined,Date.now());
         if (!policy) throw new Forbidden();
         const current=doc.data() as Workspace;
         const now=Date.now();

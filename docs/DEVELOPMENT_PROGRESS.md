@@ -28,8 +28,8 @@ Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point 
 | 4 · Extensions | E2 Stripe et PayPal sur doubles, autres connecteurs configurables | Stripe testé en mémoire. Preuves Stripe et PayPal simulées avec contrat interne. Les protocoles réels et les connecteurs configurables restent distincts. |
 | 4 · Extensions | E3 Coupons, promotions et campagnes | Parcours existants à recetter et compléter. |
 | 4 · Extensions | E4 Notifications, automatisations et statistiques marketing | File synthétique après confirmation et simulation interne localisée. Consentement, quota et déduplication testés. Intégrer les campagnes et les compteurs persistants. |
-| 5 · Administration | A1 Rôles, permissions et périmètres multi-modules | Périmètre pilote Commandes exercé. Administration à développer. |
-| 5 · Administration | A2 Journal d’audit, incidents et surveillance | Journal transactionnel Commandes en démo. Couverture transverse à faire. |
+| 5 · Administration | A1 Rôles, permissions et périmètres multi-modules | Délégation de trois rôles bornés avec authentification récente, second facteur et réévaluation des droits. Récupération propriétaire à tester. |
+| 5 · Administration | A2 Journal d’audit, incidents et surveillance | Incidents liés aux conflits de preuve, contrôle des transitions et journal transactionnel. Consolider les vues de surveillance. |
 | 5 · Administration | A3 Sauvegarde, restauration et diagnostic | **Validé sur fixtures**. Restauration Git indépendante et aller-retour chiffré des versions CMS et de trois relevés synthétiques, diagnostic comparé. |
 | 5 · Administration | A4 Recette générale et version candidate | Après intégration complète, correction et audit général. |
 
@@ -118,3 +118,11 @@ Priorité suivante. Raccorder la revue des conflits aux commandes, vérifier les
 ## 11 décembre 2026 — reprise contrôlée de fbb6e10
 
 La reprise manuelle de la tâche a retrouvé le même SHA local et distant. Aucun historique horaire antérieur n’était disponible. Pas de crédit supplémentaire. Le moteur Firestore Emulator 1.22.0 embarqué a traité 73 contrôles sous règles inchangées, dont 62 refus attendus, 6 succès et 5 lectures autorisées de documents absents. La [recette](knowledge-base/ISOLATED_CHECKS.md) distingue ce résultat du test intégré Firebase Auth et REST.
+
+## 11 décembre 2026 — incidents et délégations
+
+139 tests applicatifs en série et 81 contrôles supplémentaires avec le moteur Firestore embarqué. Ces derniers couvrent 70 refus, 6 succès et 5 documents absents dont la lecture est permise. L’accès aux preuves de résolution, dossiers, délégations et réservations de rôles est interdit en accès direct. Les essais Express et la vérification des règles sont distincts.
+
+C3/A2. Deux affectations simultanées sur le double sérialisé donnent une seule transition. Une résolution nécessite une preuve vérifiée liée au dossier et à sa version. Une révocation ou un transfert du rattachement empêche la consultation. Aucun remboursement n’est déclenché par la résolution.
+
+A1. En démonstration uniquement, un gestionnaire possédant lui-même le droit peut le déléguer à une cible préenregistrée. Les droits temporaires ne confèrent ni publication, ni export financier, ni nouvelle délégation. Tests des changements de périmètre et de version, de la révocation, de l’expiration et des refus explicites. Le deuxième facteur et les délais sont simulés. Aucune migration des rôles historiques.

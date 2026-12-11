@@ -127,6 +127,7 @@ check('clientWallets/demoB_USD',denied);
 for(const collection of ['paymentConfig','demoReceipts','demoProofEvents','demoContentPolicies',
   'demoFinancePolicies','ordersOperatorPolicies','ordersCommercialRegistry','demoContent',
   'demoNoticeQueue','demoProofConflicts','demoPaymentClaims','catalogOperatorPolicies',
+  'demoIncidentPolicies','demoIncidentEvidence','demoRoleManagers','demoRoleTargets',
   'demoSupplyFeeds','adminRoles','roleAuditLogs','ordersReadPartitions','ordersCommercialAudit']){
   check(collection+'/demoA',denied);
   check(collection+'/demoA',denied,true);
