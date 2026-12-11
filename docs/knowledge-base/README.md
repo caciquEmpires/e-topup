@@ -6,3 +6,5 @@
 - **Work** — contrôles reproductibles et limites dans [progression](../DEVELOPMENT_PROGRESS.md) et [registre](../DEVELOPMENT_ISSUES.md).
 - **Décisions du propriétaire** — [décisions](../DECISIONS.md), [règles commerciales](../BUSINESS_RULES.md) et [politique de remboursement](../modules/orders/REFUND_POLICY.md). Aucune proposition du transfert ne les remplace.
 - [Architecture](../ARCHITECTURE.md) · [sécurité](../SECURITY.md) · [paiements](../PAYMENTS.md) · [fournisseurs](../SUPPLIERS.md) · [déploiement](../DEPLOYMENT.md).
+
+- [Recette isolée et contrats C5, C7, C8](ISOLATED_CHECKS.md)

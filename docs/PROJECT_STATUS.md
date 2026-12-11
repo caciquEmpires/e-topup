@@ -11,3 +11,5 @@ Main vérifiée au commit `f0b667b52c1bcd42bd6f1c66c9238878c3890fa9`. Develop lo
 ## Mise à jour du 11 décembre 2026
 
 La confirmation du propriétaire remplace la suspension antérieure de develop. Consulter la [base de connaissances](knowledge-base/README.md) et la [progression](DEVELOPMENT_PROGRESS.md). Les essais ne valent pas recette de production.
+
+C7 validé sur trois devises synthétiques. Le suivi multi-source et les exports sont limités au lanceur isolé. Voir le tableau et la recette de la Knowledge Base.

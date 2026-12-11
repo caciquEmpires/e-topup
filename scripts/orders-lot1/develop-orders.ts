@@ -1,3 +1,5 @@
+import { fixtureFinance } from '../../src/server/admin/fixtureRouter.ts';
+import { demoWallets, financePolicy } from './demo-wallets.ts';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
@@ -43,6 +45,8 @@ const readerEmail = await seedAccount(ids.reader);
 const otherEmail = testOnly ? await seedAccount(ids.other) : '';
 const financeEmail = testOnly ? await seedAccount(ids.finance) : '';
 await policy(ids.reader).set(scopePolicy);
+const financeGrants = db.collection('demoFinancePolicies');
+if (testOnly) await financeGrants.doc(ids.finance).set(financePolicy(ids.finance));
 const customerWriter = { ...customerGrant, writePreferences: [scopeId], support: [scopeId] };
 await customerPolicy(ids.reader).set(customerWriter);
 await customerProfiles(db, scopeId).doc('demo-alpha').set({
@@ -59,7 +63,7 @@ for (let i = 1; i <= 27; i++) {
   });
 }
 await profileBatch.commit();
-await db.collection('catalogOperatorPolicies').doc(ids.reader).set({ read: true, writeDraft: true, publishFixture: true });
+await db.collection('catalogOperatorPolicies').doc(ids.reader).set({ read: true, writeDraft: true, publishFixture: true, monitorSuppliers: true });
 await db.collection('catalogCommercialDrafts').doc(scopeId).set({
   revision: 0, marketId: 'demo-market',
   markets: [
@@ -83,6 +87,11 @@ if (testOnly) {
   });
 }
 
+for (const [id, reference, available] of [['fixture-a','DEMO-A',false],['fixture-b','DEMO-B',true]] as const) {
+  await db.collection('demoSupplyFeeds').doc(id).collection('pages').doc('first').set({
+    changes:[{reference,available}],next:null,
+  });
+}
 const published = [];
 const fixtureOrders = [];
 const checkouts = [];
@@ -117,8 +126,18 @@ app.get('/api/admin/session', async (req, res) => {
     res.sendStatus(identity.email_verified && identity.uid === ids.reader ? 204 : 403);
   } catch { res.sendStatus(401); }
 });
+app.use('/api/admin/finance', fixtureFinance(auth, async uid => ({
+  policy: (await financeGrants.doc(uid).get()).data() as ReturnType<typeof financePolicy> | undefined,
+  statements: demoWallets(),
+})));
 app.use('/api/admin/orders', createOrdersRouter(auth, store, signingKey));
-app.use('/api/admin/catalog-draft', createCatalogDraftRouter(auth, db));
+app.use('/api/admin/catalog-draft', createCatalogDraftRouter(auth, db, async (id,cursor,limit) => {
+  const page = await db.collection('demoSupplyFeeds').doc(id).collection('pages').doc(cursor ?? 'first').get();
+  if (!page.exists || !Array.isArray(page.get('changes')) || page.get('changes').length > limit) {
+    throw Error('Page de démonstration indisponible');
+  }
+  return {changes:page.get('changes'),next:page.get('next')};
+}));
 app.use('/api/admin/customers', createCustomerRouter(auth, db, store, randomBytes(32)));
 app.use('/api', (_req, res) => { res.sendStatus(404); });
 if (!testOnly) {

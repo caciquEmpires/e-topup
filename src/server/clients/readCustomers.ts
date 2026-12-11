@@ -13,7 +13,7 @@ const profilePageSize = 25;
 function readablePolicy(data: unknown, scope: string): Policy | null {
   const policy = data as Policy | undefined;
   if (!policy || !Array.isArray(policy.read) || !Array.isArray(policy.deny) ||
-      !Array.isArray(policy.denyProfiles) || policy.deny.includes(scope) || !policy.read.includes(scope)) return null;
+      !Array.isArray(policy.denyProfiles) || policy.deny.includes('*') || policy.denyProfiles.includes('*') || policy.deny.includes(scope) || !policy.read.includes(scope)) return null;
   return policy;
 }
 

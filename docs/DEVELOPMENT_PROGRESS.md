@@ -1,10 +1,10 @@
 # Progression E-TOPUP Development Mode 2.0
 
-**[███░░░░░░░░░░░░░░░░░] 12,5 % · 3 jalons validés sur 24**
+**16,7 % · 4 jalons validés sur 24**
 
 Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point lorsque son critère est utilisable et vérifié en environnement isolé. Les travaux conçus, développés ou intégrés sans validation restent à zéro. Les simulations sont signalées. La livraison production constitue une décision ultérieure distincte.
 
-**En cours · 13 jalons**. F1–F4, C2, C5, C7–C8, E2–E3 et A1–A3. Huit jalons restent planifiés. Cette session clôt C4 et C6 en environnement isolé, avec des avancées sur C5 et A3.
+**En cours · 12 jalons**. F1–F4, C2, C5, C8, E2–E3 et A1–A3. Huit jalons restent planifiés.
 
 | Phase | Jalons et critère principal | État |
 | --- | --- | --- |
@@ -16,10 +16,10 @@ Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point 
 | 2 · Commerce | C2 Création/OCR, preuve, suivi, reçu et historique | Parcours historiques consolidés. Contexte checkout serveur et finalisation idempotente développés sur fixtures. Preuve de paiement corrélée et reçu à poursuivre. |
 | 2 · Commerce | C3 Incidents, notifications, automation et remboursement approuvé | Spécifié. Opérations réelles désactivées. |
 | 2 · Commerce | C4 Catalogue commercial, variantes, catégories et marques | **Validé sur fixtures**. Produits, variantes, référentiels et offres multi-marchés avec validation et droits distincts de publication. Aperçu d’une révision immuable. |
-| 2 · Commerce | C5 Synchronisation, sources multiples, prix et disponibilité | **En cours**. Associations privées de plusieurs fournisseurs à un SKU. Synchronisation et disponibilité à intégrer sur doubles. |
+| 2 · Commerce | C5 Synchronisation, sources multiples, prix et disponibilité | **En cours**. Associations privées de plusieurs fournisseurs à un SKU. Aperçu privé multi-source testé. Persistance des observations et fraîcheur à compléter. |
 | 2 · Commerce | C6 Comptes clients, historique, préférences et assistance | **Validé sur fixtures**. Profils et historique paginés, préférences de langue et thème, ouverture et clôture de dossiers d’assistance locaux. |
-| 2 · Commerce | C7 Portefeuilles et rapprochements par devise | Vues existantes consolidées. Recette et rapprochements complets à faire. |
-| 2 · Commerce | C8 Finance, export et surveillance fournisseur | Fonctions historiques à intégrer et vérifier. |
+| 2 · Commerce | C7 Portefeuilles et rapprochements par devise | **Validé sur fixtures**. Rapprochement par portefeuille en HTG, DOP et USD, chaîne des écritures, écart et rapport privé contrôlés sur API Express. |
+| 2 · Commerce | C8 Finance, export et surveillance fournisseur | Export CSV et surveillance par fournisseur exercés sur données synthétiques. Alertes et intégration historique à recetter. |
 | 3 · CMS | M1 Pages, sections et contenus localisés | À développer. |
 | 3 · CMS | M2 Menus, navigation et priorisation commerciale | À développer. |
 | 3 · CMS | M3 Médias, bannières et thèmes de boutique | À développer. |
@@ -94,3 +94,11 @@ Prochaine tranche. Intégrer une synchronisation fournisseur sur doubles dans C5
 3/24 inchangé. C2, C5, C7, E2 et A1 avancent sans clôture. C5 traite une page privée de 25 changements sur double, sans publication ni modification des prix. Les imports explicites et les constructeurs des modules ont été corrigés. Les trois routeurs se chargent sous Node 22.24.0. TypeScript sans émission passe avec une configuration temporaire de résolution vers les dépendances locales existantes.
 
 111/113 tests historiques réussis, deux essais HTTP Stripe interrompus sur fetch local. Les cinq tests complémentaires passent (node --test scripts/orders-lot1/finance.test.mjs src/utils/supplierDelta.test.ts). Les doubles vérifient les conflits de version et les refus, sans prouver les règles. Firestore Emulator échoue à initialiser la boucle réseau Windows. Reprendre la recette HTTP, les appels directs et les essais de règles avant validation. Aucune opération réelle.
+
+## 11 décembre 2026 — rapprochement C7 et suivi C5/C8
+
+C7 validé sur données isolées. Le relevé est borné à 30 portefeuilles et 250 mouvements par portefeuille. La recette distingue l’écart de 0,01 DOP des soldes conformes HTG et USD, les doublons, les ruptures de chaîne, les changements de propriétaire et de devise. Un historique incomplet exige une revue. Aucun solde n’est corrigé automatiquement.
+
+C5/C8. La prévisualisation conserve les prix par marché et devise, borne les pages et masque les références privées. Le contrôle des droits et de la révision est renouvelé après lecture. A1. Les refus globaux sont opposables aux permissions spécifiques. Aucun branchement de production.
+
+127/127 tests séquentiels dont Stripe avec HTTP en mémoire, TypeScript sans émission réussi avec les dépendances locales. Un essai parallèle a subi un arrêt du processus catalogue sous Windows. Le passage en série est reproductible sans modifier les assertions. Les tests TCP et l’émulateur restent distincts. Voir [la recette](knowledge-base/ISOLATED_CHECKS.md).

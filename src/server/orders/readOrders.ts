@@ -256,7 +256,7 @@ export function createOrdersStore(db: Firestore) {
     const policy = data as Policy | undefined;
     if (!policy || !validId(policy.version) ||
         ![policy.read, policy.finance, policy.denyFinanceScopes, policy.denyScopes, policy.denyOrders].every(Array.isArray) ||
-        policy.denyScopes.includes(scope) || (!policy.read.includes(scope) && !policy.read.includes('*'))) {
+        policy.denyScopes.includes('*') || policy.denyScopes.includes(scope) || (!policy.read.includes(scope) && !policy.read.includes('*'))) {
       throw new ReadError(403, 'Périmètre refusé');
     }
     return policy;
@@ -288,7 +288,7 @@ export function createOrdersStore(db: Firestore) {
       return {
         orders: consumed.flatMap(doc => {
           const row = doc.data() as OrderRow;
-          return row.scopeId === filter.scope && !policy.denyOrders.includes(doc.id)
+          return row.scopeId === filter.scope && !policy.denyOrders.includes('*') && !policy.denyOrders.includes(doc.id)
             ? [publicRow(doc.id, row)] : [];
         }),
         next: last && rows.length > ordersPageSize
@@ -304,8 +304,8 @@ export function createOrdersStore(db: Firestore) {
       );
       const policy = requirePolicy(policyDoc.data(), scopeId);
       const row = order.data() as OrderRow | undefined;
-      if (!row || row.scopeId !== scopeId || policy.denyOrders.includes(id)) return null;
-      const finance = !policy.denyFinanceScopes.includes(scopeId) &&
+      if (!row || row.scopeId !== scopeId || policy.denyOrders.includes('*') || policy.denyOrders.includes(id)) return null;
+      const finance = !policy.denyFinanceScopes.includes('*') && !policy.denyFinanceScopes.includes(scopeId) &&
         (policy.finance.includes(scopeId) || policy.finance.includes('*'));
       return { ...publicRow(id, row), finance: finance ? { cost: null } : undefined, receipt: null };
     }, { readOnly: true });
@@ -340,7 +340,7 @@ export function createOrdersStore(db: Firestore) {
     return {
       entries: consumed.flatMap(doc => {
         const row = doc.data() as OrderRow;
-        if (row.scopeId !== scope || policy.denyOrders.includes(doc.id)) return [];
+        if (row.scopeId !== scope || policy.denyOrders.includes('*') || policy.denyOrders.includes(doc.id)) return [];
         const { id, reference, createdAt, declaredPayment, delivery } = publicRow(doc.id, row);
         return [{ id, reference, createdAt, declaredPayment, delivery }];
       }),

@@ -10,7 +10,7 @@ P0 couvre la sécurité critique, la perte de données et le risque financier. P
 | O-03 | P1 | Ouvert, isolé | Preuve de paiement corrélée, provenance de livraison, reçu et historique détaillé sans données de test dédiées. Les champs indisponibles restent signalés. |
 | O-04 | P2 | Ouvert | Période UTC, paiement et livraison ajoutés à la référence exacte, l’origine et la date inconnue. Fournisseur, marché et index physiques à traiter. |
 | O-05 | P2 | Ouvert | Le flux lecture utilise une seule projection. Prévoir reprise partielle et traitement des pages épuisées dans une future configuration multi-partitions. |
-| C-01 | P1 | Résolu sur fixtures | Publication locale immuable et associations contrôlées en place. Le connecteur, la synchronisation et la disponibilité restent dans C5. |
+| C-01 | P1 | Résolu sur fixtures | Publication locale immuable et associations contrôlées en place. C5 dispose de la lecture simulée. Persistance et fraîcheur restent à vérifier. |
 | CL-01 | P2 | Résolu sur fixtures | Profils et historique paginés avec curseurs chiffrés. Préférences et assistance locale vérifiées. La recette générale et le branchement des données réelles restent distincts. |
 | D-02 | P2 | Ouvert | Le bundle principal dépasse le seuil de taille Vite. Mesurer et traiter à la recette générale. |
 | FIN-01 | P0 | Isolé | IAM signalé par AI Studio, non reproduit. Deux modèles Stripe confirmés par Work. Webhook suspendu même si IAM change. Rapprocher preuves, doublons et écritures avant activation. |
@@ -26,4 +26,5 @@ P0 couvre la sécurité critique, la perte de données et le risque financier. P
 | INF-02 | P2 | Ouvert | Limiteurs en mémoire par instance. Évaluer une coordination sans dépense. |
 | GUE-01 | P2 | Ouvert | Suivi invité sécurisé à concevoir sans exposer les autres commandes. |
 | PWA-01 | P2 | Ouvert | Icônes signalées absentes. Vérifier le manifeste et la recette hors ligne. |
-| QA-01 | P3 | Ouvert | Étendre les scripts aux règles et aux tests hors utils, nettoyer les avertissements et revoir le badge de prix en cache. |
+| QA-01 | P3 | Ouvert | La suite hors réseau couvre aussi les tests hors utils. Automatiser les contrôles de règles, nettoyer les avertissements et revoir le badge de prix en cache. |
+| QA-02 | P1 | Isolé | Transport HTTP mémoire validé. Les sockets Windows et la recette des refus directs Firestore restent à rétablir sans ouvrir les règles. |

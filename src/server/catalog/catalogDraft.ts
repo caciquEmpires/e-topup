@@ -1,3 +1,4 @@
+import { supplyPreview } from './supplyPreview.ts';
 import { Router, json, type Response } from 'express';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { Auth } from 'firebase-admin/auth';
@@ -143,7 +144,7 @@ function removeChoice(draft: CatalogDraft, section: Taxonomy, id: string) {
   return { brands: draft.brands.filter(item => item.id !== id) };
 }
 
-export function createCatalogDraftRouter(auth: Auth, db: Firestore) {
+export function createCatalogDraftRouter(auth: Auth, db: Firestore, feed?: Parameters<typeof supplyPreview>[2]) {
   const router = Router();
   router.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
   router.use(verifiedOperator(auth));
@@ -178,6 +179,29 @@ export function createCatalogDraftRouter(auth: Auth, db: Firestore) {
     } catch (error) {
       fail(error, res);
     }
+  });
+
+  if (feed) router.get('/supply-preview', async (req,res) => {
+    try {
+      if (typeof req.query.revision !== 'string' || !/^\d{1,12}$/.test(req.query.revision)) {
+        throw new CatalogError(400,'Révision invalide');
+      }
+      const revision = Number(req.query.revision);
+      const snapshot = () => db.runTransaction(async tx => {
+        const [access, draft] = await tx.getAll(grant(res.locals.uid),draftRef);
+        requireAccess(access,'read');
+        if (access.get('monitorSuppliers') !== true) throw new CatalogError(403,'Suivi fournisseur refusé');
+        const view = catalogView(draft.data() as StoredDraft);
+        requireRevision(view,revision);
+        return view;
+      },{readOnly:true});
+      const draft = await snapshot();
+      const preview = await supplyPreview(draft,revision,feed);
+      // No provider work in a retried transaction. Recheck permissions after the asynchronous read.
+      const current = await snapshot();
+      if (JSON.stringify(current) !== JSON.stringify(draft)) throw new CatalogError(409,'Brouillon modifié');
+      res.json(preview);
+    } catch (error) { fail(error,res); }
   });
 
   router.get('/publication', async (_req, res) => {
