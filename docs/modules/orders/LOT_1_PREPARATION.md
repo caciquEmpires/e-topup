@@ -83,3 +83,13 @@ firebase emulators:exec --config .orders-lot1.firebase.json --only auth,firestor
 | Références visuelles | Six PNG de liste et de fiche consultés en clair, sombre et mobile. Leurs empreintes Git correspondent à la PR #6. |
 
 Les parcours saisie, OCR, reçus et stock conservent leur code et leurs routes sur ce diff. La recette de liste et de fiche avec logo officiel, cinq sections, clavier et captures comparatives clair, sombre et mobile reste liée à l’intégration autorisée. Aucun rendu applicatif de ce lot n’est inclus dans la préparation.
+
+## Complément approuvé le 11 décembre 2026
+
+Le propriétaire confirme le **GO pour la préparation complémentaire** et le **NO-GO pour l’intégration**. Les propositions ci-dessous précisent les deux conditions ouvertes du rapport initial. Elles n’autorisent aucune mutation réelle ni reprise des écritures historiques.
+
+- [Rattachement commercial](LOT_1_SCOPE_BINDING.md) · registre privé versionné et projection dérivée proposés. Les preuves commerciales acceptables et le point serveur d’attribution doivent être approuvés. Les portées historiques inconnues restent exclues de la projection opérateur.
+- [Historique sans date](LOT_1_HISTORICAL_INDEX.md) · architecture hybride recommandée. La requête indexée sert la liste, le parcours par ID reste exceptionnel, séparé et borné.
+- [Coûts et performances](LOT_1_PERFORMANCE_REPORT.md) · métriques locales, plafond nominal de 54 documents proposé sur deux sources et scénarios économiques illustratifs.
+- [Validation de sécurité](LOT_1_SECURITY_VALIDATION.md) · couverture du harnais et limites avant recette applicative.
+- [Revue de préparation](LOT_1_READINESS_REVIEW.md) · décisions à prendre et conditions avant intégration isolée.

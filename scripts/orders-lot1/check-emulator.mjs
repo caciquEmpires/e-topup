@@ -74,6 +74,8 @@ async function list(token, uid, dated, expected) {
 const buyer = await createIdentity('buyer', true);
 const other = await createIdentity('other', true);
 const unverified = await createIdentity('unverified', false);
+const globalOperator = await createIdentity('global', true);
+const outsideOperator = await createIdentity('outside', true);
 const clientPath = `clientOrders/dated-${testId}`;
 const undatedPath = `clientOrders/undated-${testId}`;
 const unverifiedPath = `clientOrders/unverified-${testId}`;
@@ -119,9 +121,22 @@ await put(grantsPath(other.uid), payload([marketGrant]));
 await put(grantsPath(buyer.uid), payload([{
   subject: buyer.uid, permission: 'orders.finance.read', effect: 'allow', scope: { kind: 'global' },
 }]));
+await put(grantsPath(globalOperator.uid), payload([{
+  subject: globalOperator.uid, permission: 'orders.read', effect: 'allow', scope: { kind: 'global' },
+}]));
+await put(grantsPath(outsideOperator.uid), payload([{
+  subject: outsideOperator.uid, permission: 'orders.read', effect: 'allow',
+  scope: { kind: 'market', id: 'different-market' },
+}]));
 await get(bindingPath, other.token, 403);
 await get(grantsPath(other.uid), other.token, 403);
 await put(grantsPath(other.uid), payload([]), other.token, 403);
+for (const name of ['ordersExperimentSource', 'ordersExperimentIndex', 'ordersExperimentPolicy']) {
+  const path = name + '/protected-' + testId;
+  await put(path, payload({ fixture: true }));
+  await get(path, other.token, 403);
+  await put(path, payload({ fixture: false }), other.token, 403);
+}
 
 const actor = await auth.verifyIdToken(other.token);
 const buyerActor = await auth.verifyIdToken(buyer.token);
@@ -142,6 +157,17 @@ assert.equal(undated?.createdAtIso, null);
 await get(`ordersFixtureScopeBindings/${unknownScopeId}`, 'owner', 404);
 assert.equal(adaptClientFixture(unknownScopeId, fixture, null,
   fixtureAccessFromGrants(actor.uid, actorGrants)), null);
+assert.equal(adaptClientFixture(datedId, fixture, storedScope,
+  fixtureAccessFromGrants(actor.uid, [])), null);
+const globalIdentity = await auth.verifyIdToken(globalOperator.token);
+const globalGrants = decode(await get(grantsPath(globalIdentity.uid), 'owner', 200));
+const globalAccess = fixtureAccessFromGrants(globalIdentity.uid, globalGrants);
+assert.ok(adaptClientFixture(datedId, fixture, storedScope, globalAccess));
+assert.equal(adaptClientFixture(unknownScopeId, fixture, null, globalAccess), null);
+const outsideIdentity = await auth.verifyIdToken(outsideOperator.token);
+const outsideGrants = decode(await get(grantsPath(outsideIdentity.uid), 'owner', 200));
+assert.equal(adaptClientFixture(datedId, fixture, storedScope,
+  fixtureAccessFromGrants(outsideIdentity.uid, outsideGrants)), null);
 
 await put(grantsPath(actor.uid), payload([
   ...actorGrants, {
@@ -152,4 +178,8 @@ await put(grantsPath(actor.uid), payload([
 const changedGrants = decode(await get(grantsPath(actor.uid), 'owner', 200));
 assert.equal(adaptClientFixture(datedId, fixture, storedScope,
   fixtureAccessFromGrants(actor.uid, changedGrants)), null);
-console.log('Contrat RBAC+ : portée de marché, refus explicite relu, droit finance seul, portée inconnue et collections privées vérifiés.');
+await put(grantsPath(actor.uid), payload([]));
+const revoked = decode(await get(grantsPath(actor.uid), 'owner', 200));
+assert.equal(adaptClientFixture(datedId, fixture, storedScope,
+  fixtureAccessFromGrants(actor.uid, revoked)), null);
+console.log('Contrat RBAC+ : marché, hors marché, grant global explicite, aucun grant, finance seule, portée inconnue, refus, révocation et collections privées vérifiés.');
