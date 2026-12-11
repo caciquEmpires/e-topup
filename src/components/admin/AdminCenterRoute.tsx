@@ -1,0 +1,316 @@
+import { onIdTokenChanged, type User } from 'firebase/auth';
+import {
+  ArrowRight, LayoutDashboard, Landmark, LogOut, Megaphone, Package, Palette, PanelLeft,
+  Puzzle, Search, Settings, ShoppingBag, Store, SunMoon, Truck, UserRoundCog, Users, Wallet, Wrench, X,
+  type LucideIcon,
+} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import App from '../../App';
+import { auth, signInOrdersDemo, signInWithGooglePopup, signOutUser } from '../../firebase';
+import { ordersDemo } from '../../ordersDemo';
+import { ETOPUP_LOGO_PATH } from '../EtopupLogo';
+import type { AdminSubTab } from './AdminOperationsView';
+import type { LegacyAdminView } from './adminNavigation';
+import { DashboardView, WalletOverview } from './AdminDesignViews';
+import OrdersReadView from './OrdersReadView';
+import CatalogDraftView from './CatalogDraftView';
+import CustomersReadView from './CustomersReadView';
+import './adminCenter.css';
+
+type Access = 'checking' | 'guest' | 'denied' | 'unavailable' | { uid: string };
+type Theme = 'light' | 'dark';
+const themeKey = 'etopup-admin-center-theme';
+const designDashboard = 'dashboard';
+const walletOverview = 'ewallet';
+const ordersList = 'orders';
+const commercialCatalog = 'commercial-catalog';
+const customerProfiles = 'customer-profiles';
+
+const modules = {
+  order: { view: 'order', title: 'Nouvelle commande' },
+  history: { view: 'history', title: 'Historique marchand' },
+  catalog: { view: 'catalog', title: 'Catalogue marchand' },
+  clients: { view: 'storefront', subTab: 'clients', title: 'Clients' },
+  giftcards: { view: 'ewallet', title: 'Cartes cadeaux' },
+  deposits: { view: 'storefront', subTab: 'deposits', title: 'Dépôts' },
+  marketing: { view: 'storefront', subTab: 'promos', title: 'Marketing' },
+  storefront: { view: 'storefront', title: 'Boutique' },
+} satisfies Record<string, {view: LegacyAdminView; subTab?: AdminSubTab; title: string}>;
+type ModuleId = keyof typeof modules;
+type ViewId = typeof designDashboard | typeof walletOverview | typeof ordersList | typeof commercialCatalog |
+  typeof customerProfiles | ModuleId;
+
+const merchantNav: { label: string; icon: LucideIcon; target?: ViewId }[] = [
+  { label: 'Tableau de bord', icon: LayoutDashboard, target: designDashboard },
+  { label: 'Commandes', icon: ShoppingBag, target: ordersDemo ? ordersList : 'order' },
+  { label: 'Catalogue', icon: Package, target: ordersDemo ? commercialCatalog : 'catalog' },
+  { label: 'Clients', icon: Users, target: ordersDemo ? customerProfiles : 'clients' },
+  { label: 'e-Wallet', icon: Wallet, target: walletOverview },
+  { label: 'Finances', icon: Landmark },
+  { label: 'Fournisseurs', icon: Truck },
+  { label: 'Marketing', icon: Megaphone, target: 'marketing' },
+  { label: 'Boutique', icon: Store, target: 'storefront' },
+  { label: 'Apparence', icon: Palette },
+  { label: 'Extensions', icon: Puzzle },
+  { label: 'Utilisateurs', icon: UserRoundCog },
+  { label: 'Outils', icon: Wrench },
+  { label: 'Paramètres', icon: Settings },
+];
+
+const walletSections = [
+  ['Vue d’ensemble', '#ewallet'],
+  ['Portefeuilles clients', '#ewallet/soldes'],
+  ['Dépôts', '#ewallet/depots'],
+  ['Transactions', '#ewallet/transactions'],
+  ['Cartes cadeaux', '#ewallet/cartes'],
+  ['Portefeuilles fournisseurs', '#ewallet/fournisseurs'],
+  ['Paramètres', '#ewallet/parametres'],
+];
+
+function isModule(id: string): id is ModuleId {
+  return Object.hasOwn(modules, id);
+}
+
+function readLocation() {
+  const [view = '', section = ''] = window.location.hash.slice(1).split('/');
+  const id: ViewId = isModule(view) || view === walletOverview ||
+    (ordersDemo && (view === ordersList || view === commercialCatalog || view === customerProfiles)) ? view : designDashboard;
+  return { id, section: id === walletOverview ? section : '' };
+}
+
+function getTheme(): Theme {
+  try {
+    const saved = localStorage.getItem(themeKey);
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch {
+    // The system preference is available when storage is blocked.
+  }
+  return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+async function checkAccess(user: User, signal: AbortSignal): Promise<Access> {
+  const token = await user.getIdToken();
+  const response = await fetch('/api/admin/session', {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: 'no-store',
+    redirect: 'error',
+    signal,
+  });
+  if (response.status === 204) return { uid: user.uid };
+  if (response.status === 401 || response.status === 403) return 'denied';
+  return 'unavailable';
+}
+
+export default function AdminCenterRoute() {
+  const [access, setAccess] = useState<Access>('checking');
+  const [theme, setTheme] = useState(getTheme);
+  const [position, setPosition] = useState(readLocation);
+  const [previousModule, setPreviousModule] = useState<ModuleId | null>(() =>
+    isModule(position.id) ? position.id : null
+  );
+  const [menuOpen, setMenuOpen] = useState(() => matchMedia('(min-width:901px)').matches);
+  const [retry, setRetry] = useState(0);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const [search, setSearch] = useState('');
+  const menu = useRef<HTMLButtonElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const searchDialog = useRef<HTMLDialogElement>(null);
+  const uid = typeof access === 'object' ? access.uid : null;
+  const walletActive = position.id === walletOverview || position.id === 'giftcards' || position.id === 'deposits';
+  const commandActive = position.id === 'order' || position.id === 'history' || position.id === ordersList;
+  const moduleId = isModule(position.id) ? position.id : previousModule;
+  const selectedModule: { view: LegacyAdminView; subTab?: AdminSubTab; title: string } | null = moduleId ? modules[moduleId] : null;
+
+  useEffect(() => {
+    let pending: AbortController | undefined;
+    const unsubscribe = onIdTokenChanged(auth, user => {
+      pending?.abort();
+      setAccess(current => user && typeof current === 'object' && current.uid === user.uid ? current : user ? 'checking' : 'guest');
+      if (!user) return;
+      const controller = new AbortController();
+      pending = controller;
+      void checkAccess(user, controller.signal)
+        .catch((): Access => 'unavailable')
+        .then(result => { if (!controller.signal.aborted) setAccess(result); });
+    });
+    return () => { unsubscribe(); pending?.abort(); };
+  }, [retry]);
+
+  useEffect(() => {
+    const breakpoint = matchMedia('(min-width:901px)');
+    function followLink() {
+      const next = readLocation();
+      setPosition(next);
+      if (isModule(next.id)) setPreviousModule(next.id);
+      if (!breakpoint.matches) setMenuOpen(false);
+    }
+    function followViewport(event: MediaQueryListEvent) { setMenuOpen(event.matches); }
+    window.addEventListener('hashchange', followLink);
+    breakpoint.addEventListener('change', followViewport);
+    return () => {
+      window.removeEventListener('hashchange', followLink);
+      breakpoint.removeEventListener('change', followViewport);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!uid) return;
+    if (position.section) document.getElementById(position.section)?.scrollIntoView();
+    else window.scrollTo(0, 0);
+  }, [position, uid]);
+
+  function openSearch() {
+    setSearch('');
+    if (searchDialog.current && !searchDialog.current.open) searchDialog.current.showModal();
+    searchInput.current?.focus();
+  }
+
+  useEffect(() => {
+    if (!uid) return;
+    function handleKey(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        openSearch();
+      }
+      if (event.key === 'Escape' && menuOpen && !searchDialog.current?.open && !matchMedia('(min-width:901px)').matches) {
+        setMenuOpen(false);
+        menu.current?.focus();
+      }
+    }
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [uid, menuOpen]);
+
+  function toggleTheme() {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    try { localStorage.setItem(themeKey, next); } catch { /* Keep the current theme. */ }
+  }
+
+  async function runAuthAction(action: () => Promise<unknown>) {
+    setAuthBusy(true);
+    setAuthError('');
+    try { await action(); }
+    catch { setAuthError('L’opération de connexion a échoué. Réessayez.'); }
+    finally { setAuthBusy(false); }
+  }
+
+  function navigateLegacy(view: LegacyAdminView) {
+    window.location.hash = view === 'ewallet' ? 'giftcards' : view;
+  }
+
+  const normalized = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const results = Object.entries(modules).filter(([, module]) => normalized(module.title).includes(normalized(search.trim())));
+
+  return <div className="admin-center" data-theme={theme} lang="fr">
+    <a className="skip" href="#admin-content" onClick={event => {
+      event.preventDefault();
+      document.getElementById('admin-content')?.focus();
+    }}>Aller au contenu</a>
+    <header className="top no-print">
+      {uid && <button ref={menu} type="button" className="btn icon" aria-label="Afficher ou replier le menu"
+        aria-controls="admin-navigation" aria-expanded={menuOpen} onClick={() => setMenuOpen(open => !open)}>
+        <PanelLeft size={18} aria-hidden="true" />
+      </button>}
+      <a className="brand" href="#dashboard"><img src={ETOPUP_LOGO_PATH} alt="E-TOPUP" /><span>Admin Center</span></a>
+      <div className="top-actions">
+        {uid && <a className="btn icon" href="/?mode=client" target="_blank" rel="noopener" aria-label="Ouvrir la boutique client dans un nouvel onglet">
+          <Store size={17} aria-hidden="true" /><span className="store-label">Boutique</span></a>}
+        <button type="button" className="btn icon" onClick={toggleTheme} aria-label="Basculer le thème" aria-pressed={theme === 'dark'}>
+          <SunMoon size={18} aria-hidden="true" />
+        </button>
+        {uid && <button type="button" className="btn icon" aria-label="Déconnexion" disabled={authBusy} onClick={() => void runAuthAction(signOutUser)}>
+          <LogOut size={17} aria-hidden="true" />
+        </button>}
+      </div>
+    </header>
+
+    {uid ? <div className="layout" id="admin-layout" data-collapsed={!menuOpen}>
+      <aside className="side no-print" id="admin-navigation" data-open={menuOpen}>
+        <nav aria-label="Administration">
+          <p className="nav-heading">Espace marchand</p>
+          <ul>{merchantNav.map(({ label, icon: Icon, target }) => {
+            const icon = <Icon size={17} aria-hidden="true" />;
+            if (!target) return <li key={label}><span className="nav-item" aria-disabled="true">{icon}{label}<span className="soon">Prévu</span></span></li>;
+            if (target === walletOverview && walletActive) return <li key={label}>
+              <details open>
+                <summary className="nav-item" aria-current="page">{icon}{label}</summary>
+                <ul className="sub">{walletSections.map(([text, href]) => <li key={href}><a href={href}>{text}</a></li>)}</ul>
+              </details>
+            </li>;
+            const isOrders = target === 'order' || target === ordersList;
+            const active = isOrders ? commandActive : position.id === target;
+            return <li key={label}>
+              <a className="nav-item" href={'#' + target} aria-current={active ? 'page' : undefined}>{icon}{label}</a>
+              {isOrders && commandActive && <ul className="sub">
+                {ordersDemo && <li><a href="#orders">Toutes les commandes</a></li>}
+                <li><a href="#order">Nouvelle commande</a></li>
+                <li><a href="#history">Historique marchand</a></li>
+              </ul>}
+              {ordersDemo && target === commercialCatalog &&
+                (active || position.id === 'catalog') && <ul className="sub">
+                  <li><a href="#commercial-catalog">Catalogue commercial</a></li>
+                  <li><a href="#catalog">Catalogue marchand historique</a></li>
+                </ul>}
+              {ordersDemo && target === customerProfiles &&
+                (active || position.id === 'clients') && <ul className="sub">
+                  <li><a href="#customer-profiles">Profils clients</a></li>
+                  <li><a href="#clients">Clients historiques</a></li>
+                </ul>}
+            </li>;
+          })}</ul>
+        </nav>
+      </aside>
+      <main id="admin-content" tabIndex={-1}>
+        {authError && <p role="alert" className="notice">{authError}</p>}
+        <div hidden={position.id !== designDashboard}><DashboardView uid={uid} visible={position.id === designDashboard} openSearch={openSearch} /></div>
+        {ordersDemo && position.id === ordersList && auth.currentUser && (
+          <OrdersReadView key={uid} user={auth.currentUser} scope="demo-commerce" />
+        )}
+        {ordersDemo && position.id === commercialCatalog && auth.currentUser && (
+          <CatalogDraftView key={uid} user={auth.currentUser} />
+        )}
+        {ordersDemo && position.id === customerProfiles && auth.currentUser && (
+          <CustomersReadView key={uid} user={auth.currentUser} scope="demo-commerce" />
+        )}
+        {position.id === walletOverview && <WalletOverview uid={uid} />}
+        {selectedModule && <div hidden={!isModule(position.id)}>
+          <div className="design-view"><p className="crumb">Administration{walletActive ? ' / e-Wallet' : ''}</p><h1>{selectedModule.title}</h1></div>
+          <App key={uid} workspace={{ uid, view: selectedModule.view, subTab: selectedModule.subTab, theme, onNavigate: navigateLegacy }} />
+        </div>}
+        <dialog ref={searchDialog} aria-labelledby="admin-search-title" onKeyDown={event => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          event.stopPropagation();
+          event.currentTarget.close();
+        }}>
+          <form method="dialog" className="details-header"><h2 id="admin-search-title">Rechercher un outil</h2>
+            <button className="btn icon" aria-label="Fermer la recherche"><X size={16} aria-hidden="true" /></button>
+          </form>
+          <input ref={searchInput} type="search" value={search} onChange={event => setSearch(event.target.value)}
+            aria-label="Rechercher un outil" aria-keyshortcuts="Control+K Meta+K" />
+          <div className="search-results">
+            {results.map(([id, module]) => <a className="action" key={id} href={'#' + id}
+              onClick={() => searchDialog.current?.close()}>{module.title}<ArrowRight size={15} aria-hidden="true" /></a>)}
+            {results.length === 0 && <p role="status">Aucun outil ne correspond à cette recherche.</p>}
+          </div>
+        </dialog>
+      </main>
+    </div> : <main className="design-view">
+      <section className="panel access-card" aria-labelledby="admin-access-title">
+        <h1 id="admin-access-title">Espace administrateur</h1>
+        {access === 'checking' && <p role="status">Vérification de la session…</p>}
+        {access === 'guest' && <><p>{ordersDemo ? 'Commandes sur données synthétiques.' : 'Connectez-vous avec votre compte marchand E-TOPUP.'}</p>
+          <button className="btn primary" type="button" disabled={authBusy}
+            onClick={() => void runAuthAction(ordersDemo ? signInOrdersDemo : signInWithGooglePopup)}>
+            {ordersDemo ? 'Ouvrir la session locale' : 'Connexion avec Google'}</button></>}
+        {access === 'denied' && <><p role="alert">Accès réservé au compte marchand vérifié.</p>
+          <button className="btn" type="button" disabled={authBusy} onClick={() => void runAuthAction(signOutUser)}>Se déconnecter</button></>}
+        {access === 'unavailable' && <><p role="alert">La vérification serveur est momentanément indisponible.</p>
+          <button className="btn" type="button" onClick={() => { setAccess('checking'); setRetry(n => n + 1); }}>Réessayer</button></>}
+        {authError && <p role="alert">{authError}</p>}
+      </section>
+    </main>}
+  </div>;
+}

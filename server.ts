@@ -570,7 +570,9 @@ async function startServer() {
     : null;
 
   // Webhook Stripe DOIT être monté AVANT express.json() pour conserver le Buffer brut
-  if (stripeStore) {
+  // Manual reconciliation only. IAM availability alone must never enable legacy credits.
+  const webhookReconciled = false;
+  if (stripeStore && webhookReconciled) {
     app.post(
       '/api/stripe/webhook',
       express.raw({ type: 'application/json' }),
@@ -578,12 +580,22 @@ async function startServer() {
     );
   } else {
     app.post('/api/stripe/webhook', (_req: Request, res: Response) => {
-      res.status(503).json({ error: 'Configuration Firebase serveur indisponible.' });
+      res.status(503).json({ error: 'Webhook suspendu pour rapprochement manuel.' });
     });
   }
 
   // 6 Mo d'image en base64 ≈ 8 Mo de JSON.
   app.use(express.json({ limit: '8mb' }));
+
+  app.get(
+    '/api/admin/session',
+    (_req, res, next) => {
+      res.setHeader('Cache-Control', 'no-store');
+      next();
+    },
+    requireVerifiedAdmin,
+    (_req, res) => res.status(204).end()
+  );
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true });
@@ -675,10 +687,10 @@ async function startServer() {
 
   app.post(
     '/api/scan-supplier-screenshot',
-    requireVerifiedUser,
-    async (req: AuthenticatedUserRequest, res: Response) => {
+    requireVerifiedAdmin,
+    async (req: AuthenticatedAdminRequest, res: Response) => {
     try {
-      const limiterKey = req.userUid || 'anonymous';
+      const limiterKey = req.adminUid!;
       if (!scanMinuteLimiter.consume(limiterKey) || !scanDayLimiter.consume(limiterKey)) {
         const retry = Math.max(
           scanMinuteLimiter.retryAfterSeconds(limiterKey),

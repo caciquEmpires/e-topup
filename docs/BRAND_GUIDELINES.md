@@ -1,0 +1,2 @@
+# Identité et communication
+Utiliser le logo officiel E-TOPUP fourni par le propriétaire, ne pas le redessiner sans accord. Direction UI proposée : noir et accents dorés/jaunes, modes clair et sombre, responsive. Facebook : français et créole haïtien ; Instagram : espagnol dominicain. Cadence demandée : une publication sur chaque réseau tous les deux jours, sous réserve du quota Metricool disponible. Vérifier quota et autorisation avant publication. Les fichiers graphiques officiels ne sont pas intégrés dans cette version documentaire.

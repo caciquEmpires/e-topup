@@ -1,13 +1,16 @@
 import { initializeApp } from 'firebase/app';
 import {
   getAuth,
+  connectAuthEmulator,
   GoogleAuthProvider,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
   type User,
 } from 'firebase/auth';
 import {
   collection,
+  connectFirestoreEmulator,
   deleteDoc,
   doc,
   getDoc,
@@ -27,6 +30,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
+import { ordersDemo } from './ordersDemo';
 import {
   recordFirestoreDelete,
   recordFirestoreError,
@@ -43,7 +47,7 @@ import type {
   WalletCardStatus,
 } from './types/receipt';
 
-const app = initializeApp(firebaseConfig);
+const app = initializeApp(ordersDemo ? { projectId: 'demo-orders-lot1', apiKey: 'demo-orders-key' } : firebaseConfig);
 
 function createPersistentFirestore(): Firestore {
   try {
@@ -61,8 +65,16 @@ function createPersistentFirestore(): Firestore {
   }
 }
 
-export const db = createPersistentFirestore();
+export const db = ordersDemo ? getFirestore(app) : createPersistentFirestore();
 export const auth = getAuth(app);
+if (ordersDemo) {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099');
+  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+}
+export function signInOrdersDemo() {
+  if (!ordersDemo) throw new Error('Session synthétique indisponible');
+  return signInWithEmailAndPassword(auth, 'orders-operator@example.test', 'synthetic-orders-only');
+}
 export const googleProvider = new GoogleAuthProvider();
 
 export enum OperationType {

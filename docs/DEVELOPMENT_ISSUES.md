@@ -1,0 +1,29 @@
+# Registre des problèmes E-TOPUP
+
+P0 couvre la sécurité critique, la perte de données et le risque financier. P1 bloque le fonctionnement du module ou sa consolidation. P2 couvre les anomalies non bloquantes. P3 couvre la finition.
+
+| ID | Priorité | État | Écart et reprise |
+| --- | --- | --- | --- |
+| D-01 | P1 | Autorisation reçue | Publication develop autorisée après contrôle des références, des secrets et des déclencheurs. Vérifier le SHA après chaque publication. |
+| O-01 | P1 | Ouvert, isolé | Rattachement au checkout réel et sources historiques autorisées non branchés. Le contexte et la finalisation sont exercés sur commandes synthétiques. |
+| O-02 | P1 | Ouvert, isolé | Index physiques, parcours exceptionnel, politiques multi-périmètres complètes et frais réels à valider. Le harnais lit une partition explicite et la fonction exceptionnelle reste désactivée. Cinq index catalogue candidats préparés, tri Stripe simple à vérifier séparément. |
+| O-03 | P1 | Ouvert, isolé | Preuve de paiement corrélée, provenance de livraison, reçu et historique détaillé sans données de test dédiées. Les champs indisponibles restent signalés. |
+| O-04 | P2 | Ouvert | Période UTC, paiement et livraison ajoutés à la référence exacte, l’origine et la date inconnue. Fournisseur, marché et index physiques à traiter. |
+| O-05 | P2 | Ouvert | Le flux lecture utilise une seule projection. Prévoir reprise partielle et traitement des pages épuisées dans une future configuration multi-partitions. |
+| C-01 | P1 | Résolu sur fixtures | Publication locale immuable et associations contrôlées en place. Le connecteur, la synchronisation et la disponibilité restent dans C5. |
+| CL-01 | P2 | Résolu sur fixtures | Profils et historique paginés avec curseurs chiffrés. Préférences et assistance locale vérifiées. La recette générale et le branchement des données réelles restent distincts. |
+| D-02 | P2 | Ouvert | Le bundle principal dépasse le seuil de taille Vite. Mesurer et traiter à la recette générale. |
+| FIN-01 | P0 | Isolé | IAM signalé par AI Studio, non reproduit. Deux modèles Stripe confirmés par Work. Webhook suspendu même si IAM change. Rapprocher preuves, doublons et écritures avant activation. |
+| FIN-02 | P0 | Atténué sur doubles | Lecture hors transaction confirmée. Remboursement portefeuille transactionnel, Stripe et incohérences bloqués. Tester règles, litiges, contrôle de version, plafond et authentification récente. |
+| SEC-01 | P0 | À démontrer | Accès financier indu non démontré. Vérifier les refus directs, soldes et écritures croisées sous émulateur avant toute extension. |
+| INF-01 | P0 | Isolé | Les routeurs de démonstration dépendent du SDK Admin. Garder hors Starter jusqu’à preuve REST ou SDK client avec règles équivalentes. |
+| LOY-01 | P1 | Partiel | Conversion transactionnelle testée sur double. Vérifier le barème et les écritures liées sous règles. |
+| OCR-01 | P1 | Code corrigé | Middleware administrateur et quota par UID. Recetter les réponses 401, 403 et succès autorisé. |
+| CAT-02 | P1 | Ouvert | Repli historique pouvant lire jusqu’à 15 000 documents et listeners administratifs. Réduire par parcours sans tronquer les résultats. |
+| STR-01 | P1 | Ouvert | Découverte limitée à 40 sessions. Préparer pagination bornée et dédoublonnage des invités. |
+| IAM-01 | P1 | Ouvert | Accès historique statique. Migration RBAC+ et récupération propriétaire à éprouver avant toute bascule. |
+| MOD-01 | P2 | Ouvert | Extraire progressivement les responsabilités des monolithes sous tests. |
+| INF-02 | P2 | Ouvert | Limiteurs en mémoire par instance. Évaluer une coordination sans dépense. |
+| GUE-01 | P2 | Ouvert | Suivi invité sécurisé à concevoir sans exposer les autres commandes. |
+| PWA-01 | P2 | Ouvert | Icônes signalées absentes. Vérifier le manifeste et la recette hors ligne. |
+| QA-01 | P3 | Ouvert | Étendre les scripts aux règles et aux tests hors utils, nettoyer les avertissements et revoir le badge de prix en cache. |

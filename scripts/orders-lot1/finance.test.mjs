@@ -1,0 +1,73 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+
+// Exercise the actual transaction callbacks without loading the browser Firebase app.
+const source = readFileSync(new URL('../../src/services/clientFirestore.ts', import.meta.url), 'utf8');
+function fixture() {
+  const order = { id: 'order1', paymentStatus: 'PAYE', refundStatus: 'DEMANDE', paymentMethod: 'WALLET',
+    ownerUid: 'demo', saleCurrency: 'USD', totalAmount: 7, receiptNumber: 'R1' };
+  const rows = new Map([
+    ['clientOrders/order1', { ...order }], ['clients/demo', { loyaltyPointsUsd: 100 }],
+    ['clientWallets/demo_USD', { ownerUid: 'demo', currency: 'USD', balance: 10 }]
+  ]);
+  let version = 0;
+  async function runTransaction(_, callback) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const start = version;
+      const draft = structuredClone(rows);
+      await callback({
+        get: async key => ({ exists: () => draft.has(key), data: () => draft.get(key) }),
+        update(key, values) { assert.ok(draft.has(key)); Object.assign(draft.get(key), values); },
+        set(key, values) {
+          if (key.startsWith('clientLedger/') && draft.has(key)) throw Error('Immutable ledger');
+          draft.set(key, values);
+        }
+      });
+      if (version !== start) continue;
+      version++;
+      for (const [k, v] of draft) rows.set(k, v);
+      return;
+    }
+    throw Error('Conflict');
+  }
+  const deps = { db: {}, doc: (_, collection, id) => collection + '/' + id, runTransaction,
+    sanitizeId: x => x, roundForCurrency: x => x, serverTimestamp: () => 1, WALLET_CURRENCIES: ['USD','HTG','DOP'],
+    handleFirestoreError: e => { throw e; }, OperationType: { WRITE: 1 },
+    computeLoyaltyConversionCredit: () => 2, MIN_LOYALTY_REDEEM_POINTS: 10 };
+  function load(name) {
+    const start = source.indexOf('export async function ' + name + '(');
+    assert.ok(start >= 0);
+    const fn = source.slice(start + 7, source.indexOf('\n}\n', start) + 2);
+    return Function(...Object.keys(deps), 'return (' + stripTypeScriptTypes(fn) + ')')(...Object.values(deps));
+  }
+  return { rows, order, refund: load('approveClientRefundAtomic'), convert: load('convertLoyaltyPointsAtomic') };
+}
+test('concurrent manual approvals produce one wallet credit and one ledger entry', async () => {
+  const { rows, order, refund } = fixture();
+  const results = await Promise.allSettled([refund(order), refund(order)]);
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
+  assert.equal(rows.get('clientWallets/demo_USD').balance, 17);
+  assert.equal(rows.get('clientLedger/ref-order1').balanceBefore, 10);
+  assert.equal(rows.get('clientOrders/order1').refundStatus, 'APPROUVE');
+});
+test('Stripe, currency, owner, amount and stale approval mismatches fail closed', async () => {
+  for (const change of [{paymentMethod:'STRIPE'}, {saleCurrency:'DOP'}, {ownerUid:'other'},
+    {totalAmount:8}, {paymentStatus:'REMBOURSE'}, {refundStatus:'REJETE'}, {receiptNumber:'R2'}]) {
+    const { rows, order, refund } = fixture();
+    Object.assign(rows.get('clientOrders/order1'), change);
+    const before = structuredClone(rows);
+    await assert.rejects(refund(order), /bloqué/);
+    assert.deepEqual(rows, before);
+  }
+});
+test('two simultaneous loyalty conversions reject the stale snapshot', async () => {
+  const { rows, convert } = fixture();
+  const input = { uid:'demo', currency:'USD', currentWalletBalance:10, currentCurrencyLoyaltyPoints:100, pointsToRedeem:50 };
+  const results = await Promise.allSettled([convert(input), convert(input)]);
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
+  assert.equal(rows.get('clients/demo').loyaltyPointsUsd, 50);
+  assert.equal(rows.get('clientWallets/demo_USD').balance, 12);
+  assert.equal([...rows.keys()].filter(k => k.startsWith('clientLedger/')).length, 1);
+});

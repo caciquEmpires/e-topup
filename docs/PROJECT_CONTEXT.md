@@ -1,0 +1,5 @@
+# Contexte — v1.0 (2026-12-09)
+E-TOPUP, anciennement GAMEMPIRE, plateforme de recharges gaming, cartes cadeaux et services numériques. Marchés visés : Haïti et République dominicaine, expansion américaine envisagée. Devises HTG, DOP, USD. Statut juridique et éligibilité des prestataires à confirmer. Objectif : faire évoluer l'application existante vers boutique publique et CMS propriétaire, sans réécriture intégrale. ChatGPT accompagne la conception, Codex le développement, GitHub sert de référence commune. Cette synthèse repose sur le contexte disponible, pas sur un export exhaustif des conversations.
+# Development Mode 2.0
+
+GitHub reste la source officielle du développement. Develop rassemble les travaux intermédiaires après vérification de son isolation. La cible est une application complète et utilisable en environnement isolé, avec Admin Center, commerce, CMS, extensions, intégrations et administration avancée. Une recette générale, des corrections et une autorisation distincte précèdent la livraison vers main.

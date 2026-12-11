@@ -1,0 +1,96 @@
+# Progression E-TOPUP Development Mode 2.0
+
+**[███░░░░░░░░░░░░░░░░░] 12,5 % · 3 jalons validés sur 24**
+
+Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point lorsque son critère est utilisable et vérifié en environnement isolé. Les travaux conçus, développés ou intégrés sans validation restent à zéro. Les simulations sont signalées. La livraison production constitue une décision ultérieure distincte.
+
+**En cours · 13 jalons**. F1–F4, C2, C5, C7–C8, E2–E3 et A1–A3. Huit jalons restent planifiés. Cette session clôt C4 et C6 en environnement isolé, avec des avancées sur C5 et A3.
+
+| Phase | Jalons et critère principal | État |
+| --- | --- | --- |
+| 1 · Admin Center | F1 Cadre, navigation et thèmes sur routes historiques | Intégré à develop local. |
+| 1 · Admin Center | F2 Authentification, session et restrictions d’accès | Intégré. Démo Firebase isolée exercée sur les routes Commandes. |
+| 1 · Admin Center | F3 Indicateurs et recherche administrative | Fondation consolidée. Recette générale à faire. |
+| 1 · Admin Center | F4 Continuité boutique, marchand et responsive | Régression de l’application à contrôler par parcours. |
+| 2 · Commerce | C1 Commandes en lecture, liste ciblée, fiche et RBAC+ | **Validé sur fixtures** pour une partition. Filtres de période UTC, paiement et livraison. Transfert entre deux périmètres contrôlé côté serveur. |
+| 2 · Commerce | C2 Création/OCR, preuve, suivi, reçu et historique | Parcours historiques consolidés. Contexte checkout serveur et finalisation idempotente développés sur fixtures. Preuve de paiement corrélée et reçu à poursuivre. |
+| 2 · Commerce | C3 Incidents, notifications, automation et remboursement approuvé | Spécifié. Opérations réelles désactivées. |
+| 2 · Commerce | C4 Catalogue commercial, variantes, catégories et marques | **Validé sur fixtures**. Produits, variantes, référentiels et offres multi-marchés avec validation et droits distincts de publication. Aperçu d’une révision immuable. |
+| 2 · Commerce | C5 Synchronisation, sources multiples, prix et disponibilité | **En cours**. Associations privées de plusieurs fournisseurs à un SKU. Synchronisation et disponibilité à intégrer sur doubles. |
+| 2 · Commerce | C6 Comptes clients, historique, préférences et assistance | **Validé sur fixtures**. Profils et historique paginés, préférences de langue et thème, ouverture et clôture de dossiers d’assistance locaux. |
+| 2 · Commerce | C7 Portefeuilles et rapprochements par devise | Vues existantes consolidées. Recette et rapprochements complets à faire. |
+| 2 · Commerce | C8 Finance, export et surveillance fournisseur | Fonctions historiques à intégrer et vérifier. |
+| 3 · CMS | M1 Pages, sections et contenus localisés | À développer. |
+| 3 · CMS | M2 Menus, navigation et priorisation commerciale | À développer. |
+| 3 · CMS | M3 Médias, bannières et thèmes de boutique | À développer. |
+| 3 · CMS | M4 Aperçu, brouillon, version et publication contrôlée | À développer. |
+| 4 · Extensions | E1 Gestionnaire de modules et d’extensions | À développer. |
+| 4 · Extensions | E2 Stripe et PayPal sur doubles, autres connecteurs configurables | Stripe historique consolidé. Validation intégrée à poursuivre. |
+| 4 · Extensions | E3 Coupons, promotions et campagnes | Parcours existants à recetter et compléter. |
+| 4 · Extensions | E4 Notifications, automatisations et statistiques marketing | À développer sur données synthétiques. |
+| 5 · Administration | A1 Rôles, permissions et périmètres multi-modules | Périmètre pilote Commandes exercé. Administration à développer. |
+| 5 · Administration | A2 Journal d’audit, incidents et surveillance | Journal transactionnel Commandes en démo. Couverture transverse à faire. |
+| 5 · Administration | A3 Sauvegarde, restauration et diagnostic | **En cours**. Sauvegardes Git autonomes avec restauration contrôlée. Sauvegarde et restauration des données et diagnostics à éprouver. |
+| 5 · Administration | A4 Recette générale et version candidate | Après intégration complète, correction et audit général. |
+
+## Session du 11 décembre 2026
+
+Progression depuis la préparation de la PR #8. Base main vérifiée au SHA `f0b667b52c1bcd42bd6f1c66c9238878c3890fa9`. Fusions locales #3 `f8b2bc0`, #5 `429e566`, #4 `f038330`, #6 `588883d`. Contenus #7 `9316c3a` et #8 `a3cf3e9` consolidés sans modifier leurs PR. Les déclencheurs de déploiement externes restant indéterminés, develop demeure local.
+
+Tranche Commandes concrète. Routes HTTP protégées par Auth Emulator, contexte commercial choisi côté serveur et lié à la finalisation. Registre, projection et audit écrits dans une seule transaction. Refus et révocation, pagination cohérente, liste et fiche intégrées derrière le mode de développement. Périmètre de démonstration explicitement attribué et données synthétiques. Le code métier normal garde ses destinations historiques.
+
+La liste fusionne les sources dans une partition documentaire et lit deux documents de décision, plus au plus 26 lignes avec anticipation. Les index candidats combinent les filtres d’égalité effectivement sélectionnés, `createdAt DESC` et la clé du document. La vérification porte sur l’émulateur. L’activation des index physiques, le marché multiple et le parcours historique exceptionnel restent à traiter.
+
+La recette HTTP a validé 30 commandes (25 puis 5), le rejeu identique du checkout, les accès concurrents, la révocation et le contrôle direct Firestore sur le projet démo. Le catalogue commercial permet de consulter, créer et modifier des brouillons, avec refus hors grant et contrôle des SKU et révisions. Chrome a vérifié connexion locale, liste, fiche en cinq sections, clavier, thème sombre, vue mobile et sauvegarde d’un brouillon. Lint, build et 113/113 tests de non-régression ont réussi. Les émulateurs ont été arrêtés. Les décisions et le mode de démarrage figurent dans [Déploiement](DEPLOYMENT.md). Les problèmes restent dans [le registre unique](DEVELOPMENT_ISSUES.md).
+
+Prochaine étape concrète. Ajouter un test de transfert de périmètre et un filtre de période sur Commandes, puis poursuivre le catalogue indépendant avec l’administration des catégories et marques et la modélisation des offres par marché.
+
+## Suite de la session du 11 décembre 2026
+
+- Commandes. Les périodes UTC sont inclusives, avec exclusion des dates inconnues. Les filtres de paiement et de livraison s’appliquent en base. La recette de transfert vérifie la suppression de la projection d’origine, le nouvel accès, l’invalidation d’un curseur antérieur et la révocation. La limite nominale reste 26 lignes plus 2 lectures de décision sur une partition.
+- Catalogue. Les offres portent une paire marché–devise et un prix décimal conservé à l’identique. La révision contrôle les modifications concurrentes. Les référentiels refusent les cycles hiérarchiques et le retrait d’une catégorie ou marque utilisée. Les anciens brouillons à prix unique sont convertis à la lecture vers l’offre du marché d’origine.
+- Clients. Le checkout synthétique rattache une commande de la boutique à un profil du même périmètre. La fiche expose au plus dix commandes récentes, avec droits Clients et Commandes indépendants et masquage des coordonnées et montants. Un profil peut rester visible quand l’historique est refusé. Le transfert supprime l’accès via l’ancien profil.
+- Publication. L’API GitHub signale zéro workflow, déploiement ou environnement et aucune branche develop distante. La liste des webhooks est inaccessible en lecture non authentifiée. Les déclencheurs externes restent indéterminés. La branche reste locale.
+
+Sauvegarde du développement dans `79c8724`. TypeScript, build, 113 tests de non-régression, recette HTTP et recette Chrome réussis. Chrome a vérifié une période, une fiche accessible au clavier, une sous-catégorie, la persistance d’offres sur deux marchés et l’historique client. Les émulateurs ont été arrêtés. Les verrous sont préservés.
+
+Prochaine tranche. Poursuivre la publication de catalogue sur fixtures, les associations fournisseur contrôlées et la pagination des clients. Pour Commandes, chiffrer les index physiques des combinaisons de filtres, puis traiter la preuve de paiement et les reçus dans le périmètre autorisé.
+
+## Développement et validation interne par critère
+
+Le **développement** compte les critères livrés en code ou en configuration locale. La **recette** compte les critères dont le fonctionnement a été démontré en environnement isolé. Dans la liste, **V** signifie développé et vérifié, **D** développé sans recette suffisante, et **—** reste à terminer. Un critère partiellement réalisé reste à terminer. Les fractions internes n’ajoutent aucun point aux 24 jalons officiels. Un jalon est validé lorsque ses critères sont tous vérifiés dans le périmètre convenu. La recette générale et la validation de mise en production restent distinctes.
+
+| Jalon en cours | Critères d’acceptation | Développement | Recette |
+| --- | --- | ---: | ---: |
+| F1 | V cadre Admin Center et navigation. V thèmes et réorganisation mobile du cadre. — Parcours historiques vérifiés de bout en bout depuis les entrées administratives. | 2/3 | 2/3 |
+| F2 | V connexion et session sur Auth Emulator. V refus de session ou de droits sur les routes isolées. D continuité des sessions et accès historiques hors démo. | 3/3 | 2/3 |
+| F3 | D indicateurs du tableau de bord. D recherche d’outils. — états et calculs vérifiés sur des volumes et droits représentatifs. | 2/3 | 0/3 |
+| F4 | V interface admin mobile. D intégration des routes Boutique et Marchand historiques. — recette responsive des deux parcours de bout en bout. | 2/3 | 1/3 |
+| C2 | D saisie et OCR historiques raccordés. V contexte commercial et finalisation idempotente. D suivi et historique de la commande. — preuve de paiement corrélée. — reçu disponible dans la nouvelle fiche. | 3/5 | 1/5 |
+| C5 | V plusieurs références fournisseur associables à un SKU, sans modifier son prix. D connecteur fournisseur historique. — synchronisation contrôlée sur doubles. — choix d’une offre disponible et prix cohérent par marché. | 2/4 | 1/4 |
+| C7 | D vues clients et soldes par devise. D séparation des portefeuilles et cartes. — rapprochement et vérification des opérations par devise. | 2/3 | 0/3 |
+| C8 | D fondations financières et fournisseur historiques. — exports et rapprochements vérifiés. — surveillance fournisseur avec incidents et disponibilité simulés. | 1/3 | 0/3 |
+| E2 | V scénarios Stripe existants sur doubles de paiement. — PayPal sur doubles. — autres connecteurs configurables et testés. | 1/3 | 1/3 |
+| E3 | D promotions et coupons historiques accessibles. — campagnes intégrées. — parcours promotionnel cohérent, vérifié de bout en bout. | 1/3 | 0/3 |
+| A1 | V droits distincts Commandes, Catalogue et Clients sur fixtures. D gestion des périmètres dans le modèle serveur. — administration transverse des rôles et des refus avec recette. | 2/3 | 1/3 |
+| A2 | V écritures d’audit transactionnelles Commandes. — journal transverse. — incidents et surveillance avec recette. | 1/3 | 1/3 |
+| A3 | V sauvegarde Git autonome et somme SHA-256. V restauration en dépôt propre et contrôle intégral des objets Git. — sauvegarde et restauration de données sur fixtures. — diagnostics opérationnels. | 2/4 | 2/4 |
+
+**C4 validé sur fixtures · développement 5/5, recette 5/5.** V produits et variantes avec SKU uniques. V catégories et marques avec intégrité des références. V prix et offres par marché et devise, y compris la lecture de l’ancien format. V édition protégée par révision et permission. V publication locale versionnée, prévisualisable, réservée à un droit distinct et indépendante des modifications ultérieures du brouillon.
+
+**C6 validé sur fixtures · développement 5/5, recette 5/5.** V liste et fiche cloisonnées avec pagination. V historique avec contrôle des deux droits. V préférences révisées et autorisées. V ouverture et clôture d’un dossier d’assistance local. V historique parcourable au-delà de la première page, avec curseur lié au profil et invalidé après changement de droits ou transfert.
+
+## Session Catalogue, Clients et sauvegardes
+
+- Publication Catalogue. Une révision publiée sur fixtures reste immuable. Deux demandes simultanées sur la même révision produisent une seule version. La permission de modifier un brouillon ne suffit pas pour publier.
+- Fournisseurs. Un SKU peut être lié à plusieurs fournisseurs de démo. Les références restent privées. L’association ne modifie ni le prix commercial ni la disponibilité.
+- Clients. La recette parcourt 29 profils en deux pages et 12 commandes d’un profil en deux pages. Les curseurs sont chiffrés et liés au périmètre. La recette contrôle aussi les préférences, l’assistance et la disparition d’une commande transférée.
+- Sauvegardes. Les états `a04460546853` et `d977e691f6b0` ont été restaurés depuis des bundles complets dans des clones neufs, avec contrôle de l’arbre, des objets et de l’absence de répertoire partagé. Le script versionné permet de répéter ce contrôle pour le dernier commit.
+
+Prochaine tranche. Intégrer une synchronisation fournisseur sur doubles dans C5, poursuivre la preuve de paiement et les reçus dans C2 et éprouver la sauvegarde des données de démo dans A3.
+
+## 11 décembre 2026 — reprise depuis 73827d8 puis f45d372
+
+3/24 inchangé. C2, C5, C7, E2 et A1 avancent sans clôture. C5 traite une page privée de 25 changements sur double, sans publication ni modification des prix. Les imports explicites et les constructeurs des modules ont été corrigés. Les trois routeurs se chargent sous Node 22.24.0. TypeScript sans émission passe avec une configuration temporaire de résolution vers les dépendances locales existantes.
+
+111/113 tests historiques réussis, deux essais HTTP Stripe interrompus sur fetch local. Les cinq tests complémentaires passent (node --test scripts/orders-lot1/finance.test.mjs src/utils/supplierDelta.test.ts). Les doubles vérifient les conflits de version et les refus, sans prouver les règles. Firestore Emulator échoue à initialiser la boucle réseau Windows. Reprendre la recette HTTP, les appels directs et les essais de règles avant validation. Aucune opération réelle.

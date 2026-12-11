@@ -1,0 +1,13 @@
+# Statut — 2026-12-09
+Mission 002 Codex (rapport utilisateur, commit f0b667b52c1bcd42bd6f1c66c9238878c3890fa9) : Git/DNS bloqué dans sandbox standard, accès ponctuel autorisé réussi ; Git et Node présents, npm/Bun absents localement. Cloud disponible à configurer. Stripe 23.2.0 absent du verrou npm mais présent dans Bun selon rapport. Clone complet, installation, compilation, tests Stripe/Firebase et démarrage Express non exécutés. Aperçu localhost refusé : serveur non démarré selon rapport, pas preuve de panne publique. Résultats mission 001 (91 tests réussis rapportés) concernent un commit antérieur. Prochaine mission proposée : environnement Cloud/local isolé et réparation locale du verrou après accord. Cette base ne constitue pas une nouvelle vérification technique.
+
+## Design System v1.0
+
+Les [références du Design System v1.0](https://github.com/caciquEmpires/e-topup/tree/docs/design-system-v1/docs/design) regroupent les tokens, la bibliothèque, deux prototypes HTML/CSS, cinq captures de Chrome et le rapport de conformité. Les contrôles portent sur les thèmes, la navigation, l’adaptation mobile, les filtres, la recherche et les valeurs nulles ou indisponibles. Le rendu utilise des données de démonstration. L’intégration de la phase 1 reste suivie dans la [PR #4](https://github.com/caciquEmpires/e-topup/pull/4). Les cinq maquettes ont reçu la validation visuelle du propriétaire le 2026-12-10. La référence permanente est le commit `22e1f96f4fd0e1b512a6a74efc32f7dad3d6a370`. L’intégration et ses vérifications sont suivies dans la PR brouillon #4.
+## Development Mode 2.0 · 11 décembre 2026
+
+Main vérifiée au commit `f0b667b52c1bcd42bd6f1c66c9238878c3890fa9`. Develop local consolide les PR #3, #5, #4 et #6 par fusions, puis les contenus vérifiés des PR #7 et #8. La PR #8 reste en brouillon. L’absence de workflow dans la base ne démontre pas l’absence de déclencheur externe AI Studio ou Cloud Run. La branche centrale reste locale dans l’attente de cette preuve. Consulter [la progression](DEVELOPMENT_PROGRESS.md) et [les problèmes suivis](DEVELOPMENT_ISSUES.md) pour l’état des fonctionnalités.
+
+## Mise à jour du 11 décembre 2026
+
+La confirmation du propriétaire remplace la suspension antérieure de develop. Consulter la [base de connaissances](knowledge-base/README.md) et la [progression](DEVELOPMENT_PROGRESS.md). Les essais ne valent pas recette de production.

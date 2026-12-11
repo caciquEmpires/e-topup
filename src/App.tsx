@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import { Eye, LogIn, LogOut, Store } from 'lucide-react';
+import { readLegacyAdminView, type LegacyAdminView } from './components/admin/adminNavigation';
 import { AdminOperationsView, type AdminSubTab } from './components/admin/AdminOperationsView';
 import { CatalogManagerView } from './components/CatalogManagerView';
 import {
@@ -135,7 +136,7 @@ import {
   buildDepositMethodsVersionKey,
 } from './utils/checkoutSecurity';
 
-type ActiveView = 'order' | 'catalog' | 'history' | 'ewallet' | 'storefront';
+type ActiveView = LegacyAdminView;
 
 const LOCAL_CATALOG_KEY = 'etopup_giftcard_catalog_v2';
 const LOCAL_ORDERS_KEY = 'etopup_giftcard_orders_v1';
@@ -243,8 +244,8 @@ function loadLocalWallet(): WalletCard[] {
   }
 }
 
-function readInitialPortalBootstrap() {
-  if (typeof window === 'undefined') {
+function readInitialPortalBootstrap(embedded = false) {
+  if (embedded || typeof window === 'undefined') {
     return {
       clientLocked: false,
       pendingClaimHref: null as string | null,
@@ -350,8 +351,16 @@ function readInitialPortalBootstrap() {
   };
 }
 
-export default function App() {
-  const [initialBoot] = useState(() => readInitialPortalBootstrap());
+interface EmbeddedWorkspace {
+  uid: string;
+  view: ActiveView;
+  theme: AppTheme;
+  subTab?: AdminSubTab;
+  onNavigate: (view: ActiveView) => void;
+}
+
+export default function App({ workspace }: { workspace?: EmbeddedWorkspace }) {
+  const [initialBoot] = useState(() => readInitialPortalBootstrap(Boolean(workspace)));
   const [clientPreviewLocked, setClientPreviewLocked] = useState<boolean>(
     initialBoot.clientLocked
   );
@@ -382,9 +391,11 @@ export default function App() {
     'balances' | 'ledger' | 'qrcards'
   >(initialBoot.hasWalletClaimParam ? 'qrcards' : 'balances');
 
-  const [activeView, setActiveView] = useState<ActiveView>(
-    initialBoot.clientLocked ? 'ewallet' : 'order'
+  const [legacyActiveView, setLegacyActiveView] = useState<ActiveView>(
+    initialBoot.clientLocked ? 'ewallet' : readLegacyAdminView(window.location.search)
   );
+  const activeView = workspace?.view ?? legacyActiveView;
+  const setActiveView = workspace?.onNavigate ?? setLegacyActiveView;
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [walletCloudReady, setWalletCloudReady] = useState(false);
@@ -469,55 +480,59 @@ export default function App() {
   const receiptSectionRef = useRef<HTMLDivElement | null>(null);
   const formSectionRef = useRef<HTMLDivElement | null>(null);
 
-  const isAdmin = isAdminUser(user);
-  const showAdminWorkspace = canShowAdminWorkspace(user, clientPreviewLocked);
+  const isAdmin = isAdminUser(user) && (!workspace || user?.uid === workspace.uid);
+  const showAdminWorkspace = workspace
+    ? isAdmin
+    : canShowAdminWorkspace(user, clientPreviewLocked);
   const renderAdminShell = showAdminWorkspace && adminPortalMode === 'admin';
 
   // Apply Dark/Light theme class & HTML lang attribute
   useEffect(() => {
-    const useDark = renderAdminShell ? true : theme === 'dark';
+    const useDark = workspace ? workspace.theme === 'dark' : renderAdminShell || theme === 'dark';
     document.documentElement.classList.toggle('dark', useDark);
     document.documentElement.lang = language;
-  }, [renderAdminShell, theme, language]);
+  }, [renderAdminShell, theme, language, workspace?.theme]);
 
   // Persist local fallback state when unauthenticated
   useEffect(() => {
-    if (!user) {
+    if (!user && !workspace) {
       try {
         localStorage.setItem(LOCAL_CATALOG_KEY, JSON.stringify(catalog));
       } catch {
         // Ignore storage quota errors
       }
     }
-  }, [catalog, user]);
+  }, [catalog, user, workspace?.uid]);
 
   useEffect(() => {
-    if (!user) {
+    if (!user && !workspace) {
       try {
         localStorage.setItem(LOCAL_ORDERS_KEY, JSON.stringify(orders));
       } catch {
         // Ignore storage quota errors
       }
     }
-  }, [orders, user]);
+  }, [orders, user, workspace?.uid]);
 
   useEffect(() => {
-    if (!user) {
+    if (!user && !workspace) {
       try {
         localStorage.setItem(LOCAL_WALLET_KEY, JSON.stringify(walletCards));
       } catch {
         // Ignore storage quota errors
       }
     }
-  }, [walletCards, user]);
+  }, [walletCards, user, workspace?.uid]);
 
   // Listen to Firebase Auth state
+  const verifiedWorkspaceUid = workspace?.uid;
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       setWalletCloudReady(false);
       setAuthReady(true);
       if (nextUser) {
+        if (verifiedWorkspaceUid && nextUser.uid !== verifiedWorkspaceUid) return;
         try {
           await ensureUserProfile(nextUser);
           await ensureClientProfileAndWallets(nextUser, prefsRef.current);
@@ -548,7 +563,7 @@ export default function App() {
       }
     });
     return () => unsub();
-  }, []);
+  }, [verifiedWorkspaceUid]);
 
   // Single 1-doc listener for Store Settings (carries version timestamps for catalog cache)
   useEffect(() => {
@@ -1686,6 +1701,8 @@ export default function App() {
         derivePlatformsFromCatalogItems
       );
 
+  if (workspace && !renderAdminShell) return <p role="status">Vérification de l’espace marchand…</p>;
+
   // If NOT in Admin Workspace mode, render full Customer Platform (<ClientPortal />)
   if (!renderAdminShell) {
     return (
@@ -1776,10 +1793,10 @@ export default function App() {
     );
   }
 
+  const WorkspaceContent = workspace ? 'div' : 'main';
   return (
-    <div className="min-h-screen bg-[#09090B] text-zinc-100 flex flex-col">
-      {/* Admin Top Bar Contract: 3 zones separated cleanly */}
-      <header className="no-print border-b border-zinc-800/90 bg-[#0D0E12]">
+    <div className={workspace ? 'legacy-workspace' : 'min-h-screen bg-[#09090B] text-zinc-100 flex flex-col'}>
+      {!workspace && <header className="no-print border-b border-zinc-800/90 bg-[#0D0E12]">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 md:gap-6">
           {/* Zone 1: Brand wordmark */}
           <a
@@ -1857,6 +1874,9 @@ export default function App() {
 
           {/* Zone 3: Switch to Storefront & Account */}
           <div className="shrink-0 flex items-center gap-2.5">
+            <a href="/admin" aria-label="Admin Center" className="rounded-lg border border-amber-500/40 px-2 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-500/15">
+              Admin
+            </a>
             <button
               type="button"
               onClick={() => {
@@ -1952,7 +1972,7 @@ export default function App() {
             E-Wallet ({walletCards.length})
           </button>
         </nav>
-      </header>
+      </header>}
 
       {quotaWarning && (
         <div className="no-print max-w-[1440px] w-full mx-auto px-4 sm:px-6 pt-4">
@@ -2001,7 +2021,7 @@ export default function App() {
       )}
 
       {/* Main Admin Content */}
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 pb-24 lg:pb-10">
+      <WorkspaceContent className={workspace ? "py-4" : "flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 pb-24 lg:pb-10"}>
         {activeView === 'order' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Left Column: Order Form */}
@@ -2099,6 +2119,8 @@ export default function App() {
             clients={adminClients}
             onStorefrontMutated={() => refreshStorefrontAndAdminCatalog(true)}
             onPlatformsIndexed={(next) => setPublicPlatforms(next)}
+            defaultSubTab={workspace?.subTab}
+            key={workspace?.subTab}
             onSubTabChange={setAdminOpsSubTab}
           />
         )}
@@ -2114,7 +2136,7 @@ export default function App() {
             isRestrictedClientMode={false}
           />
         )}
-      </main>
+      </WorkspaceContent>
 
       {/* Mobile Receipt Quick-Jump Button ONLY in Admin Order View */}
       {activeView === 'order' && (

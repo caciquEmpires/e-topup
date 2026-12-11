@@ -6,3 +6,5 @@ coverage/
 *.log
 .env*
 !.env.example
+
+/docs/knowledge-base/AI_STUDIO_TECHNICAL_KNOWLEDGE_TRANSFER_V1.md

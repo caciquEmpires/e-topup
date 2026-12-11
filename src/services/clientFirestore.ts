@@ -2424,10 +2424,6 @@ export async function convertLoyaltyPointsAtomic(params: {
 
   const txId = sanitizeId(`loy-${params.uid.slice(0, 6)}-${Date.now()}`);
   const walletId = `${params.uid}_${params.currency}`;
-  const balanceAfter = roundForCurrency(
-    params.currentWalletBalance + creditAmount,
-    params.currency
-  );
   const bucketField =
     params.currency === 'USD'
       ? 'loyaltyPointsUsd'
@@ -2435,34 +2431,44 @@ export async function convertLoyaltyPointsAtomic(params: {
       ? 'loyaltyPointsDop'
       : 'loyaltyPointsHtg';
 
-  const batch = writeBatch(db);
-  batch.update(doc(db, 'clients', params.uid), {
-    [bucketField]: params.currentCurrencyLoyaltyPoints - params.pointsToRedeem,
-    lastLoyaltyTxId: txId,
-    lastLoyaltyCurrency: params.currency,
-    updatedAt: serverTimestamp(),
-  });
-  batch.update(doc(db, 'clientWallets', walletId), {
-    balance: balanceAfter,
-    lastTxId: txId,
-    updatedAt: serverTimestamp(),
-  });
-  batch.set(doc(db, 'clientLedger', txId), {
-    ownerUid: params.uid,
-    currency: params.currency,
-    type: 'LOYALTY_CONVERSION',
-    direction: 'CREDIT',
-    amount: creditAmount,
-    balanceBefore: params.currentWalletBalance,
-    balanceAfter,
-    reference: `${params.pointsToRedeem} PTS ${params.currency}`,
-    descriptionFr: `Conversion fidélité (${params.pointsToRedeem} pts -> ${creditAmount} ${params.currency})`,
-    descriptionEs: `Conversión fidelidad (${params.pointsToRedeem} pts -> ${creditAmount} ${params.currency})`,
-    createdAt: serverTimestamp(),
-  });
-
+  const clientRef = doc(db, 'clients', params.uid);
+  const walletRef = doc(db, 'clientWallets', walletId);
   try {
-    await batch.commit();
+    await runTransaction(db, async (batch) => {
+      const client = (await batch.get(clientRef)).data();
+      const wallet = (await batch.get(walletRef)).data();
+      if (!client || !wallet || wallet.ownerUid !== params.uid || wallet.currency !== params.currency ||
+          !Number.isSafeInteger(params.pointsToRedeem) || !Number.isFinite(creditAmount) ||
+          !Number.isFinite(wallet.balance) || wallet.balance !== params.currentWalletBalance ||
+          !Number.isSafeInteger(client[bucketField]) || client[bucketField] !== params.currentCurrencyLoyaltyPoints) {
+        throw new Error('Solde ou points modifiés. Actualisez avant de confirmer.');
+      }
+      const balanceAfter = roundForCurrency(wallet.balance + creditAmount, params.currency);
+      batch.update(clientRef, {
+        [bucketField]: params.currentCurrencyLoyaltyPoints - params.pointsToRedeem,
+        lastLoyaltyTxId: txId,
+        lastLoyaltyCurrency: params.currency,
+        updatedAt: serverTimestamp(),
+      });
+      batch.update(walletRef, {
+        balance: balanceAfter,
+        lastTxId: txId,
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'clientLedger', txId), {
+        ownerUid: params.uid,
+        currency: params.currency,
+        type: 'LOYALTY_CONVERSION',
+        direction: 'CREDIT',
+        amount: creditAmount,
+        balanceBefore: params.currentWalletBalance,
+        balanceAfter,
+        reference: `${params.pointsToRedeem} PTS ${params.currency}`,
+        descriptionFr: `Conversion fidélité (${params.pointsToRedeem} pts -> ${creditAmount} ${params.currency})`,
+        descriptionEs: `Conversión fidelidad (${params.pointsToRedeem} pts -> ${creditAmount} ${params.currency})`,
+        createdAt: serverTimestamp(),
+      });
+    });
     return creditAmount;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `clientLedger/${txId}`);
@@ -3321,66 +3327,77 @@ export async function rejectClientDepositAdmin(
 }
 
 export async function approveClientRefundAtomic(order: ClientOrder): Promise<void> {
-  const walletId = `${order.ownerUid}_${order.saleCurrency}`;
-  const walletRef = doc(db, 'clientWallets', walletId);
-  const wSnap = await getDoc(walletRef);
-  const currentBalance = wSnap.exists() ? Number(wSnap.data().balance ?? 0) : 0;
-  const nextBalance = roundForCurrency(currentBalance + order.totalAmount, order.saleCurrency);
-  const txId = sanitizeId(`ref-${order.id}`);
-
-  const batch = writeBatch(db);
-  if (wSnap.exists()) {
-    batch.update(walletRef, {
-      balance: nextBalance,
-      lastTxId: txId,
-      updatedAt: serverTimestamp(),
-    });
-  } else {
-    batch.set(walletRef, {
-      ownerUid: order.ownerUid,
-      currency: order.saleCurrency,
-      balance: nextBalance,
-      lastTxId: txId,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  }
-
-  batch.set(doc(db, 'clientLedger', txId), {
-    ownerUid: order.ownerUid,
-    currency: order.saleCurrency,
-    type: 'REFUND',
-    direction: 'CREDIT',
-    amount: order.totalAmount,
-    balanceBefore: currentBalance,
-    balanceAfter: nextBalance,
-    reference: order.receiptNumber,
-    descriptionFr: `Remboursement commande ${order.receiptNumber}`,
-    descriptionEs: `Reembolso pedido ${order.receiptNumber}`,
-    createdAt: serverTimestamp(),
-  });
-
-  batch.update(doc(db, 'clientOrders', order.id), {
-    paymentStatus: 'REMBOURSE',
-    refundStatus: 'APPROUVE',
-    updatedAt: serverTimestamp(),
-  });
-
-  batch.set(doc(db, 'clientNotifications', sanitizeId(`notif-${txId}`)), {
-    ownerUid: order.ownerUid,
-    kind: 'refund',
-    titleFr: `Remboursement crédité (${order.totalAmount} ${order.saleCurrency})`,
-    titleEs: `Reembolso acreditado (${order.totalAmount} ${order.saleCurrency})`,
-    bodyFr: `La commande ${order.receiptNumber} a été remboursée sur votre portefeuille.`,
-    bodyEs: `El pedido ${order.receiptNumber} ha sido reembolsado a tu billetera.`,
-    read: false,
-    linkView: 'orders',
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-
+  const orderRef = doc(db, 'clientOrders', order.id);
+  const walletRef = doc(db, 'clientWallets', order.ownerUid + '_' + order.saleCurrency);
+  const txId = sanitizeId('ref-' + order.id);
   try {
-    await batch.commit();
+    await runTransaction(db, async (batch) => {
+      const current = (await batch.get(orderRef)).data();
+      if (!current || current.paymentStatus !== 'PAYE' || current.refundStatus !== 'DEMANDE' ||
+          current.paymentMethod !== 'WALLET' || order.paymentMethod !== 'WALLET' ||
+          current.ownerUid !== order.ownerUid || current.ownerUid === 'guest' ||
+          current.saleCurrency !== order.saleCurrency || !WALLET_CURRENCIES.includes(order.saleCurrency) ||
+          current.totalAmount !== order.totalAmount || !Number.isFinite(order.totalAmount) || order.totalAmount <= 0 ||
+          current.receiptNumber !== order.receiptNumber) {
+        throw new Error('Remboursement bloqué. Vérifier la commande et le moyen de paiement d’origine.');
+      }
+      const wSnap = await batch.get(walletRef);
+      const wallet = wSnap.data();
+      if (wallet && (wallet.ownerUid !== order.ownerUid || wallet.currency !== order.saleCurrency ||
+          !Number.isFinite(wallet.balance))) throw new Error('Portefeuille incompatible.');
+      const currentBalance = wallet?.balance ?? 0;
+      const nextBalance = roundForCurrency(currentBalance + order.totalAmount, order.saleCurrency);
+      if (!Number.isFinite(nextBalance) || nextBalance <= currentBalance) throw new Error('Montant invalide.');
+      if (wSnap.exists()) {
+        batch.update(walletRef, {
+          balance: nextBalance,
+          lastTxId: txId,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(walletRef, {
+          ownerUid: order.ownerUid,
+          currency: order.saleCurrency,
+          balance: nextBalance,
+          lastTxId: txId,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      batch.set(doc(db, 'clientLedger', txId), {
+        ownerUid: order.ownerUid,
+        currency: order.saleCurrency,
+        type: 'REFUND',
+        direction: 'CREDIT',
+        amount: order.totalAmount,
+        balanceBefore: currentBalance,
+        balanceAfter: nextBalance,
+        reference: order.receiptNumber,
+        descriptionFr: `Remboursement commande ${order.receiptNumber}`,
+        descriptionEs: `Reembolso pedido ${order.receiptNumber}`,
+        createdAt: serverTimestamp(),
+      });
+
+      batch.update(orderRef, {
+        paymentStatus: 'REMBOURSE',
+        refundStatus: 'APPROUVE',
+        updatedAt: serverTimestamp(),
+      });
+
+      batch.set(doc(db, 'clientNotifications', sanitizeId(`notif-${txId}`)), {
+        ownerUid: order.ownerUid,
+        kind: 'refund',
+        titleFr: `Remboursement crédité (${order.totalAmount} ${order.saleCurrency})`,
+        titleEs: `Reembolso acreditado (${order.totalAmount} ${order.saleCurrency})`,
+        bodyFr: `La commande ${order.receiptNumber} a été remboursée sur votre portefeuille.`,
+        bodyEs: `El pedido ${order.receiptNumber} ha sido reembolsado a tu billetera.`,
+        read: false,
+        linkView: 'orders',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `clientOrders/${order.id}`);
   }
