@@ -6,6 +6,7 @@ Refus par défaut. Sur chaque lecture, mutation, tâche et appel direct, vérifi
 | --- | --- |
 | orders.read / orders.create / orders.ocr | Lecture filtrée, validation de saisie, autorisation et limites OCR. |
 | orders.fulfill | Paiement, déduplication, réservation, capacité historique et contrôles fournisseur. |
+| orders.finance.read | Contrôle serveur dédié avant toute projection des coûts et marges ou export. |
 | incidents.manage / monitoring.read | Traiter le périmètre assigné, audit de résolution. |
 | automation.configure / automation.suspend | Authentification renforcée pour la configuration, confirmation et raison pour la suspension ou reprise. |
 | refunds.request / refunds.approve / refunds.execute | Séparer les capacités. Approbation humaine avec authentification récente et confirmation. L’exécuteur vérifie la version approuvée. |

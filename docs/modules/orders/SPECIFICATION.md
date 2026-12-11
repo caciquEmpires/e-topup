@@ -8,9 +8,10 @@ Dans l’Admin Center phase 1, Commandes ouvre une liste unifiée des ventes de 
 
 | Écran | Usage |
 | --- | --- |
-| Liste | Recherche par référence, filtres période, origine, marché, fournisseur, paiement et livraison. Détail contextuel et état vide avec réinitialisation. |
-| Fiche | Vue client masquée, produit/destinataire, paiements, coûts/marge, fournisseur, documents, incidents et chronologie. Actions selon capacité, état et périmètre. |
-| Nouvelle commande | Saisie ou OCR, relecture/correction puis création de brouillon. Le justificatif OCR reste une pièce du dossier. |
+| Vue d’ensemble | Indicateurs et accès filtrés aux commandes automatiques et aux livraisons en attente. |
+| Liste | Recherche par référence, filtres période, origine, marché, fournisseur, paiement et livraison. Indicateurs, date, montant avec devise, moyen de paiement, mode de traitement, deux statuts et état vide avec réinitialisation. |
+| Fiche | Sections Résumé, Paiement, Livraison, Historique et Reçu. Coûts et marges soumis à une permission dédiée. Actions selon capacité, état et périmètre. |
+| Nouvelle commande | Saisie ou OCR, relecture/correction puis création de brouillon. Produit, région, destinataire, prix, devise, moyen de paiement et traitement demandé. Le justificatif OCR reste une pièce du dossier. |
 | Automatisation | Règles, héritage global/marché/fournisseur/produit, garde-fous verrouillés, simulation et suspension. |
 | Incidents | Files par priorité, rapprochement, assignation et clôture motivée. |
 | Remboursements | Demande, contrôle et approbation explicite, puis suivi du résultat. |

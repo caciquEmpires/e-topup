@@ -43,6 +43,16 @@ function detail(ref) {
   byId('detail-payment').className = 'badge ' + (row.paiement === 'Confirmé' ? 'ok' : 'warn');
   byId('detail-delivery').className = 'badge ' + ({Livrée: 'ok', Incertaine: 'danger'}[row.livraison] ?? 'warn');
   put('detail-product', row.product);
+  put('detail-mode', row.date + ' · ' + row.traitement);
+  put('detail-amount', row.amount + ' · ' + row.method);
+  const hasReceipt = row.ref === 'DEMO-ALPHA';
+  put('detail-receipt', hasReceipt ? 'Reçu disponible · version de démonstration' : 'Reçu indisponible pour cette commande fictive');
+  byId('detail-documents').hidden = !hasReceipt;
+  byId('simulate-cost').checked = false;
+  byId('simulate-cost').onchange = (event) => {
+    put('detail-cost', event.target.checked ? row.cost + ' de coût · ' + row.margin + ' de marge (fictifs)' : 'Masqués · permission financière requise');
+  };
+  put('detail-cost', 'Masqués · permission financière requise');
   put('detail-origin', row.origine + ' · ' + row.marche);
   put('detail-supplier', row.fournisseur);
   put('detail-proof', row.paiement === 'Confirmé' ? 'Confirmée dans ce scénario' : 'Non confirmée');
@@ -59,6 +69,12 @@ function route(focus) {
   const [requested, ref] = location.hash.slice(1).split('/');
   const active = screens.find((screen) => screen.id === requested) ?? screens[0];
   if (active.id === 'fiche') detail(ref);
+  if (active.id === 'liste') {
+    byId('filtres').reset();
+    if (ref === 'automatiques') byId('traitement').value = 'Automatique';
+    if (ref === 'attente') byId('livraison').value = 'En attente';
+    filterOrders();
+  }
   screens.forEach((screen) => { screen.hidden = screen !== active; });
   all('.subnav a').forEach((link) => {
     if (link.hash === '#' + (active.id === 'fiche' ? 'liste' : active.id)) link.setAttribute('aria-current', 'page');
@@ -71,10 +87,9 @@ function route(focus) {
     heading.focus({preventScroll: true});
   }
 }
-route(false);
-window.addEventListener('hashchange', () => route(true));
 
-const filters = ['origine', 'marche', 'fournisseur', 'periode', 'paiement', 'livraison'];
+
+const filters = ['origine', 'marche', 'fournisseur', 'periode', 'paiement', 'livraison', 'traitement'];
 function filterOrders() {
   const query = value('search').trim().toUpperCase();
   orders.forEach((order) => {
@@ -88,11 +103,16 @@ function filterOrders() {
 byId('filtres').addEventListener('input', filterOrders);
 byId('filtres').addEventListener('reset', () => setTimeout(filterOrders));
 filterOrders();
+route(false);
+window.addEventListener('hashchange', () => route(true));
 
 byId('entry').onchange = () => { byId('ocr-fields').hidden = byId('entry').selectedIndex === 0; };
 byId('ocr').onclick = () => {
   byId('product').value = 'Recharge jeu';
   byId('market').value = 'Haïti';
+  byId('region').value = 'Caraïbes';
+  byId('order-price').value = '12,00';
+  byId('currency').value = 'USD';
   byId('recipient').value = 'JOUEUR-DEMO';
   byId('recipient').focus();
 };
@@ -103,7 +123,8 @@ byId('policy').onchange = () => {
 byId('simulate-policy').onsubmit = (event) => {
   event.preventDefault();
   const outcomes = ['En attente · confirmation serveur requise.', 'Revue manuelle · politique obligatoire absente.', 'Rapprochement · aucun nouvel envoi.'];
-  put('policy-result', outcomes[byId('scenario').selectedIndex]);
+  const scenario = byId('scenario').selectedIndex;
+  put('policy-result', scenario === 3 ? comparePolicy() : outcomes[scenario]);
 };
 function filterRecords(id, selector, field) {
   byId(id).onchange = () => all(selector).forEach((item) => {
@@ -138,13 +159,64 @@ function monitorScope() {
 }
 byId('monitor-period').onchange = monitorScope;
 byId('monitor-market').onchange = monitorScope;
+
+filterRecords('activity-filter', '.activity', 'kind');
+
+const switches = ['engine-switch', 'scope-switch'];
+switches.forEach((id) => {
+  byId(id).onchange = () => put('activation-summary', switches.every((key) => byId(key).checked)
+    ? 'Activation simulée · limites à vérifier' : 'Revue manuelle');
+});
+function comparePolicy() {
+  const parse = (id) => {
+    const raw = value(id).trim().replace(',', '.');
+    return /^\d{1,9}(?:\.\d{1,2})?$/.test(raw) ? Math.round(Number(raw) * 100) : null;
+  };
+  const ceiling = parse('test-limit-0');
+  const amount = parse('scenario-amount');
+  const parent = parse('scenario-parent');
+  if (!switches.every((id) => byId(id).checked) || ceiling === null || amount === null || byId('policy-currency').selectedIndex === 0) {
+    return 'Revue manuelle · activer le scénario et renseigner montant, plafond fictif et devise.';
+  }
+  if (value('scenario-parent').trim() && parent === null) return 'Revue manuelle · corriger le plafond hérité fictif.';
+  if (amount > Math.min(ceiling, parent ?? ceiling)) return 'Bloquée dans la simulation · le plafond le plus restrictif serait dépassé.';
+  return 'Montant sous le plafond de test · les autres contrôles restent requis.';
+}
+
+const permissionRows = all('.permission-line');
+const scopeIds = ['allowed-market', 'allowed-supplier', 'allowed-module'];
+const checkedScopeIds = ['check-market', 'check-supplier', 'check-module'];
+const roleDrafts = new Map();
+let selectedRole = value('role-choice');
+function restoreDraft(draft) {
+  const controls = [...scopeIds.map(byId), byId('role-name'), ...all('.permission-line select')];
+  controls.forEach((control, index) => {
+    if (draft) control.value = draft[index];
+    else if (control.tagName === 'SELECT') control.selectedIndex = 0;
+    else control.value = '';
+  });
+}
+byId('role-choice').onchange = () => {
+  roleDrafts.set(selectedRole, [...scopeIds.map(byId), byId('role-name'), ...all('.permission-line select')].map(control => control.value));
+  selectedRole = value('role-choice');
+  restoreDraft(roleDrafts.get(selectedRole));
+  put('role-result', 'Sélectionnez une action et simulez ce rôle.');
+};
+byId('role').onreset = (event) => {
+  event.preventDefault();
+  roleDrafts.delete(selectedRole);
+  restoreDraft();
+  checkedScopeIds.concat('check-key').forEach((id) => { byId(id).selectedIndex = 0; });
+  put('role-result', 'Matrice du rôle réinitialisée. Aucun droit accordé.');
+};
 byId('role').onsubmit = (event) => {
   event.preventDefault();
-  if (byId('role-scope').selectedIndex) {
-    put('role-result', 'Refus · l’utilisateur est hors du périmètre.');
-    return;
-  }
-  const read = byId('grant-read').checked ? 'Lecture simulée' : 'Lecture refusée';
-  const refund = byId('grant-refund').checked ? 'approbation conditionnée aux contrôles renforcés' : 'approbation refusée';
-  put('role-result', value('role-choice') + ' · ' + read + ' · ' + refund + '.');
+  const row = permissionRows.find((item) => item.dataset.key === value('check-key'));
+  const choices = [...row.querySelectorAll('select')].map((control) => control.value);
+  const inScope = scopeIds.every((id, index) => value(id) === 'Tous' || value(id) === value(checkedScopeIds[index]));
+  let message = 'Refus par défaut · aucun accord pour cette action.';
+  if (!inScope) message = 'Refus · marché, fournisseur ou module hors périmètre.';
+  else if (choices.includes('Refuser')) message = 'Refus · la restriction explicite prévaut.';
+  else if (choices.includes('Autoriser')) message = 'Accord simulé · les garde-fous serveur restent obligatoires.';
+  put('role-result', (selectedRole === 'Personnalisé' && value('role-name') ? value('role-name') : selectedRole) + ' · ' + message);
 };
