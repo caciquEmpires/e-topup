@@ -1,3 +1,5 @@
+import { createHmac } from 'node:crypto';
+import { recordFixtureProof } from '../../src/server/orders/fixtureProof.ts';
 import { contentRouter } from '../../src/server/admin/contentRouter.ts';
 import { assets, demoWorkspace, contentPolicy } from './demo-content.ts';
 import { fixtureFinance } from '../../src/server/admin/fixtureRouter.ts';
@@ -103,7 +105,7 @@ const published = [];
 const fixtureOrders = [];
 const checkouts = [];
 await db.collection('ordersCheckoutOffers').doc('fixture-offer').set({
-  scopeId, entityId: 'demo-entity', marketId: 'demo-market', active: true,
+  scopeId, entityId: 'demo-entity', marketId: 'demo-market', regionId:'demo-global', active: true,
 });
 for (let i = 1; i <= 30; i++) {
   const source = i % 2 ? 'merchant' : 'client';
@@ -122,6 +124,22 @@ for (let i = 1; i <= 30; i++) {
   fixtureOrders.push(order);
 }
 
+if (testOnly) {
+  const key = randomBytes(32);
+  const entry = published[1];
+  const raw = Buffer.from(JSON.stringify({ mode:'test',provider:'stripe-double',eventId:'fixture-'+entry.version,
+    paymentId:'payment-'+entry.version,orderId:entry.id,version:entry.version,checkout:checkouts[1].context,
+    scope:scopeId,customer:'demo-beta',currency:'USD',amountMinor:'1200',result:'captured' }));
+  const signature = createHmac('sha256',key).update(raw).digest('hex');
+  assert.equal(await recordFixtureProof(db,raw,signature,key),'confirmed');
+  assert.equal(await recordFixtureProof(db,raw,signature,key),'replay');
+  const withDocuments = {...scopePolicy,documents:[scopeId],denyDocuments:[]};
+  await policy(ids.reader).set(withDocuments);
+  const detail = await store.detail(ids.reader,scopeId,entry.id);
+  assert.equal(detail?.receipt?.kind,'demo-non-fiscal');
+  await policy(ids.reader).set(scopePolicy);
+  assert.equal((await store.detail(ids.reader,scopeId,entry.id))?.receipt,null);
+}
 const app = express();
 const signingKey = randomBytes(32);
 app.disable('x-powered-by');

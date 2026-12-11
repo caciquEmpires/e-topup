@@ -7,7 +7,7 @@ P0 couvre la sécurité critique, la perte de données et le risque financier. P
 | D-01 | P1 | Autorisation reçue | Publication develop autorisée après contrôle des références, des secrets et des déclencheurs. Vérifier le SHA après chaque publication. |
 | O-01 | P1 | Ouvert, isolé | Rattachement au checkout réel et sources historiques autorisées non branchés. Le contexte et la finalisation sont exercés sur commandes synthétiques. |
 | O-02 | P1 | Ouvert, isolé | Index physiques, parcours exceptionnel, politiques multi-périmètres complètes et frais réels à valider. Le harnais lit une partition explicite et la fonction exceptionnelle reste désactivée. Cinq index catalogue candidats préparés, tri Stripe simple à vérifier séparément. |
-| O-03 | P1 | Ouvert, isolé | Preuve de paiement corrélée, provenance de livraison, reçu et historique détaillé sans données de test dédiées. Les champs indisponibles restent signalés. |
+| O-03 | P1 | Ouvert, isolé | Preuve signée corrélée et reçu non fiscal sur doubles. Prochaine étape, historique de consultation et provenance de livraison. Ne jamais accepter l’OCR seul. |
 | O-04 | P2 | Ouvert | Période UTC, paiement et livraison ajoutés à la référence exacte, l’origine et la date inconnue. Fournisseur, marché et index physiques à traiter. |
 | O-05 | P2 | Ouvert | Le flux lecture utilise une seule projection. Prévoir reprise partielle et traitement des pages épuisées dans une future configuration multi-partitions. |
 | C-01 | P1 | Résolu sur fixtures | Publication locale immuable et associations contrôlées en place. C5 dispose de la lecture simulée. Persistance et fraîcheur restent à vérifier. |

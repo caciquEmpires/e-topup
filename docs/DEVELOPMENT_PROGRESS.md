@@ -4,7 +4,7 @@
 
 Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point lorsque son critère est utilisable et vérifié en environnement isolé. Les travaux conçus, développés ou intégrés sans validation restent à zéro. Les simulations sont signalées. La livraison production constitue une décision ultérieure distincte.
 
-**En cours · 14 jalons**. F1–F4, C2, C5, C8, M2–M3, E1–E3 et A1–A2. C3, E4 et A4 restent planifiés.
+**En cours · 16 jalons**. F1–F4, C2–C3, C5, C8, M2–M3, E1–E4 et A1–A2. A4 reste planifié.
 
 | Phase | Jalons et critère principal | État |
 | --- | --- | --- |
@@ -13,8 +13,8 @@ Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point 
 | 1 · Admin Center | F3 Indicateurs et recherche administrative | Fondation consolidée. Recette générale à faire. |
 | 1 · Admin Center | F4 Continuité boutique, marchand et responsive | Régression de l’application à contrôler par parcours. |
 | 2 · Commerce | C1 Commandes en lecture, liste ciblée, fiche et RBAC+ | **Validé sur fixtures** pour une partition. Filtres de période UTC, paiement et livraison. Transfert entre deux périmètres contrôlé côté serveur. |
-| 2 · Commerce | C2 Création/OCR, preuve, suivi, reçu et historique | Parcours historiques consolidés. Contexte checkout serveur et finalisation idempotente développés sur fixtures. Preuve de paiement corrélée et reçu à poursuivre. |
-| 2 · Commerce | C3 Incidents, notifications, automation et remboursement approuvé | Spécifié. Opérations réelles désactivées. |
+| 2 · Commerce | C2 Création/OCR, preuve, suivi, reçu et historique | Parcours historiques consolidés. Contexte checkout serveur et finalisation idempotente développés sur fixtures. Preuve signée et reçu privé non fiscal sur doubles. Raccordement OCR, historique et affichage à poursuivre. |
+| 2 · Commerce | C3 Incidents, notifications, automation et remboursement approuvé | Conflits dédupliqués et transitions testées. Pas de remboursement déclenché. Traitement différé et approbation renforcée à intégrer. |
 | 2 · Commerce | C4 Catalogue commercial, variantes, catégories et marques | **Validé sur fixtures**. Produits, variantes, référentiels et offres multi-marchés avec validation et droits distincts de publication. Aperçu d’une révision immuable. |
 | 2 · Commerce | C5 Synchronisation, sources multiples, prix et disponibilité | **En cours**. Associations privées de plusieurs fournisseurs à un SKU. Aperçu privé multi-source testé. Persistance des observations et fraîcheur à compléter. |
 | 2 · Commerce | C6 Comptes clients, historique, préférences et assistance | **Validé sur fixtures**. Profils et historique paginés, préférences de langue et thème, ouverture et clôture de dossiers d’assistance locaux. |
@@ -25,9 +25,9 @@ Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point 
 | 3 · CMS | M3 Médias, bannières et thèmes de boutique | Thèmes clair et sombre et bannière locale en liste autorisée. Bibliothèque de médias et conformité visuelle à poursuivre. |
 | 3 · CMS | M4 Aperçu, brouillon, version et publication contrôlée | **Validé sur fixtures**. Aperçu local, publication par droit distinct, historique immuable et restauration en brouillon. |
 | 4 · Extensions | E1 Gestionnaire de modules et d’extensions | Registre à neuf entrées, activation et contrôle de dépendances. Raccordement des extensions métier à poursuivre. |
-| 4 · Extensions | E2 Stripe et PayPal sur doubles, autres connecteurs configurables | Stripe historique consolidé. Validation intégrée à poursuivre. |
+| 4 · Extensions | E2 Stripe et PayPal sur doubles, autres connecteurs configurables | Stripe testé en mémoire. Preuves Stripe et PayPal simulées avec contrat interne. Les protocoles réels et les connecteurs configurables restent distincts. |
 | 4 · Extensions | E3 Coupons, promotions et campagnes | Parcours existants à recetter et compléter. |
-| 4 · Extensions | E4 Notifications, automatisations et statistiques marketing | À développer sur données synthétiques. |
+| 4 · Extensions | E4 Notifications, automatisations et statistiques marketing | File synthétique après confirmation et simulation interne localisée. Consentement, quota et déduplication testés. Intégrer les campagnes et les compteurs persistants. |
 | 5 · Administration | A1 Rôles, permissions et périmètres multi-modules | Périmètre pilote Commandes exercé. Administration à développer. |
 | 5 · Administration | A2 Journal d’audit, incidents et surveillance | Journal transactionnel Commandes en démo. Couverture transverse à faire. |
 | 5 · Administration | A3 Sauvegarde, restauration et diagnostic | **Validé sur fixtures**. Restauration Git indépendante et aller-retour chiffré des versions CMS et de trois relevés synthétiques, diagnostic comparé. |
@@ -108,3 +108,9 @@ C5/C8. La prévisualisation conserve les prix par marché et devise, borne les p
 M1, M4 et A3 validés dans le périmètre isolé décrit dans la [recette](knowledge-base/ISOLATED_CHECKS.md). 132 tests sur 132 en série. Contrôle du CMS avec Express en mémoire et double transactionnel. L’outil local a généré un scénario, affiché sa version espagnole, décrit les modules et restauré le contenu avec les mêmes écarts. Le bundle e6b23a7 a été restauré et contrôlé par fsck. Ces essais ne couvrent ni l’interface définitive ni une sauvegarde Firebase réelle.
 
 Les interfaces de boutique, la couverture graphique, l’intégration de nouveaux modules et l’exécution des règles dans Firestore Emulator restent à vérifier avant la recette globale. Conserver les parcours manuels et privilégier la corrélation de preuves serveur dans C2.
+
+## 11 décembre 2026 — preuve, reçu et suivi d’incident
+
+137/137 tests séquentiels hors réseau. Les nouveaux contrôles couvrent la signature interne, le refus des preuves contradictoires et du mode réel, le rejeu, le droit documentaire, les notifications simulées, les transitions d’incident et la révocation. Le lanceur de validation inclut aussi une vérification pour Firestore Emulator qui reste à exécuter. C2, C3, E2 et E4 restent ouverts.
+
+Priorité suivante. Raccorder la revue des conflits aux commandes, vérifier les refus directs et l’isolation des données sous émulateur, puis intégrer les écrans selon les maquettes approuvées. Poursuivre les tranches indépendantes si les sockets demeurent bloquées.

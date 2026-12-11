@@ -23,6 +23,7 @@ type Evidence = {
   source: Source;
   scopeId: string;
   marketId: string;
+  regionId?: string;
   entityId: string;
   kind: 'server-checkout' | 'approved-historical';
   verified: boolean;
@@ -41,6 +42,8 @@ type Policy = {
   denyFinanceScopes: string[];
   denyScopes: string[];
   denyOrders: string[];
+  documents?: string[];
+  denyDocuments?: string[];
 };
 type Filter = {
   scope: string; source: Source | ''; unknown: boolean; reference: string;
@@ -180,7 +183,7 @@ export function createOrdersStore(db: Firestore) {
     const context = db.collection(collection.checkout).doc();
     await db.runTransaction(async transaction => {
       const offer = await transaction.get(db.collection(collection.offers).doc(offerId));
-      const { scopeId, entityId, marketId, active } = offer.data() ?? {};
+      const { scopeId, entityId, marketId, regionId, active } = offer.data() ?? {};
       if (active !== true || !validId(scopeId) || !validId(entityId) || !validId(marketId)) {
         throw new Error('Offre commerciale indisponible');
       }
@@ -188,6 +191,7 @@ export function createOrdersStore(db: Firestore) {
         scopeId, entityId, marketId, canonicalPath, source, kind: 'server-checkout',
         verified: true, state: 'pending',
       };
+      if (validId(regionId)) proof.regionId = regionId;
       if (!canonicalPathMatches(proof)) throw new Error('Référence de commande invalide');
       if (customerId !== undefined) {
         if (source !== 'client' || !validId(customerId)) throw new Error('Rattachement client invalide');
@@ -225,6 +229,7 @@ export function createOrdersStore(db: Firestore) {
       const proof: Evidence = {
         scopeId, entityId, marketId, canonicalPath, source, kind: 'server-checkout', verified: true,
       };
+      if (validId(checkout.regionId)) proof.regionId = checkout.regionId;
       if (customerId !== undefined) proof.customerId = customerId;
       const result = await publishFromProof(transaction, proof, contextId, order, null);
       transaction.create(db.collection(collection.evidence).doc(contextId), proof);
@@ -307,7 +312,19 @@ export function createOrdersStore(db: Firestore) {
       if (!row || row.scopeId !== scopeId || policy.denyOrders.includes('*') || policy.denyOrders.includes(id)) return null;
       const finance = !policy.denyFinanceScopes.includes('*') && !policy.denyFinanceScopes.includes(scopeId) &&
         (policy.finance.includes(scopeId) || policy.finance.includes('*'));
-      return { ...publicRow(id, row), finance: finance ? { cost: null } : undefined, receipt: null };
+      const version = order.get('proofVersion');
+      const verified = validId(version) && row.declaredPayment === 'paid';
+      let receipt = null;
+      if (verified && Array.isArray(policy.documents) && Array.isArray(policy.denyDocuments) &&
+          policy.documents.includes(scopeId) && !policy.denyDocuments.includes('*') && !policy.denyDocuments.includes(scopeId)) {
+        const issue = await transaction.get(db.collection('demoReceipts').doc(id));
+        if (issue.get('scope') === scopeId && issue.get('version') === version &&
+            issue.get('kind') === 'demo-non-fiscal' && validOrderId(issue.get('code'))) {
+          receipt = { code: issue.get('code'), issuedAt: issue.get('at'), kind: 'demo-non-fiscal', total: money(row.total) };
+        }
+      }
+      return { ...publicRow(id, row), paymentEvidence: verified ? 'fixture-confirmed' : 'unverified',
+        finance: finance ? { cost: null } : undefined, receipt };
     }, { readOnly: true });
   }
 
