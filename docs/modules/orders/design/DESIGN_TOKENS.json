@@ -1,0 +1,52 @@
+{
+  "$description": "Palette et rôles du Design System E-TOPUP v1.0",
+  "version": "1.0.0",
+  "color": {
+    "primitive": {
+      "gold": "#C99B32",
+      "black": "#171717",
+      "lightBackground": "#F4F5F8",
+      "lightSurface": "#FFFFFF",
+      "darkBackground": "#111111",
+      "darkSurface": "#222222",
+      "success": "#24965A",
+      "error": "#D54C4C"
+    },
+    "light": {
+      "background": "#F4F5F8",
+      "surface": "#FFFFFF",
+      "text": "#171717",
+      "mutedText": "#585D67",
+      "border": "#D7DAE1",
+      "fieldBorder": "#7D828C",
+      "selection": "#F7EBD0",
+      "accentText": "#735100",
+      "successText": "#16683E",
+      "errorText": "#A22633",
+      "focus": "#805800"
+    },
+    "dark": {
+      "background": "#111111",
+      "surface": "#222222",
+      "text": "#F6F3EE",
+      "mutedText": "#C1BCB4",
+      "border": "#43413E",
+      "fieldBorder": "#8A857B",
+      "selection": "#41351E",
+      "accentText": "#F1CD78",
+      "successText": "#7ED7A2",
+      "errorText": "#FFA0A0",
+      "focus": "#E1B94D"
+    }
+  },
+  "typography": {
+    "family": ["Segoe UI", "system-ui", "sans-serif"],
+    "basePx": 15,
+    "baseLineHeight": 1.5,
+    "numericVariant": "tabular-nums"
+  },
+  "spacingPx": [4, 8, 12, 16, 24, 32],
+  "radiusPx": { "badge": 5, "field": 7, "action": 8, "card": 14 },
+  "layoutPx": { "headerDesktop": 68, "headerMobile": 62, "sidebarDesktop": 224, "contentMax": 1536, "compactMax": 900, "phoneMax": 620, "minimumControlHeight": 40 },
+  "motion": { "loadingPulseMs": 1200, "respectReducedMotion": true }
+}
