@@ -1,10 +1,10 @@
 # Progression E-TOPUP Development Mode 2.0
 
-**16,7 % · 4 jalons validés sur 24**
+**29,2 % · 7 jalons validés sur 24**
 
 Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point lorsque son critère est utilisable et vérifié en environnement isolé. Les travaux conçus, développés ou intégrés sans validation restent à zéro. Les simulations sont signalées. La livraison production constitue une décision ultérieure distincte.
 
-**En cours · 12 jalons**. F1–F4, C2, C5, C8, E2–E3 et A1–A3. Huit jalons restent planifiés.
+**En cours · 14 jalons**. F1–F4, C2, C5, C8, M2–M3, E1–E3 et A1–A2. C3, E4 et A4 restent planifiés.
 
 | Phase | Jalons et critère principal | État |
 | --- | --- | --- |
@@ -20,17 +20,17 @@ Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point 
 | 2 · Commerce | C6 Comptes clients, historique, préférences et assistance | **Validé sur fixtures**. Profils et historique paginés, préférences de langue et thème, ouverture et clôture de dossiers d’assistance locaux. |
 | 2 · Commerce | C7 Portefeuilles et rapprochements par devise | **Validé sur fixtures**. Rapprochement par portefeuille en HTG, DOP et USD, chaîne des écritures, écart et rapport privé contrôlés sur API Express. |
 | 2 · Commerce | C8 Finance, export et surveillance fournisseur | Export CSV et surveillance par fournisseur exercés sur données synthétiques. Alertes et intégration historique à recetter. |
-| 3 · CMS | M1 Pages, sections et contenus localisés | À développer. |
-| 3 · CMS | M2 Menus, navigation et priorisation commerciale | À développer. |
-| 3 · CMS | M3 Médias, bannières et thèmes de boutique | À développer. |
-| 3 · CMS | M4 Aperçu, brouillon, version et publication contrôlée | À développer. |
-| 4 · Extensions | E1 Gestionnaire de modules et d’extensions | À développer. |
+| 3 · CMS | M1 Pages, sections et contenus localisés | **Validé sur fixtures**. Pages et sections en français et espagnol avec validation des liens, médias et textes. |
+| 3 · CMS | M2 Menus, navigation et priorisation commerciale | Ordre et liens vérifiés sur API. Navigation dans la boutique à recetter. |
+| 3 · CMS | M3 Médias, bannières et thèmes de boutique | Thèmes clair et sombre et bannière locale en liste autorisée. Bibliothèque de médias et conformité visuelle à poursuivre. |
+| 3 · CMS | M4 Aperçu, brouillon, version et publication contrôlée | **Validé sur fixtures**. Aperçu local, publication par droit distinct, historique immuable et restauration en brouillon. |
+| 4 · Extensions | E1 Gestionnaire de modules et d’extensions | Registre à neuf entrées, activation et contrôle de dépendances. Raccordement des extensions métier à poursuivre. |
 | 4 · Extensions | E2 Stripe et PayPal sur doubles, autres connecteurs configurables | Stripe historique consolidé. Validation intégrée à poursuivre. |
 | 4 · Extensions | E3 Coupons, promotions et campagnes | Parcours existants à recetter et compléter. |
 | 4 · Extensions | E4 Notifications, automatisations et statistiques marketing | À développer sur données synthétiques. |
 | 5 · Administration | A1 Rôles, permissions et périmètres multi-modules | Périmètre pilote Commandes exercé. Administration à développer. |
 | 5 · Administration | A2 Journal d’audit, incidents et surveillance | Journal transactionnel Commandes en démo. Couverture transverse à faire. |
-| 5 · Administration | A3 Sauvegarde, restauration et diagnostic | **En cours**. Sauvegardes Git autonomes avec restauration contrôlée. Sauvegarde et restauration des données et diagnostics à éprouver. |
+| 5 · Administration | A3 Sauvegarde, restauration et diagnostic | **Validé sur fixtures**. Restauration Git indépendante et aller-retour chiffré des versions CMS et de trois relevés synthétiques, diagnostic comparé. |
 | 5 · Administration | A4 Recette générale et version candidate | Après intégration complète, correction et audit général. |
 
 ## Session du 11 décembre 2026
@@ -102,3 +102,9 @@ C7 validé sur données isolées. Le relevé est borné à 30 portefeuilles et 2
 C5/C8. La prévisualisation conserve les prix par marché et devise, borne les pages et masque les références privées. Le contrôle des droits et de la révision est renouvelé après lecture. A1. Les refus globaux sont opposables aux permissions spécifiques. Aucun branchement de production.
 
 127/127 tests séquentiels dont Stripe avec HTTP en mémoire, TypeScript sans émission réussi avec les dépendances locales. Un essai parallèle a subi un arrêt du processus catalogue sous Windows. Le passage en série est reproductible sans modifier les assertions. Les tests TCP et l’émulateur restent distincts. Voir [la recette](knowledge-base/ISOLATED_CHECKS.md).
+
+## 11 décembre 2026 — atelier de contenu et restauration
+
+M1, M4 et A3 validés dans le périmètre isolé décrit dans la [recette](knowledge-base/ISOLATED_CHECKS.md). 132 tests sur 132 en série. Contrôle du CMS avec Express en mémoire et double transactionnel. L’outil local a généré un scénario, affiché sa version espagnole, décrit les modules et restauré le contenu avec les mêmes écarts. Le bundle e6b23a7 a été restauré et contrôlé par fsck. Ces essais ne couvrent ni l’interface définitive ni une sauvegarde Firebase réelle.
+
+Les interfaces de boutique, la couverture graphique, l’intégration de nouveaux modules et l’exécution des règles dans Firestore Emulator restent à vérifier avant la recette globale. Conserver les parcours manuels et privilégier la corrélation de preuves serveur dans C2.

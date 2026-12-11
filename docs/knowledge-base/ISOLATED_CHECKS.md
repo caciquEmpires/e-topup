@@ -16,3 +16,20 @@ Le transport de test relie les parseurs HTTP de Node par deux flux en mémoire. 
 - GET `/api/admin/finance/wallets` et `?format=csv` sur le lanceur isolé. Le scénario de validation attribue au seul compte finance les droits dédiés. La réponse agrégée exclut les identifiants personnels et distingue montant initial, crédits, débits, montant attendu, montant constaté et différence. Le signe est constaté moins attendu. Les montants d’entrée doivent être des décimaux exacts au centième maximum.
 - GET `/api/admin/catalog-draft/supply-preview?revision=1` avec la révision effective et la permission de suivi. Relier un même SKU aux références synthétiques DEMO-A et DEMO-B des fournisseurs fixture-a et fixture-b. Vérifier la disponibilité simulée sans modification du prix commercial. Une source manquante ne prouve aucune rupture. Les pages sont limitées à 25 changements, avec au plus 12 pages par source. Les lectures de flux précèdent une nouvelle vérification du brouillon et de la permission.
 - Les autres tests de sécurité restent obligatoires pour la recette générale. Distinguer les doubles de stockage des essais sous Auth et Firestore Emulator. Conserver l’isolation de la base nommée.
+
+## Atelier de contenu local
+
+Sous Node 22.24, créer un nouveau scénario hors du dépôt. Le fichier ne contient que les opérations de démonstration. Ne jamais y placer de données client.
+
+```sh
+node scripts/orders-lot1/studio-local.ts example ../studio-demo.json
+node scripts/orders-lot1/studio-local.ts check ../studio-demo.json
+node scripts/orders-lot1/studio-local.ts preview ../studio-demo.json fr
+node scripts/orders-lot1/studio-local.ts release ../studio-demo.json es
+node scripts/orders-lot1/studio-local.ts modules ../studio-demo.json
+node scripts/orders-lot1/studio-local.ts recovery ../studio-demo.json
+```
+
+Modifier les pages et sections du scénario dans les deux langues. Les cibles de bannière et les menus doivent pointer sur une page existante. Le rang le plus faible vient en premier. Le scénario accepte save, publish, restore avec revision et toggle avec id et enabled. Restore crée un nouveau brouillon. Publish ne concerne que la copie de démonstration. Le noyau et toute dépendance encore requise restent actifs. Le mode recovery utilise une clé éphémère pour un contrôle de restauration immédiat. Ce contrôle ne remplace pas une politique de conservation de clés de production.
+
+Le lanceur isolé propose GET /api/admin/studio avec view=draft, preview, release ou modules et lang=fr ou es. POST attend generation et command. La révision courante et les droits sont relus dans la transaction avec écriture du journal. Les doubles HTTP ont testé publication, révocation et refus de génération obsolète. L’affichage dans le navigateur et la validation sous émulateur restent indépendants.

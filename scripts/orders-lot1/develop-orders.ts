@@ -1,3 +1,5 @@
+import { contentRouter } from '../../src/server/admin/contentRouter.ts';
+import { assets, demoWorkspace, contentPolicy } from './demo-content.ts';
 import { fixtureFinance } from '../../src/server/admin/fixtureRouter.ts';
 import { demoWallets, financePolicy } from './demo-wallets.ts';
 import assert from 'node:assert/strict';
@@ -45,6 +47,11 @@ const readerEmail = await seedAccount(ids.reader);
 const otherEmail = testOnly ? await seedAccount(ids.other) : '';
 const financeEmail = testOnly ? await seedAccount(ids.finance) : '';
 await policy(ids.reader).set(scopePolicy);
+const studio=db.collection('demoContent').doc('studio');
+await db.runTransaction(async tx=>{
+  if (!(await tx.get(studio)).exists) tx.create(studio,demoWorkspace());
+});
+await db.collection('demoContentPolicies').doc(ids.reader).set(contentPolicy(ids.reader));
 const financeGrants = db.collection('demoFinancePolicies');
 if (testOnly) await financeGrants.doc(ids.finance).set(financePolicy(ids.finance));
 const customerWriter = { ...customerGrant, writePreferences: [scopeId], support: [scopeId] };
@@ -126,6 +133,7 @@ app.get('/api/admin/session', async (req, res) => {
     res.sendStatus(identity.email_verified && identity.uid === ids.reader ? 204 : 403);
   } catch { res.sendStatus(401); }
 });
+app.use('/api/admin/studio',contentRouter(auth,db,assets));
 app.use('/api/admin/finance', fixtureFinance(auth, async uid => ({
   policy: (await financeGrants.doc(uid).get()).data() as ReturnType<typeof financePolicy> | undefined,
   statements: demoWallets(),
