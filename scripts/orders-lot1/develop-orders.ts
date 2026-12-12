@@ -1,3 +1,5 @@
+import {hexzChanges} from '../../src/server/catalog/hexzChanges.ts';
+import {hexzDemoBinding,hexzDemoRow} from './demo-hexz.ts';
 import { delegationRouter, effective } from '../../src/server/admin/delegation.ts';
 import { incidentRouter } from '../../src/server/orders/incidentRouter.ts';
 import { createHmac } from 'node:crypto';
@@ -91,7 +93,8 @@ await db.collection('catalogCommercialDrafts').doc(scopeId).set({
     { id: 'demo-market', name: 'R. dominicaine · démo', currencies: ['USD', 'DOP'] },
     { id: 'demo-market-two', name: 'Haïti · démo', currencies: ['HTG', 'USD'] },
   ],
-  suppliers: [{ id: 'fixture-a', name: 'Fournisseur A · démo' }, { id: 'fixture-b', name: 'Fournisseur B · démo' }],
+  suppliers: [{ id: 'fixture-a', name: 'Fournisseur A · démo' }, { id: 'fixture-b', name: 'Fournisseur B · démo' },
+    {id:'fixture-hexz',name:'HEXZ · démo'}],
   categories: [{ id: 'games', name: 'Recharges de jeux' }, { id: 'cards', name: 'Cartes cadeaux' }],
   brands: [{ id: 'demo-brand', name: 'Marque de démonstration' }],
   products: testOnly ? [{
@@ -180,6 +183,10 @@ app.use('/api/admin/delegations',delegationRouter(auth,db));
 app.use('/api/admin/incidents',incidentRouter(auth,db));
 app.use('/api/admin/orders', createOrdersRouter(auth, store, signingKey));
 app.use('/api/admin/catalog-draft', createCatalogDraftRouter(auth, db, async (id,cursor,limit) => {
+  if (id==='fixture-hexz') {
+    if (cursor) throw Error('Curseur inattendu');
+    return {changes:hexzChanges([hexzDemoRow],[hexzDemoBinding]),next:null};
+  }
   const page = await db.collection('demoSupplyFeeds').doc(id).collection('pages').doc(cursor ?? 'first').get();
   if (!page.exists || !Array.isArray(page.get('changes')) || page.get('changes').length > limit) {
     throw Error('Page de démonstration indisponible');

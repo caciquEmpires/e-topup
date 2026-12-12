@@ -71,3 +71,29 @@ test('two simultaneous loyalty conversions reject the stale snapshot', async () 
   assert.equal(rows.get('clientWallets/demo_USD').balance, 12);
   assert.equal([...rows.keys()].filter(k => k.startsWith('clientLedger/')).length, 1);
 });
+
+test('legacy manual refund and conversion ledger reconcile into a private immutable CSV projection',async()=>{
+  const {walletReport}=await import('../../src/server/admin/walletReport.ts');
+  const {rows,order,refund,convert}=fixture();
+  await refund(order);
+  await convert({uid:'demo',currency:'USD',currentWalletBalance:17,currentCurrencyLoyaltyPoints:100,pointsToRedeem:50});
+  const scope={entity:'demo-entity',market:'demo-market',currency:'USD',region:'demo-global'};
+  const actor={uid:'fixture',version:1};
+  const policy={...actor,revoked:false,grants:['wallets.reconcile','finance.export'].map(action=>({
+    action,scope,effect:'allow'
+  }))};
+  const entries=[...rows].filter(([path])=>path.startsWith('clientLedger/'))
+    .map(([path,value])=>({...value,id:path.split('/')[1]}));
+  assert.equal(entries.length,2);
+  const statement={scope,opening:10,previousTxId:'',complete:true,entries,
+    wallet:{...rows.get('clientWallets/demo_USD'),id:'demo_USD'}};
+  const before=structuredClone(statement);
+  const report=walletReport(actor,policy,[statement],false,100);
+  assert.equal(report[0].status,'matched',JSON.stringify(report));
+  const csv=walletReport(actor,policy,[statement],true,100);
+  assert.ok(csv.includes('USD,10.00,9.00,0.00,19.00,19.00,0.00,matched,'));
+  assert.doesNotMatch(csv,/demo|order1|R1|fixture/);
+  assert.deepEqual(statement,before);
+  statement.entries.reverse();
+  assert.equal(walletReport(actor,policy,[statement],false,100)[0].status,'review');
+});

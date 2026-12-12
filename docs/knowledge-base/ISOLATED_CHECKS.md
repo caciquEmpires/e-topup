@@ -78,3 +78,9 @@ node -r ./scripts/orders-lot1/loopback-only.cjs -r ./scripts/orders-lot1/http-me
 Compléter par le moteur embarqué décrit plus haut. Pour une reprise après interruption, rejouer la suite entière. Un journal incomplet ne permet aucune validation.
 
 Le lanceur isolé prépare demo-sale pendant 24 heures à sa création. GET /api/admin/studio?view=modules expose les dépendances. Le POST sur /api/admin/campaigns/demo-sale accepte uniquement un objet avec target égal à demo-yes ou demo-no dans le jeu initial. GET sur la même route lit les compteurs. Les simulations sont uniques par campagne et cible. Aucune relance du lanceur ne renouvelle le quota, le consentement ou la date. Les permissions campaigns.simulate et notifications.simulate sont conjointes. audit.read est requis pour les statistiques. Les tests remplacent le stockage par un double transactionnel sérialisé.
+
+## Surveillance et rapprochement
+
+Dans le lanceur de démonstration, associer DEMO-BASIC à REMOTE-A chez fixture-hexz. Le coût de la source est une donnée de contrôle privée. Le prix de vente appartient au brouillon. Des valeurs explicites sont exigées avant normalisation, car l’affichage historique peut compléter un stock ou une région absente. Pour un contrôle multi-source, utiliser également DEMO-B de fixture-b. Après supply-sync, GET /api/admin/catalog-draft/supply-monitor?revision=1 avec la révision courante fournit la génération, les incidents actifs et les rétablissements. Quand stale est vrai, aucune santé courante ni reprise ne doit être déduite des incidents conservés.
+
+Le scénario de finance.test.mjs réutilise les fonctions transactionnelles historiques avec stockage et calcul de conversion synthétiques. Il contrôle le passage des écritures au rapport, la confidentialité CSV et la détection d’une permutation. Il ne valide aucun taux commercial, virement ni remboursement réel.

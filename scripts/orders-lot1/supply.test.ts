@@ -1,3 +1,5 @@
+import {hexzChanges} from '../../src/server/catalog/hexzChanges.ts';
+import {hexzDemoBinding,hexzDemoRow} from './demo-hexz.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { supplyPreview } from '../../src/server/catalog/supplyPreview.ts';
@@ -40,4 +42,30 @@ test('stale revisions and orphan references fail before any supplier call',async
   await assert.rejects(supplyPreview(catalog,3,feed));
   await assert.rejects(supplyPreview({...catalog,suppliers:[]},4,feed));
   assert.equal(calls,0);
+});
+
+test('legacy HEXZ normalization requires explicit region, provider SKU, cost and unambiguous stock',async()=>{
+  const binding={...hexzDemoBinding,reference:'private-1',sku:'X'};
+  const row={...hexzDemoRow,product_id:'private-1'};
+  const matching={product_id:row.product_id,available_stock:row.available_stock,in_stock:true};
+  const raw={...row,stock_by_region:{[row.region]:matching}};
+  for (const change of [{price:'4.26'},{price:undefined},{currency:undefined},{name:''},
+      {section:null},{status:'inactive'},{region:'GLOBAL'},{region:undefined},{region:'one'},
+      {sku:'X'},{in_stock:undefined},{available_stock:null},{available_stock:0},{min_quantity:2},
+      {stock_by_region:{other:matching}},{stock_by_region:{[row.region]:{...matching,product_id:'other'}}}]) {
+    assert.throws(()=>hexzChanges([{...raw,...change}],[binding]));
+  }
+  assert.throws(()=>hexzChanges([raw,raw],[binding]));
+  assert.throws(()=>hexzChanges([raw],[binding,binding]));
+  assert.throws(()=>hexzChanges(Array(26).fill(raw),[binding]));
+  assert.equal(hexzChanges([{...row,in_stock:false,available_stock:0}],[binding])[0].available,false);
+  const preview=(sku:string)=>supplyPreview(catalog,4,async id=>({
+    changes:id==='a'?hexzChanges([raw],[{...binding,sku}]):[{reference:'private-2',available:false}],
+    next:null
+  }));
+  const result=await preview('X');
+  assert.deepEqual(result.offers.slice(0,2).map(o=>[o.marketId,o.currency,o.price,o.availability]),
+    [['one','USD','12.60','available'],['two','HTG','800','available']]);
+  assert.doesNotMatch(JSON.stringify(result),/private-|DEMO-CARD|4\.2500/);
+  assert.equal((await preview('Y')).offers[0].availability,'unknown');
 });

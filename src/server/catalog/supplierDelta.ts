@@ -1,6 +1,6 @@
 import type { SupplierLink } from './catalogDraft.ts';
 
-type Change = { reference: string; available: boolean };
+type Change = { expectedSku?:string; reference: string; available: boolean };
 type Feed = { changes: Change[]; next: string | null };
 type ReadPage = (supplierId: string, after: string | null, limit: number) => Promise<Feed>;
 
@@ -30,7 +30,7 @@ export async function syncSupplierPage(links: readonly SupplierLink[], state: Sy
   const seen = new Set<string>();
   for (const change of page.changes) {
     const sku = refs.get(change.reference);
-    if (!sku || seen.has(sku) || typeof change.available !== 'boolean') throw new Error('Invalid supplier delta');
+    if (!sku || (change.expectedSku!==undefined && change.expectedSku!==sku) || seen.has(sku) || typeof change.available !== 'boolean') throw new Error('Invalid supplier delta');
     seen.add(sku);
     availability.set(sku, change.available);
   }

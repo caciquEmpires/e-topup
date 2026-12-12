@@ -19,3 +19,5 @@ Atelier CMS et contrôle de restauration disponibles en local. M1, M4 et A3 vali
 Le moteur Firestore fonctionne en mémoire sans socket. Voir QA-02 et SEC-01 pour les limites et la suite de la recette.
 
 Le registre des neuf modules et ses effets sur le CMS et les campagnes sont validés en environnement isolé. E1 porte la progression à 8/24. Reprendre le dernier HEAD distant vérifié de develop en suivant la [recette de reprise](knowledge-base/ISOLATED_CHECKS.md). Ne jamais déduire une progression du seul déclenchement d’une tâche.
+
+C5 et C8 validés sur fixtures après E1, soit 10/24. Le connecteur HEXZ ne reçoit que des réponses synthétiques. Le rapprochement historique utilise exclusivement des doubles.

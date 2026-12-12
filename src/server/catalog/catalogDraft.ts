@@ -1,3 +1,5 @@
+import {supplierAlerts} from './supplierAlerts.ts';
+import {createHash} from 'node:crypto';
 import { supplyPreview } from './supplyPreview.ts';
 import { Router, json, type Response } from 'express';
 import type { Firestore } from 'firebase-admin/firestore';
@@ -208,6 +210,7 @@ export function createCatalogDraftRouter(auth: Auth, db: Firestore, feed?: Param
   if (feed) {
     const observation = db.collection('catalogFixtureSupply').doc(draftRef.id);
     const lifetime = 60_000;
+    const fingerprint=(draft:CatalogDraft)=>createHash('sha256').update(JSON.stringify(draft)).digest('hex');
     const inspect = async (tx: FirebaseFirestore.Transaction, uid: string, revision: number, write: boolean) => {
       const [access,source,last] = await tx.getAll(grant(uid),draftRef,observation);
       requireAccess(access,'read');
@@ -235,9 +238,27 @@ export function createCatalogDraftRouter(auth: Auth, db: Firestore, feed?: Param
           if (JSON.stringify(draft)!==JSON.stringify(initial.draft) || !Number.isSafeInteger(generation) ||
               generation !== (last.exists ? last.get('generation') + 1 : 1) ||
               Date.now()<observedAt || Date.now()>=expiresAt) throw new CatalogError(409,'Observation obsolète');
-          tx.set(observation,{revision,generation,observedAt,expiresAt,available,health:preview.health});
+          const digest=fingerprint(draft);
+          const previous=last.get('fingerprint')===digest?last.get('incidents')?.alerts??[]:[];
+          const incidents=supplierAlerts(preview.health,previous,generation);
+          tx.set(observation,{fingerprint:digest,revision,generation,observedAt,expiresAt,available,health:preview.health,incidents});
         });
         res.json({revision,generation,expiresAt,health:preview.health});
+      } catch (error) { fail(error,res); }
+    });
+    router.get('/supply-monitor',async (req,res)=>{
+      try {
+        const revision=req.query.revision;
+        if (typeof revision!=='string'||!/^\d{1,12}$/.test(revision)) throw new CatalogError(400,'Révision invalide');
+        const {draft,last}=await db.runTransaction(tx=>inspect(tx,res.locals.uid,Number(revision),false),{readOnly:true});
+        if (!last.exists || last.get('fingerprint')!==fingerprint(draft)) throw new CatalogError(409,'Synchronisation requise');
+        const now=Date.now();
+        const observedAt=last.get('observedAt');
+        const stale=!Number.isSafeInteger(observedAt)||observedAt>now||observedAt+lifetime<=now||
+          last.get('expiresAt')!==observedAt+lifetime;
+        const {alerts,recovered}=last.get('incidents');
+        res.json({generation:last.get('generation'),stale,alerts,recovered:stale?[]:recovered,
+          health:stale?[]:last.get('health')});
       } catch (error) { fail(error,res); }
     });
     router.get('/supply-offer',async (req,res) => {
@@ -251,7 +272,7 @@ export function createCatalogDraftRouter(auth: Auth, db: Firestore, feed?: Param
         const at = last.get('observedAt');
         const available = last.get('available');
         if (!Number.isSafeInteger(at)||at>now||now>=at+lifetime||last.get('expiresAt')!==at+lifetime||
-            last.get('revision')!==draft.revision||!Array.isArray(available)||!available.includes(sku)) {
+            last.get('revision')!==draft.revision||last.get('fingerprint')!==fingerprint(draft)||!Array.isArray(available)||!available.includes(sku)) {
           throw new CatalogError(409,'Disponibilité à confirmer');
         }
         const markets = draft.markets.filter(m=>m.id===marketId && m.currencies.some(c=>c===currency));

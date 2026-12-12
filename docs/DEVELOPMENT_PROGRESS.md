@@ -1,10 +1,10 @@
 # Progression E-TOPUP Development Mode 2.0
 
-**33,3 % · 8 jalons validés sur 24**
+**41,7 % · 10 jalons validés sur 24**
 
 Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point lorsque son critère est utilisable et vérifié en environnement isolé. Les travaux conçus, développés ou intégrés sans validation restent à zéro. Les simulations sont signalées. La livraison production constitue une décision ultérieure distincte.
 
-**En cours · 15 jalons**. F1–F4, C2–C3, C5, C8, M2–M3, E2–E4 et A1–A2. A4 reste planifié.
+**En cours · 13 jalons**. F1–F4, C2–C3, M2–M3, E2–E4 et A1–A2. A4 reste planifié.
 
 | Phase | Jalons et critère principal | État |
 | --- | --- | --- |
@@ -16,10 +16,10 @@ Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point 
 | 2 · Commerce | C2 Création/OCR, preuve, suivi, reçu et historique | Parcours historiques consolidés. Contexte checkout serveur et finalisation idempotente développés sur fixtures. Preuve signée et reçu privé non fiscal sur doubles. Raccordement OCR, historique et affichage à poursuivre. |
 | 2 · Commerce | C3 Incidents, notifications, automation et remboursement approuvé | Conflits dédupliqués et transitions testées. Pas de remboursement déclenché. Traitement différé et approbation renforcée à intégrer. |
 | 2 · Commerce | C4 Catalogue commercial, variantes, catégories et marques | **Validé sur fixtures**. Produits, variantes, référentiels et offres multi-marchés avec validation et droits distincts de publication. Aperçu d’une révision immuable. |
-| 2 · Commerce | C5 Synchronisation, sources multiples, prix et disponibilité | **En cours**. Associations privées de plusieurs fournisseurs à un SKU. Aperçu privé multi-source testé. Observation privée versionnée et offre exacte vérifiées. Adaptation du connecteur historique en attente. |
+| 2 · Commerce | C5 Synchronisation, sources multiples, prix et disponibilité | **Validé sur fixtures**. Adaptateur du catalogue HEXZ historique, associations multi-sources, stocks versionnés et prix par marché et devise. |
 | 2 · Commerce | C6 Comptes clients, historique, préférences et assistance | **Validé sur fixtures**. Profils et historique paginés, préférences de langue et thème, ouverture et clôture de dossiers d’assistance locaux. |
 | 2 · Commerce | C7 Portefeuilles et rapprochements par devise | **Validé sur fixtures**. Rapprochement par portefeuille en HTG, DOP et USD, chaîne des écritures, écart et rapport privé contrôlés sur API Express. |
-| 2 · Commerce | C8 Finance, export et surveillance fournisseur | Export CSV et surveillance par fournisseur exercés sur données synthétiques. Alertes et intégration historique à recetter. |
+| 2 · Commerce | C8 Finance, export et surveillance fournisseur | **Validé sur fixtures**. Rapprochement des écritures historiques, export CSV et incidents fournisseur avec rétablissement. |
 | 3 · CMS | M1 Pages, sections et contenus localisés | **Validé sur fixtures**. Pages et sections en français et espagnol avec validation des liens, médias et textes. |
 | 3 · CMS | M2 Menus, navigation et priorisation commerciale | Ordre et liens vérifiés sur API. Navigation dans la boutique à recetter. |
 | 3 · CMS | M3 Médias, bannières et thèmes de boutique | Thèmes clair et sombre et bannière locale en liste autorisée. Bibliothèque de médias et conformité visuelle à poursuivre. |
@@ -67,9 +67,9 @@ Le **développement** compte les critères livrés en code ou en configuration l
 | F3 | D indicateurs du tableau de bord. D recherche d’outils. — états et calculs vérifiés sur des volumes et droits représentatifs. | 2/3 | 0/3 |
 | F4 | V interface admin mobile. D intégration des routes Boutique et Marchand historiques. — recette responsive des deux parcours de bout en bout. | 2/3 | 1/3 |
 | C2 | D saisie et OCR historiques raccordés. V contexte commercial et finalisation idempotente. D suivi et historique de la commande. — preuve de paiement corrélée. — reçu disponible dans la nouvelle fiche. | 3/5 | 1/5 |
-| C5 | V plusieurs références fournisseur associables à un SKU, sans modifier son prix. D connecteur fournisseur historique. V synchronisation contrôlée sur doubles. V offre disponible et prix exact par marché et devise sur fixtures. | 4/4 | 3/4 |
+| C5 | V plusieurs références fournisseur associables à un SKU, sans modifier son prix. V connecteur historique sur double. V synchronisation contrôlée sur doubles. V offre disponible et prix exact par marché et devise sur fixtures. | 4/4 | 4/4 |
 | C7 | D vues clients et soldes par devise. D séparation des portefeuilles et cartes. — rapprochement et vérification des opérations par devise. | 2/3 | 0/3 |
-| C8 | D fondations financières et fournisseur historiques. — exports et rapprochements vérifiés. — surveillance fournisseur avec incidents et disponibilité simulés. | 1/3 | 0/3 |
+| C8 | V fondations financières et fournisseur historiques. V exports et rapprochements vérifiés. V surveillance fournisseur avec incidents et disponibilité simulés. | 3/3 | 3/3 |
 | E2 | V scénarios Stripe existants sur doubles de paiement. — PayPal sur doubles. — autres connecteurs configurables et testés. | 1/3 | 1/3 |
 | E3 | D promotions et coupons historiques accessibles. — campagnes intégrées. — parcours promotionnel cohérent, vérifié de bout en bout. | 1/3 | 0/3 |
 | A1 | V droits distincts Commandes, Catalogue et Clients sur fixtures. D gestion des périmètres dans le modèle serveur. — administration transverse des rôles et des refus avec recette. | 2/3 | 1/3 |
@@ -142,3 +142,9 @@ E1 validé sur fixtures. Les tests studio.test.ts et campaign.test.ts exercent l
 E3 et E4. Le montant provient du profil synthétique. Le calcul historique produit une remise simulée de 125 centimes sur 1 250. Deux demandes sur le double sérialisé ne consomment qu’une unité de quota. Un refus de consentement ne consomme rien. Aucune utilisation de coupon, commande ou communication externe.
 
 141 tests Node réussis, TypeScript sans erreur, 89 contrôles des règles sur moteur embarqué (78 refus, 6 succès et 5 absences autorisées). Les événements de campagne et les audiences sont privés.
+
+## 11 décembre 2026 — C5 et C8 validés sur fixtures
+
+C5. Le normaliseur historique HEXZ est utilisé sur une page synthétique. Les contrôles de région produit, référence, section, devise fournisseur, coût et disponibilité précèdent toute sélection commerciale. Les épreuves de supply.test.ts et http-access.test.ts couvrent les sources concurrentes, les pages, les prix de vente en USD et HTG, la révocation, la péremption et un brouillon modifié à révision constante.
+
+C8. Les écritures issues des fonctions historiques de remboursement et de conversion sur double sont rapprochées puis exportées. Le solde passe de 10 à 19 USD fictifs. Une inversion d’ordre déclenche la revue. Les essais wallets.test.ts portent sur trois devises et les droits d’export. Le suivi fournisseur consolide deux erreurs successives, distingue une observation expirée et signale une seule fois le rétablissement. Aucun fournisseur externe ni flux financier réel.
