@@ -139,7 +139,7 @@ for (let i = 1; i <= 30; i++) {
   fixtureOrders.push(order);
 }
 
-if (testOnly) {
+if (testOnly || process.argv.includes('--receipt-demo')) {
   const key = randomBytes(32);
   const entry = published[1];
   const raw = Buffer.from(JSON.stringify({ mode:'test',provider:'stripe-double',eventId:'fixture-'+entry.version,
@@ -148,7 +148,7 @@ if (testOnly) {
   const signature = createHmac('sha256',key).update(raw).digest('hex');
   assert.equal(await recordFixtureProof(db,raw,signature,key),'confirmed');
   assert.equal(await recordFixtureProof(db,raw,signature,key),'replay');
-  await db.collection('demoIncidentPolicies').doc(ids.reader).set({
+  if (testOnly) await db.collection('demoIncidentPolicies').doc(ids.reader).set({
     uid:ids.reader,version:1,revoked:false,grants:[{action:'incidents.manage',effect:'allow',
       scope:{entity:'demo-entity',market:'demo-market',region:'demo-global',currency:'USD'}}],
   });
@@ -156,8 +156,11 @@ if (testOnly) {
   await policy(ids.reader).set(withDocuments);
   const detail = await store.detail(ids.reader,scopeId,entry.id);
   assert.equal(detail?.receipt?.kind,'demo-non-fiscal');
-  await policy(ids.reader).set(scopePolicy);
-  assert.equal((await store.detail(ids.reader,scopeId,entry.id))?.receipt,null);
+  assert.deepEqual(detail?.history.map(step=>step.kind),['created','published','confirmed']);
+  if (testOnly) {
+    await policy(ids.reader).set(scopePolicy);
+    assert.equal((await store.detail(ids.reader,scopeId,entry.id))?.receipt,null);
+  }
 }
 const app = express();
 const signingKey = randomBytes(32);

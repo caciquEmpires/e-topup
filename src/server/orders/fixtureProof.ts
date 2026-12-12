@@ -50,6 +50,8 @@ export async function recordFixtureProof(db:Firestore,raw:Buffer,signature:strin
       throw Error('Preuve incompatible');
     const code=receiptCode(eventKey,e.orderId,e.version);
     if (previous.exists && source.get('proofVersion')===e.version &&
+        source.get('confirmedAt')===issued.get('at') && source.get('confirmedMinor')===e.amountMinor &&
+        source.get('confirmedCurrency')===e.currency &&
         issued.get('code')===code && issued.get('kind')==='demo-non-fiscal' &&
         previous.get('at')===issued.get('at') && previous.get('fingerprint')===fingerprint &&
         previous.get('orderId')===e.orderId && claimed.get('orderId')===e.orderId &&
@@ -72,7 +74,7 @@ export async function recordFixtureProof(db:Firestore,raw:Buffer,signature:strin
     tx.create(payment,{orderId:e.orderId,eventKey});
     tx.create(receipt,{eventKey,version:e.version,scope:e.scope,code,at,
       amountMinor:e.amountMinor,currency:e.currency,kind:'demo-non-fiscal'});
-    tx.update(row,{proofVersion:e.version});
+    tx.update(row,{proofVersion:e.version,confirmedAt:at,confirmedMinor:e.amountMinor,confirmedCurrency:e.currency});
     tx.create(db.collection('ordersCommercialAudit').doc(code),{
       id:e.orderId,version:e.version,action:'payment-proof',recordedAt:new Date()});
     return 'confirmed';

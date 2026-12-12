@@ -154,8 +154,10 @@ export function createOrdersStore(db: Firestore) {
         transaction.delete(oldScope.collection('rows').doc(id));
         transaction.set(oldScope, { version }, { merge: true });
       }
+      const publishedAt = new Date();
       transaction.set(registry, { ...proof, evidenceId, version, state: 'verified' });
       transaction.set(scope.collection('rows').doc(id), {
+        publishedAt: publishedAt.toISOString(),
         source: order.source, scopeId: order.scopeId, createdAt, dateUnknown: createdAt === null,
         customerId,
         reference: normalizedReference(order.reference), total: money(order.total),
@@ -164,7 +166,7 @@ export function createOrdersStore(db: Firestore) {
       });
       transaction.set(scope, { version, entityId: proof.entityId, marketId: proof.marketId }, { merge: true });
       transaction.create(db.collection(collection.audit).doc(version), {
-        id, oldVersion: expectedVersion, version, action: 'publish', evidenceId, recordedAt: new Date(),
+        id, oldVersion: expectedVersion, version, action: 'publish', evidenceId, recordedAt: publishedAt,
       });
       return { id, version };
   }
@@ -314,7 +316,26 @@ export function createOrdersStore(db: Firestore) {
       const finance = !policy.denyFinanceScopes.includes('*') && !policy.denyFinanceScopes.includes(scopeId) &&
         (policy.finance.includes(scopeId) || policy.finance.includes('*'));
       const version = order.get('proofVersion');
-      const verified = validId(version) && row.declaredPayment === 'paid';
+      const history: { kind: 'created' | 'published' | 'confirmed'; at: string }[] = [];
+      const createdAt = isoDate(row.createdAt);
+      const publishedAt = isoDate(order.get('publishedAt'));
+      if (createdAt) history.push({ kind: 'created', at: createdAt });
+      if (publishedAt) history.push({ kind: 'published', at: publishedAt });
+      const confirmedAt = isoDate(order.get('confirmedAt'));
+      let verified = false;
+      if (validId(version) && row.declaredPayment === 'paid' && row.source === 'client') {
+        const link = await transaction.get(db.collection(collection.registry).doc(id));
+        if (link.get('state') !== 'verified' || link.get('verified') !== true ||
+            link.get('version') !== version || link.get('scopeId') !== scopeId ||
+            link.get('kind') !== 'server-checkout' || link.get('source') !== 'client' ||
+            !validId(link.get('customerId')) || link.get('customerId') !== order.get('customerId')) return null;
+        const total = money(row.total);
+        const amount = minor(total);
+        verified = !!confirmedAt && !!total && !!amount && amount !== '0' &&
+          order.get('confirmedMinor') === amount && order.get('confirmedCurrency') === total.currency;
+        if (verified && confirmedAt) history.push({ kind: 'confirmed', at: confirmedAt });
+      }
+      history.sort((a,b) => a.at.localeCompare(b.at));
       let receipt = null;
       if (verified && Array.isArray(policy.documents) && Array.isArray(policy.denyDocuments) &&
           policy.documents.includes(scopeId) && !policy.denyDocuments.includes('*') && !policy.denyDocuments.includes(scopeId)) {
@@ -323,14 +344,14 @@ export function createOrdersStore(db: Firestore) {
         const eventKey = issue.get('eventKey');
         const amountMinor = minor(total);
         if (total && amountMinor && amountMinor !== '0' && issue.get('amountMinor') === amountMinor &&
-            issue.get('currency') === total.currency && isoDate(issue.get('at')) &&
+            issue.get('currency') === total.currency && issue.get('at') === confirmedAt &&
             validOrderId(eventKey) && issue.get('code') === receiptCode(eventKey, id, version) &&
             issue.get('scope') === scopeId && issue.get('version') === version &&
             issue.get('kind') === 'demo-non-fiscal' && validOrderId(issue.get('code'))) {
           receipt = { code: issue.get('code'), issuedAt: issue.get('at'), kind: 'demo-non-fiscal', total };
         }
       }
-      return { ...publicRow(id, row), paymentEvidence: verified ? 'fixture-confirmed' : 'unverified',
+      return { ...publicRow(id, row), history, paymentEvidence: verified ? 'fixture-confirmed' : 'unverified',
         finance: finance ? { cost: null } : undefined, receipt };
     }, { readOnly: true });
   }

@@ -90,3 +90,59 @@ test('review conflict on Express with explicit denials, verified resolution and 
     assert.equal((await read()).status,404);
   }finally{server.close(()=>{});}
 });
+
+test('detail history is bounded to the current projection and hides revoked or transferred evidence',async()=>{
+  const {rows,send,detail}=fixture();
+  assert.deepEqual((await detail())?.history.map(x=>x.kind),['created','published']);
+  await send();
+  const view=await detail();
+  assert.deepEqual(view?.history.map(x=>x.kind),['created','published','confirmed']);
+  assert.equal(view?.history.at(-1)?.at,view?.receipt?.issuedAt);
+  assert.doesNotMatch(JSON.stringify(view?.history),/checkout|customer|eventKey|scopeId|paymentId/);
+  rows.set(grant,{...policy,denyDocuments:['demo']});
+  assert.equal((await detail())?.receipt,null);
+  assert.equal((await detail())?.paymentEvidence,'fixture-confirmed');
+  rows.set(grant,policy);
+  const registry='ordersCommercialRegistry/'+event.orderId;
+  const binding=rows.get(registry)!;
+  for(const change of [{version:'v2'},{scopeId:'other'},{customerId:'other'},{state:'revoked'}]){
+    rows.set(registry,{...binding,...change});
+    assert.equal(await detail(),null);
+  }
+  rows.set(registry,binding);
+  rows.get(orderPath)!.total={amount:'12.01',currency:'USD'};
+  assert.equal((await detail())?.paymentEvidence,'unverified');
+  assert.equal((await detail())?.receipt,null);
+  assert.deepEqual((await detail())?.history.map(x=>x.kind),['created','published']);
+});
+
+import {createOrdersRouter,createOrdersStore} from '../../src/server/orders/readOrders.ts';
+import {randomBytes} from 'node:crypto';
+
+test('Express returns a private history and receipt only for the current rights and scope',async()=>{
+  const {db,send,rows}=fixture();
+  await send();
+  const auth={verifyIdToken:async()=>({uid:'reader',email_verified:true})} as unknown as Auth;
+  const app=express();
+  app.use(createOrdersRouter(auth,createOrdersStore(db),randomBytes(32)));
+  const server=app.listen(0,'127.0.0.1',()=>{});
+  try {
+    const addr=server.address();assert.ok(addr&&typeof addr!=='string');
+    const url='http://127.0.0.1:'+addr.port+'/'+event.orderId+'?scope=';
+    const read=(scope='demo')=>fetch(url+scope,{headers:{authorization:'Bearer fixture'}});
+    assert.equal((await fetch(url+'demo')).status,401);
+    assert.equal((await read('other')).status,404);
+    const response=await read();
+    assert.equal(response.headers.get('cache-control'),'no-store');
+    const data=await response.json();
+    assert.equal(data.history.length,3);
+    assert.equal(data.receipt.kind,'demo-non-fiscal');
+    assert.doesNotMatch(JSON.stringify(data),/customerId|evidenceId|proofVersion|eventKey|paymentId/);
+    rows.set(grant,{...policy,documents:[]});
+    const hidden=await (await read()).json();
+    assert.equal(hidden.receipt,null);
+    assert.ok(!JSON.stringify(hidden).includes(data.receipt.code));
+    rows.set(grant,{...policy,denyScopes:['demo']});
+    assert.equal((await read()).status,404);
+  } finally {server.close(()=>{});}
+});

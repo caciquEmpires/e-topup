@@ -13,7 +13,15 @@ type Order = {
   delivery: keyof typeof deliveries;
 };
 type Page = { orders: Order[]; next: string | null };
-type Detail = Order & { finance?: { cost: null }; receipt: null };
+const milestones = { created: 'Création', published: 'Rattachement commercial', confirmed: 'Paiement confirmé en simulation' };
+type Detail = Omit<Order, 'paymentEvidence'> & {
+  paymentEvidence: 'unverified' | 'fixture-confirmed';
+  finance?: { cost: null };
+  history: { kind: keyof typeof milestones; at: string }[];
+  receipt: { kind: 'demo-non-fiscal'; code: string; issuedAt: string; total: NonNullable<Order['total']> } | null;
+};
+const timestamp = new Intl.DateTimeFormat('fr', {dateStyle:'medium', timeStyle:'medium', timeZone:'UTC'});
+const instant = (iso:string) => <time dateTime={iso}>{timestamp.format(new Date(iso))} UTC</time>;
 const emptyFilters = { reference: '', from: '', to: '', payment: '', delivery: '' };
 
 const moneyLabel = (total: Order['total']) => total ? total.amount + ' ' + total.currency : 'Montant indisponible';
@@ -41,6 +49,7 @@ export default function OrdersReadView({ user, scope }: { user: User; scope: str
   const [page, setPage] = useState<Page | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState('');
+  const [selectedRetry, setSelectedRetry] = useState(0);
   const [retry, setRetry] = useState(0);
   const detailHeading = useRef<HTMLHeadingElement>(null);
   const rowButtons = useRef(new Map<string, HTMLButtonElement>());
@@ -64,15 +73,26 @@ export default function OrdersReadView({ user, scope }: { user: User; scope: str
     setError('');
     const query = new URLSearchParams({ scope });
     void read<Detail>(user, '/api/admin/orders/' + selected + '?' + query, controller.signal)
-      .then(result => { if (!controller.signal.aborted) setDetail(result); })
+      .then(result => {
+        if (controller.signal.aborted) return;
+        if (result.id !== selected) throw new Error('Fiche incohérente');
+        setDetail(result);
+      })
       .catch((failure: Error) => { if (!controller.signal.aborted) setError(failure.message); });
     return () => controller.abort();
-  }, [user, scope, selected, retry]);
+  }, [user, scope, selected, retry, selectedRetry]);
 
-  useEffect(() => { if (detail) detailHeading.current?.focus(); }, [detail]);
+  useEffect(() => {
+    if (selected && (detail || error)) detailHeading.current?.focus();
+  }, [selected, detail, error]);
 
   function closeDetail() {
     const id = selected;
+    if (error) {
+      setPage(null);
+      setPositions(['']);
+      setRetry(n => n + 1);
+    }
     setSelected(null);
     setDetail(null);
     setError('');
@@ -88,18 +108,31 @@ export default function OrdersReadView({ user, scope }: { user: User; scope: str
   }}>
     <p className="crumb">Administration / Commandes</p>
     <h1 ref={detailHeading} tabIndex={-1}>Fiche commande</h1>
-    <button className="btn" onClick={closeDetail}>Retour aux commandes</button>
+    <div className="orders-heading">
+      <button className="btn" onClick={closeDetail}>Retour aux commandes</button>
+      {detail && <button className="btn" onClick={() => { setDetail(null); setSelectedRetry(n => n + 1); }}>Actualiser la fiche</button>}
+    </div>
     {status}
     {!detail && !error && <p role="status">Chargement de la fiche…</p>}
     {detail && <div className="orders-detail">
       <section className="panel orders-summary"><h2>Résumé · {detail.reference}</h2>
         <p>{sourceLabel(detail.source)} · {dateLabel(detail.createdAt)}</p></section>
       <section className="panel"><h2>Paiement</h2><p>{payments[detail.declaredPayment]}</p>
-        <p>{moneyLabel(detail.total)} · Preuve serveur non vérifiable</p></section>
+        <p>{moneyLabel(detail.total)} · {detail.paymentEvidence === 'fixture-confirmed'
+          ? 'Preuve vérifiée en simulation' : 'Preuve serveur non vérifiable'}</p></section>
       <section className="panel"><h2>Livraison</h2><p>{deliveries[detail.delivery]}</p>
         <p>{detail.finance ? 'Coût indisponible' : 'Coût masqué'}</p></section>
-      <section className="panel"><h2>Historique</h2><p>Création · {dateLabel(detail.createdAt)}</p></section>
-      <section className="panel"><h2>Reçu</h2><p>Reçu indisponible dans cette vue.</p></section>
+      <section className="panel"><h2>Historique</h2>
+        {!detail.createdAt && <p>Création · Date inconnue</p>}
+        {detail.history.map(step => <p key={step.kind}>{milestones[step.kind]} · {instant(step.at)}</p>)}
+      </section>
+      <section className="panel"><h2>Reçu</h2>
+        {detail.paymentEvidence === 'fixture-confirmed' && detail.receipt?.kind === 'demo-non-fiscal' ? <>
+          <p>Simulation · Reçu non fiscal</p>
+          <p>{moneyLabel(detail.receipt.total)} · {instant(detail.receipt.issuedAt)}</p>
+          <p>Référence · <code style={{overflowWrap:'anywhere'}}>{detail.receipt.code}</code></p>
+        </> : <p>Reçu indisponible dans cette vue.</p>}
+      </section>
     </div>}
   </div>;
 

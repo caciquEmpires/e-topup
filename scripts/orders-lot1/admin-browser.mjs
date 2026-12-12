@@ -1,3 +1,4 @@
+import {fixture,event,grant} from './proof-fixture.ts';
 import { build } from 'esbuild';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -10,7 +11,7 @@ const doubles={
     window.identity=async uid=>{window.user=uid?{uid,getIdToken:async()=>uid}:null;fn(window.user)};
     queueMicrotask(()=>fn(window.user||null));return ()=>{};
   };`,
-  '../../firebase':`export const auth={},db={},signInOrdersDemo=()=>{},signInWithGooglePopup=()=>{},
+  '../../firebase':`export const auth={get currentUser(){return window.user}},db={},signInOrdersDemo=()=>{},signInWithGooglePopup=()=>{},
     signOutUser=async()=>window.identity(null);`,
   'firebase/firestore':`export const collection=(_, ...args)=>args,query=(...args)=>args,
     where=(...args)=>args,sum=x=>x,Timestamp={fromMillis:x=>x};
@@ -19,8 +20,7 @@ const doubles={
   '../../App':`export default function Workspace({workspace}) {
     return <output id="legacy">{workspace.view+':'+(workspace.subTab??'')}</output>;
   }`,
-  '../../ordersDemo':'export const ordersDemo=false;',
-  './OrdersReadView':'export default function Disabled(){throw Error()}',
+  '../../ordersDemo':"export const ordersDemo=location.hash==='#orders';",
   './CatalogDraftView':'export default function Disabled(){throw Error()}',
   './CustomersReadView':'export default function Disabled(){throw Error()}',
 };
@@ -50,6 +50,9 @@ const browser=await chromium.launch({executablePath:process.env.ETOPUP_CHROME_PA
 try {
   const ctx=await browser.newContext({viewport:{width:1440,height:1000},serviceWorkers:'block',colorScheme:'light'});
   const errors=[],sessions=[];
+  const sample=fixture('demo-commerce');
+  const initial=await sample.detail();
+  assert.equal(await sample.send(),'confirmed');
   let status=403;
   await ctx.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url());
@@ -57,6 +60,15 @@ try {
     if(url.pathname==='/api/admin/session'){
       sessions.push(req.headers().authorization);
       return route.fulfill({status,headers:{'cache-control':'no-store'}});
+    }
+    if(url.pathname.startsWith('/api/admin/orders')){
+      assert.equal(req.headers().authorization,'Bearer reader');
+      assert.equal(url.searchParams.get('scope'),'demo-commerce');
+      if(url.pathname==='/api/admin/orders')
+        return route.fulfill({json:{orders:sample.rows.get(grant).denyOrders.includes('*')?[]:[initial],next:null}});
+      assert.equal(url.pathname,'/api/admin/orders/'+event.orderId);
+      const detail=await sample.detail();
+      return detail?route.fulfill({json:detail}):route.fulfill({status:404,json:{error:'Commande indisponible'}});
     }
     const item=resources.get(url.pathname);
     return item?route.fulfill({contentType:item[0],body:Buffer.from(item[1])}):route.abort();
@@ -161,6 +173,52 @@ try {
   await btn('Déconnexion').click();
   await btn('Connexion avec Google').waitFor();
   assert.equal(await page.locator('#admin-layout').count(),0);
+  await page.goto(origin+'/admin?demo=1#orders');
+  await btn('Ouvrir la session locale').waitFor();
+  await sign('reader');
+  const row=btn('DEMO-02');
+  await row.click();
+  const receipt=page.locator('.orders-detail code');
+  await receipt.waitFor();
+  assert.equal(await receipt.innerText(),(await sample.detail()).receipt.code);
+  assert.equal(await page.locator('.orders-detail section').count(),5);
+  assert.equal(await page.locator('.orders-detail time').count(),4);
+  assert.match(await page.locator('.orders-detail').innerText(),/Preuve vérifiée en simulation/);
+  assert.equal(await page.evaluate(()=>document.activeElement.tagName),'H1');
+  for(const theme of ['light','dark']){
+    if(await page.locator('.admin-center').getAttribute('data-theme')!==theme)
+      await btn('Basculer le thème').click();
+    for(const width of [1440,768,390,320]){
+      await page.setViewportSize({width,height:1000});
+      await ref.setViewportSize({width,height:1000});
+      await ref.goto(origin+'/dashboard.html');
+      const actual=await measure(page),reference=await measure(ref);
+      assert.ok(actual.overflow<=0,JSON.stringify({width,theme,actual}));
+      assert.equal(actual.heading[0],reference.heading[0]);
+      assert.ok(await receipt.evaluate(el=>el.closest('section').scrollWidth<=el.closest('section').clientWidth));
+      if(process.env.ETOPUP_CAPTURE_DIR)
+        await page.screenshot({path:resolve(process.env.ETOPUP_CAPTURE_DIR,theme+'-'+width+'.png'),fullPage:true});
+    }
+  }
+  await btn('Retour aux commandes').focus();
+  await page.keyboard.press('Escape');
+  await row.waitFor();
+  await page.waitForFunction(()=>document.activeElement?.textContent==='DEMO-02');
+  await page.keyboard.press('Enter');
+  await receipt.waitFor();
+  const rights=sample.rows.get(grant);
+  sample.rows.set(grant,{...rights,denyDocuments:['*']});
+  await btn('Actualiser la fiche').click();
+  await page.getByText('Reçu indisponible dans cette vue.').waitFor();
+  assert.equal(await receipt.count(),0);
+  sample.rows.set(grant,{...rights,denyOrders:['*']});
+  await btn('Actualiser la fiche').click();
+  await page.getByRole('alert').waitFor();
+  assert.equal(await page.locator('.orders-detail').count(),0);
+  await page.keyboard.press('Escape');
+  await page.getByText('Aucune commande sur cette page.').waitFor();
+  assert.equal(await row.count(),0);
+  console.log('PASS order, receipt, history, permission changes, focus and 8 layouts');
   assert.deepEqual(errors,[]);
   console.log('PASS layouts, filters, keyboard, wallet and logout');
 } finally {await browser.close();}

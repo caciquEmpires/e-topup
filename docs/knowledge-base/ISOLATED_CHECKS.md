@@ -134,3 +134,11 @@ node scripts/orders-lot1/payments-local.ts bank-double DOP 1199
 Le dernier argument est le plafond en centièmes, fixé à 1200 par défaut. Les quatre premiers cas produisent confirmed puis replay et un seul reçu privé non fiscal. Le dernier renvoie limit-refused. Les profils de paymentDoubles permettent de désactiver une source et de restreindre son périmètre et sa devise. Les clés temporaires sont distinctes et absentes des profils. Aucune adresse réseau configurable.
 
 Stripe et mobile utilisent des centièmes, PayPal et banque une chaîne décimale à deux chiffres après le point. Ces formats, les états et les signatures internes servent uniquement aux doubles. Les devises testées ne constituent pas une déclaration d’éligibilité marchande. Les refus Firestore directs sont distincts de la validation des reçus sur double. Aucun branchement à Starter, transfert, webhook ou appel prestataire.
+
+### Fiche et reçu C2
+
+Rejouer admin-browser.mjs après le build Vite avec les deux variables décrites plus haut. Pour examiner les huit rendus, ETOPUP_CAPTURE_DIR peut désigner un répertoire temporaire existant hors du dépôt. Le test utilise la fiche issue du double transactionnel de proof-fixture.ts. Il attend trois étapes datées et un reçu non fiscal, puis retire le droit documentaire et enfin le droit de consulter la commande. Les règles directes et Express sont vérifiés séparément.
+
+Dans le lanceur develop-orders.ts sur émulateurs neufs, ajouter --receipt-demo pour préparer DEMO-02 avec une preuve et le droit documentaire du seul lecteur de démonstration. Rechercher DEMO-02, ouvrir la fiche et utiliser Actualiser la fiche. Les droits sont relus sur chaque demande. Aucun abonnement permanent. Le détail lit la politique et la projection, puis le rattachement pour une preuve et au plus un reçu. Les anciennes projections sans date de confirmation nécessitent une nouvelle simulation sur données vierges.
+
+Les références approuvées couvrent le tableau de bord et e-Wallet. Aucune maquette spécifique de reçu. Les huit captures conservent le cadre et les cartes existantes. La référence longue se répartit sur plusieurs lignes et les cartes passent sur une colonne à 390 et 320 px. L’alignement du titre est comparé au prototype du tableau de bord. Aucune modification des couleurs, des thèmes ou de la navigation principale.

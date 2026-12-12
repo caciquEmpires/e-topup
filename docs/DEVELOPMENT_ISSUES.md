@@ -7,7 +7,7 @@ P0 couvre la sécurité critique, la perte de données et le risque financier. P
 | D-01 | P1 | Autorisation reçue | Publication develop autorisée après contrôle des références, des secrets et des déclencheurs. Vérifier le SHA après chaque publication. |
 | O-01 | P1 | Ouvert, isolé | Rattachement au checkout réel et sources historiques autorisées non branchés. Le contexte et la finalisation sont exercés sur commandes synthétiques. |
 | O-02 | P1 | Ouvert, isolé | Index physiques, parcours exceptionnel, politiques multi-périmètres complètes et frais réels à valider. Le harnais lit une partition explicite et la fonction exceptionnelle reste désactivée. Cinq index catalogue candidats préparés, tri Stripe simple à vérifier séparément. |
-| O-03 | P1 | Ouvert, isolé | Preuve signée corrélée et reçu non fiscal sur doubles. Prochaine étape, historique de consultation et provenance de livraison. Ne jamais accepter l’OCR seul. |
+| O-03 | P1 | Ouvert, isolé | Historique de la version courante et reçu non fiscal dans la fiche sur doubles. Restent le journal de consultation et la provenance de livraison. Ne jamais accepter l’OCR seul. |
 | O-04 | P2 | Ouvert | Période UTC, paiement et livraison ajoutés à la référence exacte, l’origine et la date inconnue. Fournisseur, marché et index physiques à traiter. |
 | O-05 | P2 | Ouvert | Le flux lecture utilise une seule projection. Prévoir reprise partielle et traitement des pages épuisées dans une future configuration multi-partitions. |
 | C-01 | P1 | Résolu sur fixtures | Publication locale immuable et associations contrôlées en place. C5 dispose de la lecture simulée. Persistance et fraîcheur restent à vérifier. |
@@ -31,4 +31,4 @@ P0 couvre la sécurité critique, la perte de données et le risque financier. P
 | QA-02 | P1 | Partiel | Le routeur embarqué de Firestore Emulator applique les règles sans port. REST, Auth Emulator et concurrence sur le transport TCP restent à vérifier. |
 | MKT-01 | P2 | Vérifié sur fixtures | Simulation différée bornée à la requête, statistiques et suppression sur retrait du consentement. Aucune garantie de reprise après redémarrage ni de coordination des minuteries entre instances. Conserver le transport externe désactivé. |
 | MKT-02 | P1 | Corrigé sur double | L’édition administrative conserve désormais le compteur et la dernière commande en transaction. Tester l’achat complet avec coupon sous règles et depuis la boutique lors de la recette générale. |
-| FIN-04 | P1 | Corrigé sur doubles | Un reçu incohérent avec la devise, le montant ou l’événement est masqué. Un rejeu avec rattachement de paiement divergent passe en revue. Recetter la fiche et l’historique sous émulateur. Maintenir FIN-01. |
+| FIN-04 | P1 | Corrigé sur doubles | Un reçu incohérent avec la devise, le montant ou l’événement est masqué. Un rejeu avec rattachement de paiement divergent passe en revue. Fiche vérifiée sous Chromium sur doubles. Recetter sous émulateur. Maintenir FIN-01. |
