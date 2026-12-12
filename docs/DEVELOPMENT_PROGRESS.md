@@ -1,10 +1,10 @@
 # Progression E-TOPUP Development Mode 2.0
 
-**45,8 % · 11 jalons validés sur 24**
+**50 % · 12 jalons validés sur 24**
 
 Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point lorsque son critère est utilisable et vérifié en environnement isolé. Les travaux conçus, développés ou intégrés sans validation restent à zéro. Les simulations sont signalées. La livraison production constitue une décision ultérieure distincte.
 
-**En cours · 12 jalons**. F1–F4, C2–C3, M2–M3, E2–E3 et A1–A2. A4 reste planifié.
+**En cours · 11 jalons**. F1–F4, C2–C3, M2–M3, E2 et A1–A2. A4 reste planifié.
 
 | Phase | Jalons et critère principal | État |
 | --- | --- | --- |
@@ -26,7 +26,7 @@ Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point 
 | 3 · CMS | M4 Aperçu, brouillon, version et publication contrôlée | **Validé sur fixtures**. Aperçu local, publication par droit distinct, historique immuable et restauration en brouillon. |
 | 4 · Extensions | E1 Gestionnaire de modules et d’extensions | **Validé sur fixtures**. Registre, dépendances, activation, conservation et raccordement CMS, campagnes et statistiques vérifiés sur API. |
 | 4 · Extensions | E2 Stripe et PayPal sur doubles, autres connecteurs configurables | Stripe testé en mémoire. Preuves Stripe et PayPal simulées avec contrat interne. Les protocoles réels et les connecteurs configurables restent distincts. |
-| 4 · Extensions | E3 Coupons, promotions et campagnes | Calcul historique des remises intégré à une campagne simulée. Parcours de commande à vérifier. |
+| 4 · Extensions | E3 Coupons, promotions et campagnes | **Validé sur fixtures**. Campagne, création et édition du coupon, remise fixe ou proportionnelle, commande portefeuille, rejeu et dernière utilisation concurrente. |
 | 4 · Extensions | E4 Notifications, automatisations et statistiques marketing | **Validé sur fixtures**. Notifications localisées, simulation différée sous session active, consentement, quota, déduplication et compteurs privés. |
 | 5 · Administration | A1 Rôles, permissions et périmètres multi-modules | Délégation de trois rôles bornés avec authentification récente, second facteur et réévaluation des droits. Récupération propriétaire à tester. |
 | 5 · Administration | A2 Journal d’audit, incidents et surveillance | Incidents liés aux conflits de preuve, contrôle des transitions et journal transactionnel. Consolider les vues de surveillance. |
@@ -168,3 +168,9 @@ Départ develop `96893bbcf83480907a6c3e6211b6c331da3f9810`. L’approbation hist
 Départ develop `28e25cd86909b3067d5a649ca2cfc03ec89ce70f`. La file de confirmation (proof.test.ts), les modèles localisés (actions.test.ts) et la campagne (campaign.test.ts) sont éprouvés séparément. Sur la route de campagne, huit attentes simultanées donnent une seule simulation et sept doublons. La neuvième demande est limitée. Une révocation de session empêche les écritures. Un retrait du consentement à l’échéance compte une suppression sans débit de quota. Les statistiques exigent le droit de lecture d’audit.
 
 150 tests applicatifs et 140 contrôles Firestore réussis, TypeScript, lint des règles et build Vite/PWA réussis. Les contrôles des règles vérifient le cloisonnement direct. La transaction de campagne utilise un double sérialisé. Pas de transport externe ni de planification durable. E3 reste ouvert pour le parcours de commande avec promotion.
+
+## 12 décembre 2026 — E3 validé sur fixtures
+
+Départ develop `399e7b49aa94187641b6e994ccd27f19738b013c`. La simulation de campagne fournit le code et le détail du montant à une cible éligible. Le lanceur coupon-local.ts réutilise la sauvegarde administrative et la transaction historique sur double. Pour 12,50 USD fictifs, la remise vaut 1,25 et le débit unique 11,25. Le rejeu restitue le même numéro de reçu. La livraison reste en attente.
+
+Les tests vérifient aussi la dernière utilisation concurrente, les changements de remise au centième, l’expiration invalide, le refus des rejeux divergents et la conservation du compteur pendant une édition. 153 tests applicatifs, 147 contrôles du moteur Firestore, TypeScript, lint des règles et build Vite/PWA réussis. L’écriture privilégiée et le parcours navigateur restent à recetter séparément. Aucun changement de règles.

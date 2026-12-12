@@ -327,7 +327,7 @@ export function validateAndComputePromo(
   }
   if (promo.expiresAtIso) {
     const exp = Date.parse(promo.expiresAtIso);
-    if (Number.isFinite(exp) && exp < now.getTime()) {
+    if (!Number.isFinite(exp) || !Number.isFinite(now.getTime()) || exp <= now.getTime()) {
       return { valid: false, reason: 'expired', discountAmount: 0 };
     }
   }

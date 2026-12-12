@@ -246,7 +246,12 @@ export function validateServerOrderTransactionInputs(
       input.saleCurrency,
       input.nowMs !== undefined ? new Date(input.nowMs) : undefined
     );
-    if (!input.serverPromo || !check.valid) {
+    const code = input.requestedPromoCode.trim().toUpperCase();
+    if (!input.serverPromo || !check.valid || !/^[A-Z0-9_-]{2,40}$/.test(code) ||
+        input.serverPromo.code !== code || input.serverPromo.id !== code ||
+        !Number.isSafeInteger(input.serverPromo.usedCount) || input.serverPromo.usedCount < 0 ||
+        !Number.isSafeInteger(input.serverPromo.maxUses) || input.serverPromo.maxUses < 1 ||
+        !Number.isFinite(check.discountAmount) || check.discountAmount <= 0) {
       throw new CheckoutValidationError(
         'PROMO_INVALID',
         'Ce code promotionnel n’est plus valide ou a atteint sa limite.'
@@ -260,6 +265,14 @@ export function validateServerOrderTransactionInputs(
     0,
     roundForCurrency(subtotal - serverDiscountAmount, input.saleCurrency)
   );
+
+  // A coupon quote must still match the exact amount confirmed at checkout.
+  if (validatedPromo && (serverUnitPrice !== input.expectedUnitPrice ||
+      serverTotalAmount !== input.expectedTotalAmount)) {
+    throw new CheckoutValidationError('PRICE_CHANGED',
+      'Le montant avec remise a changé. Veuillez confirmer le nouveau total.',
+      { serverUnitPrice, serverTotalAmount });
+  }
 
   // Refuser si le prix affiché en cache diverge du prix serveur réel
   if (Math.abs(serverUnitPrice - input.expectedUnitPrice) > 0.01) {

@@ -78,6 +78,7 @@ import {
 } from '../utils/storefrontCacheDb';
 import { HOME_SHOWCASE_LIMIT, mergeCatalogItems } from '../utils/listenerPlan';
 import {
+  CheckoutValidationError,
   buildDeterministicOrderId,
   generateCheckoutIdempotencyKey,
   selectPublishedPlatformsForIndex,
@@ -2153,6 +2154,17 @@ export async function createClientOrderAtomic(params: {
       totalReads += 1;
       if (existingOrderSnap.exists()) {
         const existingData = existingOrderSnap.data();
+        // Do not reuse a discounted receipt for a different checkout attempt.
+        if ((existingData.promoCode || params.promo) &&
+            (existingData.ownerUid !== params.uid || existingData.catalogItemId !== params.item.id ||
+             existingData.promoCode !== params.promo?.code.trim().toUpperCase() ||
+             existingData.saleCurrency !== params.saleCurrency || existingData.quantity !== params.quantity ||
+             existingData.unitPrice !== params.unitPrice || existingData.discountAmount !== params.discountAmount ||
+             existingData.totalAmount !== params.totalAmount ||
+             existingData.targetPayloadJson !== serializeTargetPayloadSafe(params.targetPayload, 400) ||
+             existingData.giftMessage !== clamp(params.giftMessage, 140))) {
+          throw new CheckoutValidationError('PROMO_INVALID', 'Cette référence correspond à une autre commande.');
+        }
         return {
           orderId,
           receiptNumber: String(existingData?.receiptNumber ?? receiptNumber),
@@ -2227,6 +2239,9 @@ export async function createClientOrderAtomic(params: {
         accountStatus: serverProfile.accountStatus,
       });
 
+      if (params.promo && (!validated.validatedPromo || params.discountAmount !== validated.serverDiscountAmount)) {
+        throw new CheckoutValidationError('PROMO_INVALID', 'La remise a changé. Veuillez vérifier la commande.');
+      }
       const liveItem = serverItem!;
       const referralEval = evaluateReferralBonusEligibility({
         referredByUid: serverProfile.referredByUid,
@@ -3103,25 +3118,29 @@ export async function savePromoCodeAdmin(promo: PromoCode): Promise<void> {
   if (codeId.length < 2) throw new Error('Code promo invalide.');
   const ref = doc(db, 'promoCodes', codeId);
   try {
-    const snap = await getDoc(ref);
-    const payload = {
-      code: codeId,
-      discountType: promo.discountType,
-      discountValue: Math.max(0, promo.discountValue),
-      currency: promo.currency,
-      minOrderAmount: Math.max(0, promo.minOrderAmount),
-      maxUses: Math.max(1, Math.round(promo.maxUses)),
-      usedCount: snap.exists() ? Number(snap.data().usedCount ?? 0) : 0,
-      lastOrderId: snap.exists() ? String(snap.data().lastOrderId ?? '') : '',
-      active: promo.active,
-      expiresAtIso: clamp(promo.expiresAtIso, 64),
-      updatedAt: serverTimestamp(),
-    };
-    if (snap.exists()) {
-      await updateDoc(ref, payload);
-    } else {
-      await setDoc(ref, { ...payload, createdAt: serverTimestamp() });
-    }
+    // A concurrent redemption must never be rolled back by an editor.
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      const payload = {
+        code: codeId,
+        discountType: promo.discountType,
+        discountValue: Math.max(0, promo.discountValue),
+        currency: promo.currency,
+        minOrderAmount: Math.max(0, promo.minOrderAmount),
+        maxUses: Math.max(1, Math.round(promo.maxUses)),
+        active: promo.active,
+        expiresAtIso: clamp(promo.expiresAtIso, 64),
+        updatedAt: serverTimestamp(),
+      };
+      if (snap.exists()) {
+        if (payload.maxUses < snap.data().usedCount) {
+          throw new Error('La limite est inférieure aux utilisations déjà enregistrées.');
+        }
+        tx.update(ref, payload);
+      } else {
+        tx.set(ref, { ...payload, usedCount: 0, lastOrderId: '', createdAt: serverTimestamp() });
+      }
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `promoCodes/${codeId}`);
   }

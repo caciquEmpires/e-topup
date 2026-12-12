@@ -23,3 +23,5 @@ Le registre des neuf modules et ses effets sur le CMS et les campagnes sont vali
 C5 et C8 validés sur fixtures après E1, soit 10/24. Le connecteur HEXZ ne reçoit que des réponses synthétiques. Le rapprochement historique utilise exclusivement des doubles.
 
 Le 11 décembre 2026, E4 porte la progression à 11/24 en simulation. Le lanceur de démonstration propose une campagne différée avec seconde vérification de session, sans envoi externe. Voir MKT-01.
+
+Le 12 décembre 2026, E3 porte la progression à 12/24 sur fixtures. Le lanceur coupon-local.ts relie la campagne au parcours portefeuille historique. Le registre MKT-02 distingue les doubles de la recette intégrée sous règles.

@@ -1,68 +1,9 @@
+import {couponCheckout} from './coupon-checkout.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import express from 'express';
-import type {Auth} from 'firebase-admin/auth';
-import type {Firestore} from 'firebase-admin/firestore';
-import {campaignRouter} from '../../src/server/admin/campaignRouter.ts';
-import {contentRouter} from '../../src/server/admin/contentRouter.ts';
-import {assets,demoWorkspace,demoCampaign,demoAudience,contentPolicy} from './demo-content.ts';
+import {fixture} from './campaign-fixture.ts';
+import {demoCampaign,demoAudience} from './demo-content.ts';
 
-async function fixture(realTime=false) {
-  let now=Date.now();
-  let onWait=()=>{};
-  let authenticated=true;
-  const clock={now:()=>now,wait:async(ms:number)=>{now+=ms;onWait();}};
-  const sale='demoCampaigns/demo-sale', grants='demoContentPolicies/reader';
-  const yes='demoAudience/demo-yes',no='demoAudience/demo-no';
-  let store=new Map<string,any>([[sale,demoCampaign(now)],[yes,demoAudience(true)],
-    [no,demoAudience(false)],[grants,contentPolicy('reader')],['demoContent/studio',demoWorkspace()]]);
-  type Ref={path:string;doc:(id:string)=>Ref;collection:(id:string)=>Ref};
-  const ref=(path:string):Ref=>({path,doc:id=>ref(path+'/'+id),collection:id=>ref(path+'/'+id)});
-  let tail=Promise.resolve<unknown>(null);
-  const db={collection:ref,runTransaction:(work:(t:unknown)=>Promise<unknown>)=>{
-    const pending=tail.then(async()=>{
-      const draft=structuredClone(store);
-      const result=await work({
-        getAll:(...refs:Ref[])=>refs.map(r=>({data:()=>draft.get(r.path),exists:draft.has(r.path)})),
-        update:(r:Ref,data:Record<string,unknown>)=>{
-          const row=draft.get(r.path);
-          for(const [key,value] of Object.entries(data)){
-            if (key==='settings.remaining') row.settings.remaining=value;
-            else row[key]=value;
-          }
-        },
-        set:(r:Ref,data:object)=>draft.set(r.path,data),
-        create:(r:Ref,data:object)=>{assert.ok(!draft.has(r.path));draft.set(r.path,data);}
-      });
-      store=draft;return result;
-    });
-    tail=pending.catch(()=>undefined);return pending;
-  }} as unknown as Firestore;
-  const auth={verifyIdToken:async(_token:string,check:boolean)=>{
-    assert.equal(check,true);
-    if(!authenticated) throw Error('expired');
-    return {uid:'reader',email_verified:true};
-  }} as unknown as Auth;
-  const app=express();
-  app.use('/studio',contentRouter(auth,db,assets));
-  app.use('/campaigns',campaignRouter(auth,db,realTime?undefined:clock));
-  const server=app.listen(0,'127.0.0.1',()=>{});
-  const address=server.address();assert.ok(address&&typeof address!=='string');
-  const root='http://127.0.0.1:'+address.port;
-  const headers={authorization:'Bearer fixture','content-type':'application/json'};
-  const post=(path:string,data:object)=>fetch(root+path,{method:'POST',headers,body:JSON.stringify(data)});
-  const path='/campaigns/demo-sale';
-  const send=(target='demo-yes')=>post(path,{target});
-  const stats=()=>fetch(root+path,{headers});
-  const toggle=(id:string,enabled:boolean)=>post('/studio',{generation:store.get('demoContent/studio').generation,
-    command:{action:'toggle',id,enabled}});
-  const registry=()=>fetch(root+'/studio?view=modules',{headers});
-  return {sale,grants,yes,no,post,path,send,stats,toggle,registry,
-    get store(){return store;}, close:()=>server.close(()=>{}),
-    defer:()=>post(path+'/deferred',{target:'demo-yes'}),
-    during:(fn:()=>void)=>{onWait=fn;}, revoke:()=>{authenticated=false;},
-    advance:(ms:number)=>{now+=ms;}};
-}
 test('module switches, campaign permissions, legacy quote, one notification and consent-aware statistics',async()=>{
   const f=await fixture(true);
   const {sale,grants,yes,no,post,path,send,stats,toggle,registry}=f;
@@ -201,5 +142,80 @@ test('deferred requests cannot choose timing, grant consent or read restricted s
     assert.match(result.preview,/Oferta/);
     assert.equal(result.discountMinor,125);
     assert.equal((await (await f.send()).json()).duplicate,true);
+  } finally {f.close();}
+});
+
+test('campaign coupon reaches the historical wallet transaction once, including concurrent replay',async()=>{
+  const f=await fixture();
+  try {
+    const quote=await (await f.send()).json();
+    assert.deepEqual([quote.coupon,quote.subtotalMinor,quote.discountMinor,quote.totalMinor],['DEMO',1250,125,1125]);
+    const {rows,buy}=await couponCheckout(f.store.get(f.sale).promo,quote);
+    const results=await Promise.all([buy('same'),buy('same')]);
+    assert.equal(results.filter(r=>r.alreadyExists).length,1);
+    const {orderId,receiptNumber}=results[0];
+    assert.equal(results[1].receiptNumber,receiptNumber);
+    const order=rows.get('clientOrders/'+orderId);
+    assert.equal(order.promoCode,'DEMO');
+    assert.equal(order.discountAmount,1.25);
+    assert.equal(order.totalAmount,11.25);
+    assert.equal(order.fulfillmentStatus,'EN_ATTENTE');
+    assert.equal(rows.get('clientWallets/demo_USD').balance,38.75);
+    assert.equal(rows.get('clientLedger/'+orderId).amount,11.25);
+    assert.equal(rows.get('clientLedger/'+orderId).reference,receiptNumber);
+    assert.equal(rows.get('promoCodes/DEMO').usedCount,1);
+    assert.equal(rows.get('promoCodes/DEMO').lastOrderId,orderId);
+    assert.equal(rows.get('clients/demo').loyaltyPointsUsd,11);
+    assert.equal(rows.get('clientNotifications/notif-'+orderId).kind,'order');
+    const before=structuredClone(rows);
+    for(const change of [{promo:null},{promo:{code:'OTHER'}},{quantity:2},{totalAmount:11.24},
+      {targetPayload:{account:'other'}},{giftMessage:'other'}])
+      await assert.rejects(buy('same',change),{code:'PROMO_INVALID'});
+    assert.deepEqual(rows,before);
+  } finally {f.close();}
+});
+
+test('last coupon use is atomic and stale campaign quotes cannot debit a wallet',async()=>{
+  const f=await fixture();
+  try {
+    const promo=f.store.get(f.sale).promo;
+    promo.maxUses=1;
+    promo.discountType='fixed';
+    promo.discountValue=2;
+    const quote=await (await f.send()).json();
+    assert.equal(quote.totalMinor,1050);
+    const {rows,buy}=await couponCheckout(f.store.get(f.sale).promo,quote);
+    const results=await Promise.allSettled([buy('first'),buy('second')]);
+    assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+    assert.equal(results.find(r=>r.status==='rejected')?.reason.code,'PROMO_INVALID');
+    assert.equal(rows.get('clientWallets/demo_USD').balance,39.5);
+    assert.equal(rows.get('promoCodes/DEMO').usedCount,1);
+    assert.equal([...rows.keys()].filter(k=>k.startsWith('clientOrders/')).length,1);
+    for(const change of [{code:'OTHER'},{active:false},{usedCount:1},{usedCount:-1},{currency:'DOP'},
+        {expiresAtIso:'invalid'},{expiresAtIso:new Date(0).toISOString()},{minOrderAmount:13},
+        {discountValue:1.99}]){
+      const trial=await couponCheckout(promo,quote);
+      Object.assign(trial.rows.get('promoCodes/DEMO'),change);
+      const before=structuredClone(trial.rows);
+      await assert.rejects(trial.buy('test'),{code:'discountValue' in change?'PRICE_CHANGED':'PROMO_INVALID'});
+      assert.deepEqual(trial.rows,before);
+    }
+  } finally {f.close();}
+});
+
+test('editing a coupon cannot reset a concurrent redemption or lower the limit below usage',async()=>{
+  const f=await fixture();
+  try {
+    const quote=await (await f.send()).json();
+    const promo=f.store.get(f.sale).promo;
+    const {rows,buy,save}=await couponCheckout(promo,quote);
+    const [purchase]=await Promise.all([buy('one'),save({...promo,maxUses:4})]);
+    assert.equal(rows.get('promoCodes/DEMO').usedCount,1);
+    assert.equal(rows.get('promoCodes/DEMO').lastOrderId,purchase.orderId);
+    assert.equal(rows.get('promoCodes/DEMO').maxUses,4);
+    await buy('two');
+    await assert.rejects(save({...promo,maxUses:1}),/limite/);
+    assert.equal(rows.get('promoCodes/DEMO').usedCount,2);
+    assert.equal(rows.get('promoCodes/DEMO').maxUses,4);
   } finally {f.close();}
 });

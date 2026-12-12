@@ -1,0 +1,70 @@
+// Exercise the historical wallet transaction without importing a Firebase client.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {stripTypeScriptTypes} from 'node:module';
+import {buildDeterministicOrderId,CheckoutValidationError,validateServerOrderTransactionInputs}
+  from '../../src/utils/checkoutSecurity.ts';
+import {getClientLoyaltyPointsByCurrency,evaluateReferralBonusEligibility} from '../../src/utils/clientMath.ts';
+import {serializeTargetPayloadSafe} from '../../src/utils/catalogNormalization.ts';
+
+const source=readFileSync(new URL('../../src/services/clientFirestore.ts',import.meta.url),'utf8');
+function load(signature,deps){
+  const start=source.indexOf(signature);
+  assert.ok(start>=0);
+  const fn=source.slice(start,source.indexOf('\n}\n',start)+2);
+  return Function(...Object.keys(deps),'return ('+stripTypeScriptTypes(fn)+')')(...Object.values(deps));
+}
+const noop=()=>{};
+export async function couponCheckout(promo,quote){
+  const item={id:'demo-item',category:'gift_cards',brand:'Demo',productName:'Demo',region:'demo-global',
+    priceUsd:12.5,published:true,inStock:true,availableStock:5,isPromo:false,hexzRemoved:false};
+  /** @type {Map<string, any>} Heterogeneous Firestore documents in the transaction double. */
+  const rows=new Map([
+    ['publicCatalog/demo-item',item],['clients/demo',{accountStatus:'ACTIF',loyaltyPointsUsd:0,referredByUid:'',referralRewarded:false}],
+    ['clientWallets/demo_USD',{ownerUid:'demo',currency:'USD',balance:50}],
+    ['storeSettings/public',{loyaltyCashbackPercent:1,autoFulfillHexz:false}],
+  ]);
+  let revision=0;
+  async function runTransaction(_,work){
+    for(let attempt=0;attempt<3;attempt++){
+      const before=revision;
+      const draft=structuredClone(rows);
+      let writing=false;
+      const result=await work({
+        get:async key=>{
+          assert.equal(writing,false);
+          return {id:key.split('/')[1],exists:()=>draft.has(key),data:()=>draft.get(key)};
+        },
+        set(key,data){writing=true;assert.ok(!draft.has(key));draft.set(key,data);},
+        update(key,data){writing=true;assert.ok(draft.has(key));Object.assign(draft.get(key),data);}
+      });
+      if(revision!==before) continue;
+      if(writing){
+        revision++;
+        for(const [key,value] of draft) rows.set(key,value);
+      }
+      return result;
+    }
+    throw Error('Conflict');
+  }
+  const deps={
+    db:{},doc:(_,name,key)=>name+'/'+key,runTransaction,buildDeterministicOrderId,
+    validateServerOrderTransactionInputs,CheckoutValidationError,evaluateReferralBonusEligibility,
+    getClientLoyaltyPointsByCurrency,serializeTargetPayloadSafe,serverTimestamp:()=>1,
+    mapPromoCodeDoc:load('function mapPromoCodeDoc(',{tsToIso:()=>''}),
+    mapPublicCatalogDoc:(_,data)=>data,mapStoreSettingsDoc:data=>data,mapClientProfileDoc:(_,data)=>data,
+    clamp:load('function clamp(',{}),sanitizeId:x=>x,recordFirestoreError:noop,
+    recordFirestoreRead:noop,recordFirestoreWrite:noop,isFirestoreQuotaError:()=>false,
+    handleFirestoreError:e=>{throw e;},OperationType:{WRITE:1}
+  };
+  const order=load('async function createClientOrderAtomic(',deps);
+  const save=load('async function savePromoCodeAdmin(',deps);
+  await save(promo);
+  const buy=(idempotencyKey,overrides={})=>order({
+    uid:'demo',clientEmail:'demo@example.test',clientName:'Demo',item,idempotencyKey,
+    saleCurrency:quote.currency,quantity:1,unitPrice:quote.subtotalMinor/100,
+    promo:{code:quote.coupon},discountAmount:quote.discountMinor/100,totalAmount:quote.totalMinor/100,
+    ...overrides
+  });
+  return {rows,buy,save};
+}

@@ -69,7 +69,8 @@ export function campaignRouter(auth:Auth,db:Firestore,clock={now:Date.now, wait:
         if (!client||!same(scope,client.scope)) throw new Forbidden();
         if (prior.exists) return {mode:'fixture',duplicate:true};
         const {subtotalMinor}=client;
-        if (!counter(campaign.starts)||campaign.starts>now || !Number.isFinite(Date.parse(promo.expiresAtIso)) ||
+        if (typeof promo.code!=='string'||!/^[A-Z0-9_-]{2,40}$/.test(promo.code)||
+            !counter(campaign.starts)||campaign.starts>now || !Number.isFinite(Date.parse(promo.expiresAtIso)) ||
             Date.parse(promo.expiresAtIso)<=now || promo.active!==true || promo.currency!==scope.currency ||
             !counter(promo.usedCount)||!counter(promo.maxUses)||!['percent','fixed'].includes(promo.discountType)||
             !Number.isFinite(promo.discountValue)||promo.discountValue<=0||
@@ -96,7 +97,7 @@ export function campaignRouter(auth:Auth,db:Firestore,clock={now:Date.now, wait:
         tx.update(root,{simulated:simulated+Number(delivered),suppressed:suppressed+Number(!delivered)});
         tx.create(event,{key:item.key,stage:item.stage,at:now,actor:hash(uid),moduleRevision:work.modules.revision,
           ...(plan?{due:plan.due}:{})});
-        return {mode:'fixture',stage:item.stage,preview,...(delivered?{discountMinor,currency:scope.currency}:{})};
+        return {mode:'fixture',stage:item.stage,preview,...(delivered?{coupon:promo.code,subtotalMinor,discountMinor,totalMinor:subtotalMinor-discountMinor,currency:scope.currency}:{})};
       });
       let result=await execute();
       if (result && 'plan' in result && result.plan) {

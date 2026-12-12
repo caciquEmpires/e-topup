@@ -116,10 +116,23 @@ const denied='PERMISSION_DENIED',missing='NOT_FOUND';
 check('storeSettings/public',missing);
 check('clients/demoA',denied);
 check('paymentConfig/stripe',denied);
+check('promoCodes/DEMO',denied);
 check('clientWallets/demoA_USD',denied,true);
 identity('demoA',false);
+check('promoCodes/DEMO',denied);
 check('clients/demoA',denied);
 identity('demoA',true);
+check('promoCodes/DEMO',missing);
+const coupon={
+  update:{name:database+'/promoCodes/DEMO',fields:{
+    code:{stringValue:'DEMO'},discountType:{stringValue:'percent'},discountValue:{integerValue:10},
+    currency:{stringValue:'USD'},minOrderAmount:{integerValue:5},maxUses:{integerValue:3},
+    usedCount:{integerValue:0},active:{booleanValue:true},lastOrderId:{stringValue:''}
+  }},
+  updateTransforms:['createdAt','updatedAt'].map(fieldPath=>({fieldPath,setToServerValue:'REQUEST_TIME'}))
+};
+commit([coupon],denied);
+check('promoCodes/DEMO',missing);
 check('clients/demoA',missing);
 check('clients/demoB',denied);
 check('clientWallets/demoA_USD',missing);
@@ -151,6 +164,8 @@ const currencies=['USD','HTG','DOP'];
 commit([wallet('demoA','USD',1)],denied);
 commit([wallet('demoB','USD')],denied);
 commit([wallet('demoA','EUR')],denied);
+commit([wallet('demoA','USD'),coupon],denied);
+check('clientWallets/demoA_USD',missing);
 commit(currencies.map(c=>wallet('demoA',c)),'SUCCESS');
 for (const c of currencies) {
   check('clientWallets/demoA_'+c,'SUCCESS');

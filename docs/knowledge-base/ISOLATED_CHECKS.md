@@ -110,3 +110,11 @@ Indépendamment, embedded-rules.mjs reproduit la forme historique sans kind sur 
 Sur une campagne neuve dans le lanceur isolé, POST /api/admin/campaigns/demo-sale/deferred avec uniquement {"target":"demo-yes"}. Garder la requête ouverte. Après une seconde, le serveur vérifie à nouveau le jeton, les droits, la révision des modules, le périmètre, l’offre, le consentement et le quota. L’attente a lieu hors transaction. Huit places par instance, réponse 429 au-delà. Le délai et la tolérance de cinq secondes sont propres à la démonstration.
 
 GET /api/admin/campaigns/demo-sale permet de vérifier les compteurs avec audit.read. La route immédiate et la route différée partagent la même clé par cible. Une cible initialement inéligible est refusée avant attente (409). Un retrait du consentement pendant l’attente produit suppressed sans aperçu ni débit. Les essais de campaign.test.ts combinent une horloge contrôlée et des minuteries réelles sur HTTP en mémoire. Aucune reprise après arrêt du processus, aucun envoi ni traitement des commandes par cette route.
+
+### Coupon et commande portefeuille E3
+
+Sous Node 22, exécuter `node --import tsx scripts/orders-lot1/coupon-local.ts` à la racine. Le lanceur utilise Express en mémoire, la campagne demo-sale et deux doubles de stockage séparés. La définition du coupon de démonstration est copiée dans le second via savePromoCodeAdmin. La simulation ne met jamais à jour un catalogue partagé.
+
+Le corps de createClientOrderAtomic relit le coupon et débite le portefeuille synthétique. Le catalogue et le profil sont déjà normalisés. Le résultat attendu pour DEMO est une remise de 1,25 USD, un total de 11,25 et un solde final de 38,75. La deuxième tentative conserve une utilisation. Les tests de campaign.test.ts rejouent aussi le dernier usage avec deux références différentes.
+
+Les vérifications directes de promoCodes dans embedded-rules.mjs portent sur les lectures anonymes, non vérifiées et vérifiées, le refus de création par un client et l’annulation du lot mixte. Aucune preuve d’achat complet sous règles ni de synchronisation en production.
