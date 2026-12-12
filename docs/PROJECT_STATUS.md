@@ -47,3 +47,5 @@ Le 12 décembre 2026, M2 et M3 portent la recette isolée à 23/24. Le CMS est a
 Le 12 décembre 2026, A4 reste en cours à 23/24. Le rapprochement du débit avant remboursement, les décisions manuelles concurrentes, le contrôle des dépôts sur moteur local et les chargements superflus du catalogue ont fait l’objet d’une première correction et de tests isolés. Les verrous financiers restent en place.
 
 Le 12 décembre 2026, A4 reste ouvert. Dépôts et remboursements sur données préchargées vérifiés avec le SDK et Firestore Emulator. LOY-01 reproduit un refus de conversion dans les trois devises. La variante temporaire reste à examiner, notamment pour les autres écritures de profil. Les règles du dépôt restent inchangées.
+
+Le 12 décembre 2026, D-02 est résolu en isolation et PWA-01 vérifié sous Chromium. Le JavaScript initial compressé baisse de 33 % en comptant les préchargements. L’installation sur appareil reste à vérifier. 23/24, A4 ouvert et candidate suspendue à LOY-01 et à la fin de l’audit.

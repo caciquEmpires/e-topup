@@ -4,20 +4,13 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import { Eye, LogIn, LogOut, Store } from 'lucide-react';
 import { readLegacyAdminView, type LegacyAdminView } from './components/admin/adminNavigation';
-import { AdminOperationsView, type AdminSubTab } from './components/admin/AdminOperationsView';
-import { CatalogManagerView } from './components/CatalogManagerView';
+import type { AdminSubTab } from './components/admin/AdminOperationsView';
 import {
   ClientPortal,
   type ClientTab,
   type StripeCheckoutReturnInfo,
 } from './components/client/ClientPortal';
 import { EtopupLogo } from './components/EtopupLogo';
-import { EWalletView } from './components/EWalletView';
-import { HexzIntegrationModal } from './components/HexzIntegrationModal';
-import { OrderForm } from './components/OrderForm';
-import { OrdersHistoryView } from './components/OrdersHistoryView';
-import { ReceiptPreview } from './components/ReceiptPreview';
-import { SupplierScanModal } from './components/SupplierScanModal';
 import {
   DEFAULT_DEPOSIT_METHODS,
   DEFAULT_STORE_SETTINGS,
@@ -143,6 +136,15 @@ const LOCAL_CATALOG_KEY = 'etopup_giftcard_catalog_v2';
 const LOCAL_ORDERS_KEY = 'etopup_giftcard_orders_v1';
 const LOCAL_WALLET_KEY = 'etopup_giftcard_wallet_v1';
 const CLIENT_SESSION_LOCK_KEY = 'etopup_client_only_lock_v1';
+const AdminOperationsView = React.lazy(() => import('./components/admin/AdminOperationsView').then(m => ({ default: m.AdminOperationsView })));
+const CatalogManagerView = React.lazy(() => import('./components/CatalogManagerView').then(m => ({ default: m.CatalogManagerView })));
+const EWalletView = React.lazy(() => import('./components/EWalletView').then(m => ({ default: m.EWalletView })));
+const OrderForm = React.lazy(() => import('./components/OrderForm').then(m => ({ default: m.OrderForm })));
+const OrdersHistoryView = React.lazy(() => import('./components/OrdersHistoryView').then(m => ({ default: m.OrdersHistoryView })));
+const ReceiptPreview = React.lazy(() => import('./components/ReceiptPreview').then(m => ({ default: m.ReceiptPreview })));
+const SupplierScanModal = React.lazy(() => import('./components/SupplierScanModal').then(m => ({ default: m.SupplierScanModal })));
+const HexzIntegrationModal = React.lazy(() => import('./components/HexzIntegrationModal').then(m => ({ default: m.HexzIntegrationModal })));
+
 const LOCAL_LANG_KEY = 'etopup_lang_v1';
 const LOCAL_THEME_KEY = 'etopup_theme_v1';
 const LOCAL_CURRENCY_KEY = 'etopup_currency_v1';
@@ -1967,6 +1969,7 @@ export default function App({ workspace }: { workspace?: EmbeddedWorkspace }) {
 
       {/* Main Admin Content */}
       <WorkspaceContent className={workspace ? "py-4" : "flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 pb-24 lg:pb-10"}>
+        <React.Suspense fallback={<p role="status">{language === 'es' ? 'Cargando…' : 'Chargement…'}</p>}>
         {activeView === 'order' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Left Column: Order Form */}
@@ -2081,6 +2084,7 @@ export default function App({ workspace }: { workspace?: EmbeddedWorkspace }) {
             isRestrictedClientMode={false}
           />
         )}
+        </React.Suspense>
       </WorkspaceContent>
 
       {/* Mobile Receipt Quick-Jump Button ONLY in Admin Order View */}
@@ -2100,6 +2104,7 @@ export default function App({ workspace }: { workspace?: EmbeddedWorkspace }) {
       )}
 
       {/* Admin-only Modals */}
+      <React.Suspense fallback={null}>
       <SupplierScanModal
         isOpen={isScanModalOpen}
         onClose={() => setIsScanModalOpen(false)}
@@ -2115,6 +2120,7 @@ export default function App({ workspace }: { workspace?: EmbeddedWorkspace }) {
         onAutoSaveHexzOrder={handleAutoSaveHexzOrder}
         onAutoSaveHexzLikesOrder={handleAutoSaveHexzLikesOrder}
       />
+      </React.Suspense>
     </div>
   );
 }

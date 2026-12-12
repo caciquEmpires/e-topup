@@ -258,3 +258,14 @@ Le lanceur démarre une instance locale vierge sur 127.0.0.1, projet demo-financ
 - Avec --loyalty, les règles sont identiques au dépôt. Un code 2 indique les conversions bloquées par la limite d’expressions avec absence de mutation vérifiée. Ne pas compter ces cas comme réussis. Toute autre erreur doit être étudiée séparément.
 - Avec --loyalty-trial, le générateur expérimental réordonne la branche fidélité du profil, lie les documents dans trois fonctions et utilise la division décimale pour le plafond. Il conserve le taux et la tolérance. Sur 100 points par unité, attendre 0,50 et 1 unité pour 50 et 100 points. Vérifier les refus croisés et le taux excessif, la concurrence et le lien unique entre profil, portefeuille et journal.
 - La dernière commande rejoue les 185 contrôles sur la variante locale. Leur réussite ne garantit pas l’équivalence de toutes les opérations. Rejouer également les modifications ordinaires des profils, les achats et le parrainage avant tout arbitrage. Le fichier firestore.rules ne doit pas être remplacé par cette expérience.
+
+### Cache hors ligne après build
+
+Avec Node 22 et les variables ETOPUP_PLAYWRIGHT_MODULE et ETOPUP_CHROME_PATH des autres tests navigateur, exécuter depuis la racine sans secrets ni configuration de production injectée.
+
+```sh
+node node_modules/vite/bin/vite.js build
+node scripts/orders-lot1/pwa-browser.mjs
+```
+
+Le test mesure les scripts de l’entrée et les préchargements, vérifie le plafond de 500 000 octets par fichier JS et installe le worker depuis une page vide sur 127.0.0.1. Chromium passe hors ligne et le serveur ferme avant le démarrage de l’application. Les empreintes SHA-256 des ressources servies sont comparées à dist. Le test décode les icônes, ouvre la boutique et la connexion admin et vérifie l’exclusion de la navigation API. Aucun achat, dépôt ou accès authentifié. La première installation nécessite le réseau. Les polices externes, les installations natives et la mise à jour depuis une ancienne version restent hors périmètre.

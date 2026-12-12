@@ -46,13 +46,14 @@ import type { WalletQrPayload } from '../../utils/walletQr';
 import { EtopupLogo } from '../EtopupLogo';
 import { OfflineIndicator } from '../OfflineIndicator';
 import { PWAInstallButton } from '../PWAInstallButton';
-import { ClientAccountView } from './ClientAccountView';
 import { ClientHomeView } from './ClientHomeView';
-import { ClientOrdersView } from './ClientOrdersView';
-import { ClientRewardsView } from './ClientRewardsView';
-import { ClientShopView } from './ClientShopView';
-import { ClientWalletView } from './ClientWalletView';
-import { ProductCheckoutModal } from './ProductCheckoutModal';
+
+const ClientAccountView = React.lazy(() => import('./ClientAccountView').then(m => ({ default: m.ClientAccountView })));
+const ClientOrdersView = React.lazy(() => import('./ClientOrdersView').then(m => ({ default: m.ClientOrdersView })));
+const ClientRewardsView = React.lazy(() => import('./ClientRewardsView').then(m => ({ default: m.ClientRewardsView })));
+const ClientShopView = React.lazy(() => import('./ClientShopView').then(m => ({ default: m.ClientShopView })));
+const ClientWalletView = React.lazy(() => import('./ClientWalletView').then(m => ({ default: m.ClientWalletView })));
+const ProductCheckoutModal = React.lazy(() => import('./ProductCheckoutModal').then(m => ({ default: m.ProductCheckoutModal })));
 
 export type ClientTab =
   | 'home'
@@ -655,6 +656,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
           />
         )}
 
+        <React.Suspense fallback={<p role="status">{lang === 'es' ? 'Cargando…' : 'Chargement…'}</p>}>
         {activeTab === 'shop' && (
           <ClientShopView
             key={`shop_${shopParams.category}_${shopParams.key}`}
@@ -746,6 +748,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
             onSignOut={onSignOut}
           />
         )}
+        </React.Suspense>
       </main>
 
       {/* Clean Footer */}
@@ -758,6 +761,8 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
         </div>
       </footer>
 
+      {selectedProduct && (
+      <React.Suspense fallback={<p role="status">{lang === 'es' ? 'Cargando…' : 'Chargement…'}</p>}>
       <ProductCheckoutModal
         item={selectedProduct}
         lang={lang}
@@ -781,6 +786,8 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
           setActiveTab('orders');
         }}
       />
+      </React.Suspense>
+      )}
     </div>
   );
 };

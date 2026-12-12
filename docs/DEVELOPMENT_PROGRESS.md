@@ -256,3 +256,9 @@ Base develop `38702a8bb8eeef599ba2275ebd128d58e67e065d`. Maintien à 23/24. Sur 
 LOY-01 bloque la candidate. Avec les règles du dépôt, le SDK retourne permission-denied pour 50 et 100 points en USD, DOP et HTG. Le moteur signale la limite de 1 000 expressions. Profil, solde et journal inchangés. La variante expérimentale générée hors dépôt accepte les six conversions, refuse le taux excessif testé et conserve les 185 résultats de référence. Cette variante ne remplace pas les règles en vigueur. Le client refuse également les crédits et soldes non représentables au centime.
 
 TypeScript, lint, 189 tests, 185 contrôles sur les règles inchangées et 48 contrôles additionnels avec opérateur fictif réussis. Build Vite/PWA réussi avec avertissement D-02. Les trois scénarios SDK restent distincts de verify-local.
+
+### 12 décembre 2026 — A4, chargement initial et cache hors ligne
+
+Départ develop 1d2e01eada1f5bdcf13c1583a1617c606d3c634a. Les écrans secondaires client et marchand sont chargés à la demande. Les quatre références d’icônes absentes utilisent désormais le PNG existant. Vite 8.4.1 ne signale plus de fichier supérieur à 500 kB. Le plus gros atteint 458,10 kB. L’entrée avec ses préchargements JS passe de 1 837,38 à 1 173,53 kB et de 517,50 à 346,33 kB gzip. Le cache complet Workbox augmente de 4 493,16 à 4 501,91 Kio. Le gain concerne le démarrage JS.
+
+verify-local avec Firestore Emulator 1.22.0 réussit TypeScript, lint, 189 tests, 185 contrôles des règles originales et 48 contrôles supplémentaires avec opérateur fictif. admin-browser, scan-browser, legacy-browser et pwa-browser réussis. Serveur coupé, 35 fichiers identiques au build, accueil, boutique et écran de connexion admin accessibles. La navigation API ne renvoie pas le HTML de secours. Aucune authentification réelle. 23/24 inchangé. LOY-01 bloque toujours A4.

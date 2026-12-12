@@ -14,7 +14,7 @@ P0 couvre la sécurité critique, la perte de données et le risque financier. P
 | C-01 | P1 | Résolu sur fixtures | Publication locale immuable et associations contrôlées en place. C5 dispose de la lecture simulée. Persistance et fraîcheur restent à vérifier. |
 | CL-01 | P2 | Résolu sur fixtures | Profils et historique paginés avec curseurs chiffrés. Préférences et assistance locale vérifiées. La recette générale et le branchement des données réelles restent distincts. |
 | CMS-01 | P1 | Résolu sur fixtures | Navigation du portail client vers les jeux et cartes, bibliothèque locale et thème vérifiés sur doubles. Le verrou client reste actif dans le même onglet. Bibliothèque limitée au logo existant. |
-| D-02 | P2 | Ouvert | Le bundle principal dépasse le seuil de taille Vite. Mesuré au début de A4 à 1 835,82 kB, soit 516,89 kB gzip. Étudier le chargement différé et vérifier la continuité hors ligne. |
+| D-02 | P2 | Résolu en isolation | Entrée et préchargements à 1 173,53 kB dont 346,33 kB gzip. Plus gros fichier à 458,10 kB. Boutique différée exercée hors ligne. Le préchargement du service worker reste distinct. |
 | MET-01 | P1 | Partiel | F3 vérifié pour les trois agrégats raccordés. Confirmer les index et la lecture positive avec un administrateur autorisé en préproduction. Chiffre d’affaires consolidé, bénéfice, clients actifs et solde fournisseur restent indisponibles sans source vérifiée. Aucun calcul à partir de paiements simplement déclarés. |
 | NAV-01 | P1 | Corrigé sur fixtures | Les boutons des opérations imposaient 728 px et l’en-tête client débordait à 320 px. Retour à la ligne et contrôles Chromium. |
 | SES-01 | P1 | Corrigé sur fixtures | Pendant le renouvellement du même compte, masquer le cadre, fermer la recherche et conserver la saisie en mémoire. Refus ou délai dépassé entraînent le démontage. |
@@ -32,7 +32,7 @@ P0 couvre la sécurité critique, la perte de données et le risque financier. P
 | MOD-01 | P2 | Ouvert | Extraire progressivement les responsabilités des monolithes sous tests. |
 | INF-02 | P2 | Ouvert | Limiteurs en mémoire par instance. Évaluer une coordination sans dépense. |
 | GUE-01 | P2 | Ouvert | Suivi invité sécurisé à concevoir sans exposer les autres commandes. |
-| PWA-01 | P2 | Ouvert | Icônes signalées absentes. Vérifier le manifeste et la recette hors ligne. |
+| PWA-01 | P2 | Vérifié sous Chromium | Le manifeste et les liens utilisent le PNG existant de 1758 × 1758. Décodage, intégrité du cache et navigation hors ligne vérifiés. Installation native iOS et Android non testée. |
 | QA-01 | P3 | Ouvert | La suite hors réseau couvre aussi les tests hors utils. Contrôles des règles intégrés à verify-local.mjs. Nettoyer les avertissements et revoir le badge de prix en cache. |
 | QA-02 | P1 | Partiel | Le routeur embarqué de Firestore Emulator applique les règles sans port. Sur la base locale par défaut, session Auth Emulator, refus REST directs et confirmations concurrentes de livraison simulée vérifiés. Étendre la recette aux autres modules et à la base nommée. |
 | MKT-01 | P2 | Vérifié sur fixtures | Simulation différée bornée à la requête, statistiques et suppression sur retrait du consentement. Aucune garantie de reprise après redémarrage ni de coordination des minuteries entre instances. Conserver le transport externe désactivé. |
