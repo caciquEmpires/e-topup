@@ -74,7 +74,7 @@ for (let i = 1; i <= 27; i++) {
   });
 }
 await profileBatch.commit();
-await db.collection('catalogOperatorPolicies').doc(ids.reader).set({ read: true, writeDraft: true, publishFixture: true, monitorSuppliers: true });
+await db.collection('catalogOperatorPolicies').doc(ids.reader).set({ read: true, writeDraft: true, publishFixture: true, monitorSuppliers: true, syncFixture: true });
 await db.collection('catalogCommercialDrafts').doc(scopeId).set({
   revision: 0, marketId: 'demo-market',
   markets: [

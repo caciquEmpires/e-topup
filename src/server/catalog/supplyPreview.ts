@@ -18,10 +18,19 @@ export async function supplyPreview(draft: CatalogDraft, expectedRevision: numbe
     let state: SyncState = {supplierId:id,revision:expectedRevision,cursor:null,availability:new Map()};
     let pages = 0;
     const seen = new Set<string>();
+    const references = new Set<string>();
     try {
       do {
         if (++pages > 12) throw Error('Page limit');
-        state = await syncSupplierPage(links,state,feed);
+        state = await syncSupplierPage(links,state,async (...args)=>{
+          const page = await feed(...args);
+          if (!Array.isArray(page.changes) || page.changes.length>25) throw Error('Invalid page');
+          for (const item of page.changes) {
+            if (references.has(item.reference)) throw Error('Duplicate observation');
+            references.add(item.reference);
+          }
+          return page;
+        });
         if (state.cursor) {
           if (seen.has(state.cursor)) throw Error('Repeated cursor');
           seen.add(state.cursor);

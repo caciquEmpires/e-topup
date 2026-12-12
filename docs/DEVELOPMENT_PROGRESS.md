@@ -16,7 +16,7 @@ Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point 
 | 2 · Commerce | C2 Création/OCR, preuve, suivi, reçu et historique | Parcours historiques consolidés. Contexte checkout serveur et finalisation idempotente développés sur fixtures. Preuve signée et reçu privé non fiscal sur doubles. Raccordement OCR, historique et affichage à poursuivre. |
 | 2 · Commerce | C3 Incidents, notifications, automation et remboursement approuvé | Conflits dédupliqués et transitions testées. Pas de remboursement déclenché. Traitement différé et approbation renforcée à intégrer. |
 | 2 · Commerce | C4 Catalogue commercial, variantes, catégories et marques | **Validé sur fixtures**. Produits, variantes, référentiels et offres multi-marchés avec validation et droits distincts de publication. Aperçu d’une révision immuable. |
-| 2 · Commerce | C5 Synchronisation, sources multiples, prix et disponibilité | **En cours**. Associations privées de plusieurs fournisseurs à un SKU. Aperçu privé multi-source testé. Persistance des observations et fraîcheur à compléter. |
+| 2 · Commerce | C5 Synchronisation, sources multiples, prix et disponibilité | **En cours**. Associations privées de plusieurs fournisseurs à un SKU. Aperçu privé multi-source testé. Observation privée versionnée et offre exacte vérifiées. Adaptation du connecteur historique en attente. |
 | 2 · Commerce | C6 Comptes clients, historique, préférences et assistance | **Validé sur fixtures**. Profils et historique paginés, préférences de langue et thème, ouverture et clôture de dossiers d’assistance locaux. |
 | 2 · Commerce | C7 Portefeuilles et rapprochements par devise | **Validé sur fixtures**. Rapprochement par portefeuille en HTG, DOP et USD, chaîne des écritures, écart et rapport privé contrôlés sur API Express. |
 | 2 · Commerce | C8 Finance, export et surveillance fournisseur | Export CSV et surveillance par fournisseur exercés sur données synthétiques. Alertes et intégration historique à recetter. |
@@ -56,7 +56,7 @@ Sauvegarde du développement dans `79c8724`. TypeScript, build, 113 tests de non
 
 Prochaine tranche. Poursuivre la publication de catalogue sur fixtures, les associations fournisseur contrôlées et la pagination des clients. Pour Commandes, chiffrer les index physiques des combinaisons de filtres, puis traiter la preuve de paiement et les reçus dans le périmètre autorisé.
 
-## Développement et validation interne par critère
+## Historique des critères avant les validations C7 et A3
 
 Le **développement** compte les critères livrés en code ou en configuration locale. La **recette** compte les critères dont le fonctionnement a été démontré en environnement isolé. Dans la liste, **V** signifie développé et vérifié, **D** développé sans recette suffisante, et **—** reste à terminer. Un critère partiellement réalisé reste à terminer. Les fractions internes n’ajoutent aucun point aux 24 jalons officiels. Un jalon est validé lorsque ses critères sont tous vérifiés dans le périmètre convenu. La recette générale et la validation de mise en production restent distinctes.
 
@@ -67,7 +67,7 @@ Le **développement** compte les critères livrés en code ou en configuration l
 | F3 | D indicateurs du tableau de bord. D recherche d’outils. — états et calculs vérifiés sur des volumes et droits représentatifs. | 2/3 | 0/3 |
 | F4 | V interface admin mobile. D intégration des routes Boutique et Marchand historiques. — recette responsive des deux parcours de bout en bout. | 2/3 | 1/3 |
 | C2 | D saisie et OCR historiques raccordés. V contexte commercial et finalisation idempotente. D suivi et historique de la commande. — preuve de paiement corrélée. — reçu disponible dans la nouvelle fiche. | 3/5 | 1/5 |
-| C5 | V plusieurs références fournisseur associables à un SKU, sans modifier son prix. D connecteur fournisseur historique. — synchronisation contrôlée sur doubles. — choix d’une offre disponible et prix cohérent par marché. | 2/4 | 1/4 |
+| C5 | V plusieurs références fournisseur associables à un SKU, sans modifier son prix. D connecteur fournisseur historique. V synchronisation contrôlée sur doubles. V offre disponible et prix exact par marché et devise sur fixtures. | 4/4 | 3/4 |
 | C7 | D vues clients et soldes par devise. D séparation des portefeuilles et cartes. — rapprochement et vérification des opérations par devise. | 2/3 | 0/3 |
 | C8 | D fondations financières et fournisseur historiques. — exports et rapprochements vérifiés. — surveillance fournisseur avec incidents et disponibilité simulés. | 1/3 | 0/3 |
 | E2 | V scénarios Stripe existants sur doubles de paiement. — PayPal sur doubles. — autres connecteurs configurables et testés. | 1/3 | 1/3 |
@@ -126,3 +126,11 @@ La reprise manuelle de la tâche a retrouvé le même SHA local et distant. Aucu
 C3/A2. Deux affectations simultanées sur le double sérialisé donnent une seule transition. Une résolution nécessite une preuve vérifiée liée au dossier et à sa version. Une révocation ou un transfert du rattachement empêche la consultation. Aucun remboursement n’est déclenché par la résolution.
 
 A1. En démonstration uniquement, un gestionnaire possédant lui-même le droit peut le déléguer à une cible préenregistrée. Les droits temporaires ne confèrent ni publication, ni export financier, ni nouvelle délégation. Tests des changements de périmètre et de version, de la révocation, de l’expiration et des refus explicites. Le deuxième facteur et les délais sont simulés. Aucune migration des rôles historiques.
+
+## 11 décembre 2026 — contrôle de reprise, catalogue et navigation
+
+Depuis 026e077, 140 tests applicatifs réussis en série, 83 vérifications du moteur Firestore dont 72 refus attendus. Le contrôle de la nouvelle collection est indépendant du double de stockage Express. Sur C5, une génération concurrente, une révocation, une offre ambiguë ou périmée empêchent l’utilisation de l’observation. Aucune commande fournisseur.
+
+F1–F4 et C7. Chrome confirme les huit destinations historiques à la frontière du composant, les thèmes, le clavier, les refus et la reprise, les formats français des agrégats, les cartes séparées et une devise inaccessible. Les composants historiques sont remplacés dans cet essai. Les chiffres d’affaires, bénéfices, clients actifs et soldes fournisseurs restent à raccorder. Aucun nouveau jalon crédité.
+
+Quatre déclenchements horaires enregistrés sans résultat ni nouveau SHA. La reprise interactive a retrouvé les modifications locales et relancé intégralement les tests interrompus.

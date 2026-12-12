@@ -204,6 +204,68 @@ export function createCatalogDraftRouter(auth: Auth, db: Firestore, feed?: Param
     } catch (error) { fail(error,res); }
   });
 
+  // Demo feed only. Replace one bounded observation per draft, never a live price.
+  if (feed) {
+    const observation = db.collection('catalogFixtureSupply').doc(draftRef.id);
+    const lifetime = 60_000;
+    const inspect = async (tx: FirebaseFirestore.Transaction, uid: string, revision: number, write: boolean) => {
+      const [access,source,last] = await tx.getAll(grant(uid),draftRef,observation);
+      requireAccess(access,'read');
+      if (access.get('monitorSuppliers') !== true || (write && access.get('syncFixture') !== true)) {
+        throw new CatalogError(403,'Accès fournisseur refusé');
+      }
+      if (!source.exists) throw new CatalogError(409,'Brouillon absent');
+      const draft = catalogView(source.data() as StoredDraft);
+      requireRevision(draft,revision);
+      return { draft, last };
+    };
+    router.post('/supply-sync',async (req,res) => {
+      try {
+        const revision = req.body?.revision;
+        if (!Number.isSafeInteger(revision)) throw new CatalogError(400,'Révision invalide');
+        const uid = res.locals.uid;
+        const initial = await db.runTransaction(tx => inspect(tx,uid,revision,true),{readOnly:true});
+        const observedAt = Date.now();
+        const preview = await supplyPreview(initial.draft,revision,feed);
+        const available = [...new Set(preview.offers.filter(x=>x.availability==='available').map(x=>x.sku))];
+        const expiresAt = observedAt + lifetime;
+        const generation = initial.last.exists ? initial.last.get('generation') + 1 : 1;
+        await db.runTransaction(async tx => {
+          const {draft,last} = await inspect(tx,uid,revision,true);
+          if (JSON.stringify(draft)!==JSON.stringify(initial.draft) || !Number.isSafeInteger(generation) ||
+              generation !== (last.exists ? last.get('generation') + 1 : 1) ||
+              Date.now()<observedAt || Date.now()>=expiresAt) throw new CatalogError(409,'Observation obsolète');
+          tx.set(observation,{revision,generation,observedAt,expiresAt,available,health:preview.health});
+        });
+        res.json({revision,generation,expiresAt,health:preview.health});
+      } catch (error) { fail(error,res); }
+    });
+    router.get('/supply-offer',async (req,res) => {
+      try {
+        const {revision,sku,marketId,currency} = req.query;
+        if (typeof revision!=='string'||!/^\d{1,12}$/.test(revision)||typeof sku!=='string'||
+            !/^[A-Z0-9-]{1,40}$/.test(sku)||!identifier(marketId)||typeof currency!=='string'||
+            !['HTG','DOP','USD'].includes(currency)) throw new CatalogError(400,'Sélection invalide');
+        const {draft,last} = await db.runTransaction(tx=>inspect(tx,res.locals.uid,Number(revision),false),{readOnly:true});
+        const now = Date.now();
+        const at = last.get('observedAt');
+        const available = last.get('available');
+        if (!Number.isSafeInteger(at)||at>now||now>=at+lifetime||last.get('expiresAt')!==at+lifetime||
+            last.get('revision')!==draft.revision||!Array.isArray(available)||!available.includes(sku)) {
+          throw new CatalogError(409,'Disponibilité à confirmer');
+        }
+        const markets = draft.markets.filter(m=>m.id===marketId && m.currencies.some(c=>c===currency));
+        const variants = draft.products.flatMap(p=>p.variants).filter(v=>v.sku===sku);
+        const offers = variants.flatMap(v=>v.offers).filter(o=>o.marketId===marketId&&o.currency===currency);
+        if (markets.length!==1||variants.length!==1||offers.length!==1||
+            typeof offers[0].price!=='string'||!/^\d{1,10}(?:\.\d{1,2})?$/.test(offers[0].price)) {
+          throw new CatalogError(409,'Offre à confirmer');
+        }
+        res.json({revision:draft.revision,sku,marketId,currency,price:offers[0].price,expiresAt:at+lifetime});
+      } catch(error) { fail(error,res); }
+    });
+  }
+
   router.get('/publication', async (_req, res) => {
     try {
       const release = await db.runTransaction(async transaction => {

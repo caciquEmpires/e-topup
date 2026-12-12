@@ -56,3 +56,61 @@ test('private supplier preview rechecks grants and draft revision after supplier
     assert.equal((await call()).status,403);
   } finally {server.close(()=>{});}
 });
+
+test('supply snapshot locks revision and generation, exact offer only, denies expired or disputed stock',async()=>{
+  const policy={read:true,monitorSuppliers:true,syncFixture:true,deny:false};
+  const draft={revision:1,brands:[],categories:[],markets:[{id:'one',name:'One',currencies:['USD','DOP']},
+    {id:'two',name:'Two',currencies:['USD']}],suppliers:[{id:'a',name:'A'}],
+    supplierLinks:[{sku:'A',supplierId:'a',reference:'private'}],
+    products:[{id:'one',variants:[{sku:'A',offers:[{currency:'USD',marketId:'one',price:'1.20'},
+      {currency:'USD',marketId:'two',price:'3.50'}]}]}]};
+  let stored:Record<string,unknown>|undefined;
+  const ref={collection:()=>ref,doc:()=>ref};
+  const tx={getAll:async()=>[snapshot(policy),snapshot(draft),stored?snapshot(stored):{...snapshot({}),exists:false}],
+    set:(_:unknown,data:Record<string,unknown>)=>{stored=data;}};
+  const db={...ref,runTransaction:async (fn:(t:typeof tx)=>unknown)=>fn(tx)} as unknown as Firestore;
+  const auth={verifyIdToken:async()=>({uid:'reader',email_verified:true})} as unknown as Auth;
+  let during=()=>{},duplicate=false;
+  const app=express();
+  app.use(createCatalogDraftRouter(auth,db,async(_,cursor)=>{
+    during();
+    return {changes:[{reference:'private',available:true}],next:duplicate&&!cursor?'more':null};
+  }));
+  const server=app.listen(0,'127.0.0.1',()=>{});
+  try {
+    const addr=server.address();
+    assert.ok(addr&&typeof addr!=='string');
+    const base='http://127.0.0.1:'+addr.port+'/supply-';
+    const headers={authorization:'Bearer fixture','content-type':'application/json'};
+    const sync=()=>fetch(base+'sync',{method:'POST',headers,body:JSON.stringify({revision:1})});
+    const offer=(market='one',currency='USD')=>fetch(base+'offer?sku=A&revision=1&marketId='+market+'&currency='+currency,{headers});
+    assert.equal((await offer()).status,409);
+    policy.syncFixture=false;
+    assert.equal((await sync()).status,403);
+    policy.syncFixture=true;
+    assert.equal((await sync()).status,200);
+    assert.ok(stored);
+    assert.doesNotMatch(JSON.stringify(stored),/private|price/);
+    assert.equal((await (await offer()).json()).price,'1.20');
+    assert.equal((await (await offer('two')).json()).price,'3.50');
+    assert.equal((await offer('one','DOP')).status,409);
+    assert.equal((await offer('unknown')).status,409);
+    stored.observedAt=Date.now()-61000;
+    stored.expiresAt=Number(stored.observedAt)+60000;
+    assert.equal((await offer()).status,409);
+    during=()=>{stored={...stored,generation:2};};
+    assert.equal((await sync()).status,409);
+    during=()=>{policy.deny=true;};
+    assert.equal((await sync()).status,403);
+    assert.equal((await offer()).status,403);
+    policy.deny=false;
+    during=()=>{};
+    duplicate=true;
+    assert.equal((await sync()).status,200);
+    assert.equal((await offer()).status,409);
+    duplicate=false;
+    assert.equal((await sync()).status,200);
+    draft.revision++;
+    assert.equal((await offer()).status,409);
+  } finally {server.close(()=>{});}
+});
