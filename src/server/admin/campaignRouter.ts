@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {setTimeout as sleep} from 'node:timers/promises';
 import {Router,json} from 'express';
 import type {Auth} from 'firebase-admin/auth';
 import type {Firestore} from 'firebase-admin/firestore';
@@ -24,24 +25,30 @@ const hash=(x:string)=>createHash('sha256').update(x).digest('hex');
 const counter=(x:number)=>Number.isSafeInteger(x)&&x>=0&&x<Number.MAX_SAFE_INTEGER;
 
 // One synthetic recipient per request. No client-supplied pricing, consent or audience expansion.
-export function campaignRouter(auth:Auth,db:Firestore) {
+export function campaignRouter(auth:Auth,db:Firestore,clock={now:Date.now, wait:(ms:number)=>sleep(ms+2)}) {
+  // Short-lived fixture only. No background worker or persisted credential.
+  let waiting=0;
+  type Plan={due:number; version:number; revision:number; scope:Scope; offer:string};
   const router=Router();
   router.use((_req,res,next)=>{res.set('Cache-Control','no-store');next();});
   router.use(verifiedOperator(auth));
   router.use(json({limit:'2kb'}));
-  router.route('/:campaign').all(async (req,res)=>{
+  router.route('/:campaign/:mode?').all(async (req,res)=>{
     const key=req.params.campaign;
+    const deferred=req.params.mode==='deferred';
     const stats=req.method==='GET';
+    if (req.params.mode!==undefined && !deferred) return void res.sendStatus(400);
+    if (deferred && req.method!=='POST') return void res.sendStatus(405);
     const target=req.body?.target;
     if (!stats && req.method!=='POST') return void res.sendStatus(405);
     if (!id(key)||(!stats&&(!id(target)||Object.keys(req.body).length!==1))) return void res.sendStatus(400);
     const uid=res.locals.uid;
     const root=db.collection('demoCampaigns').doc(key);
     try {
-      const result=await db.runTransaction(async tx=>{
+      const execute=(plan?:Plan)=>db.runTransaction(async tx=>{
         const [grant,workspace,record]=await tx.getAll(db.collection('demoContentPolicies').doc(uid),
           db.collection('demoContent').doc('studio'),root);
-        const now=Date.now();
+        const now=clock.now();
         const policy=await effective(db,tx,grant.data() as Policy|undefined,now);
         const work=workspace.data() as Workspace;
         if (!policy) throw new Forbidden();
@@ -74,11 +81,38 @@ export function campaignRouter(auth:Auth,db:Firestore) {
         const notice=prepareNotification(hash(key+'/'+target),scope,'demo-offer-v1');
         const {item,preview,remaining}=simulateNotification(notice,client.settings,actor,policy,now);
         const delivered=item.stage==='simulated';
+        if (deferred) {
+          const offer=hash(JSON.stringify([campaign.starts,promo.id,promo.code,promo.expiresAtIso,
+            promo.discountType,promo.discountValue,promo.minOrderAmount,promo.maxUses,subtotalMinor,discountMinor]));
+          if (!plan) {
+            if (!delivered || now+1000>=Date.parse(promo.expiresAtIso)) return null;
+            return {plan:{due:now+1000,version:policy.version,revision:work.modules.revision,scope,offer}};
+          }
+          if (plan.version!==policy.version || !same(plan.scope,scope)) throw new Forbidden();
+          if (now<plan.due || now>plan.due+5000 || plan.revision!==work.modules.revision ||
+              plan.offer!==offer || res.destroyed) return null;
+        }
         if (delivered) tx.update(contact,{'settings.remaining':remaining});
         tx.update(root,{simulated:simulated+Number(delivered),suppressed:suppressed+Number(!delivered)});
-        tx.create(event,{key:item.key,stage:item.stage,at:now,actor:hash(uid),moduleRevision:work.modules.revision});
+        tx.create(event,{key:item.key,stage:item.stage,at:now,actor:hash(uid),moduleRevision:work.modules.revision,
+          ...(plan?{due:plan.due}:{})});
         return {mode:'fixture',stage:item.stage,preview,...(delivered?{discountMinor,currency:scope.currency}:{})};
       });
+      let result=await execute();
+      if (result && 'plan' in result && result.plan) {
+        const plan=result.plan;
+        if (waiting>=8) return void res.sendStatus(429);
+        waiting++;
+        try {
+          // Never sleep inside a transaction. Check the original session again before committing.
+          await clock.wait(Math.max(0,plan.due-clock.now()));
+          if (res.destroyed) return;
+          const token=req.get('Authorization')!.slice(7);
+          const identity=await auth.verifyIdToken(token,true).catch(()=>null);
+          if (!identity || identity.uid!==uid || !identity.email_verified) return void res.sendStatus(401);
+          result=await execute(plan);
+        } finally { waiting--; }
+      }
       if (!result) res.sendStatus(409);
       else res.json(result);
     } catch (error) { res.sendStatus(error instanceof Forbidden?403:503); }

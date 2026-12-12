@@ -104,3 +104,9 @@ owner-recovery.test.ts génère en mémoire deux paires de clés Ed25519 tempora
 Dans verify-local.mjs, finance.test.mjs exécute le corps de approveClientDepositAtomic sur un double avec reprise sur conflit. Vérifier une seule écriture de crédit pour deux approbations, les trois devises, la création de portefeuille et le refus des fiches obsolètes ou des montants incohérents. Le double ne vérifie ni les droits administratifs ni la réception des fonds.
 
 Indépendamment, embedded-rules.mjs reproduit la forme historique sans kind sur la base nommée. La demande en attente peut être créée et relue par son auteur. Le moteur refuse notamment le crédit groupé, le rejeu, la modification du statut par le client, la suppression et la lecture par un tiers. Ces scénarios ne fixent aucun tarif.
+
+### Simulation différée E4
+
+Sur une campagne neuve dans le lanceur isolé, POST /api/admin/campaigns/demo-sale/deferred avec uniquement {"target":"demo-yes"}. Garder la requête ouverte. Après une seconde, le serveur vérifie à nouveau le jeton, les droits, la révision des modules, le périmètre, l’offre, le consentement et le quota. L’attente a lieu hors transaction. Huit places par instance, réponse 429 au-delà. Le délai et la tolérance de cinq secondes sont propres à la démonstration.
+
+GET /api/admin/campaigns/demo-sale permet de vérifier les compteurs avec audit.read. La route immédiate et la route différée partagent la même clé par cible. Une cible initialement inéligible est refusée avant attente (409). Un retrait du consentement pendant l’attente produit suppressed sans aperçu ni débit. Les essais de campaign.test.ts combinent une horloge contrôlée et des minuteries réelles sur HTTP en mémoire. Aucune reprise après arrêt du processus, aucun envoi ni traitement des commandes par cette route.

@@ -1,10 +1,10 @@
 # Progression E-TOPUP Development Mode 2.0
 
-**41,7 % · 10 jalons validés sur 24**
+**45,8 % · 11 jalons validés sur 24**
 
 Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point lorsque son critère est utilisable et vérifié en environnement isolé. Les travaux conçus, développés ou intégrés sans validation restent à zéro. Les simulations sont signalées. La livraison production constitue une décision ultérieure distincte.
 
-**En cours · 13 jalons**. F1–F4, C2–C3, M2–M3, E2–E4 et A1–A2. A4 reste planifié.
+**En cours · 12 jalons**. F1–F4, C2–C3, M2–M3, E2–E3 et A1–A2. A4 reste planifié.
 
 | Phase | Jalons et critère principal | État |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point 
 | 4 · Extensions | E1 Gestionnaire de modules et d’extensions | **Validé sur fixtures**. Registre, dépendances, activation, conservation et raccordement CMS, campagnes et statistiques vérifiés sur API. |
 | 4 · Extensions | E2 Stripe et PayPal sur doubles, autres connecteurs configurables | Stripe testé en mémoire. Preuves Stripe et PayPal simulées avec contrat interne. Les protocoles réels et les connecteurs configurables restent distincts. |
 | 4 · Extensions | E3 Coupons, promotions et campagnes | Calcul historique des remises intégré à une campagne simulée. Parcours de commande à vérifier. |
-| 4 · Extensions | E4 Notifications, automatisations et statistiques marketing | File synthétique après confirmation et simulation interne localisée. Consentement, quota et déduplication testés. Campagnes et compteurs transactionnels sur double. Déclenchement différé à vérifier. |
+| 4 · Extensions | E4 Notifications, automatisations et statistiques marketing | **Validé sur fixtures**. Notifications localisées, simulation différée sous session active, consentement, quota, déduplication et compteurs privés. |
 | 5 · Administration | A1 Rôles, permissions et périmètres multi-modules | Délégation de trois rôles bornés avec authentification récente, second facteur et réévaluation des droits. Récupération propriétaire à tester. |
 | 5 · Administration | A2 Journal d’audit, incidents et surveillance | Incidents liés aux conflits de preuve, contrôle des transitions et journal transactionnel. Consolider les vues de surveillance. |
 | 5 · Administration | A3 Sauvegarde, restauration et diagnostic | **Validé sur fixtures**. Restauration Git indépendante et aller-retour chiffré des versions CMS et de trois relevés synthétiques, diagnostic comparé. |
@@ -162,3 +162,9 @@ Pour la reprise, lire le HEAD distant de develop et vérifier la copie locale av
 Départ develop `96893bbcf83480907a6c3e6211b6c331da3f9810`. L’approbation historique compare la fiche examinée au dépôt relu en transaction et contrôle le portefeuille et les montants au centième. Sur double, deux approbations simultanées ne créditent qu’une fois, y compris lors de la création du portefeuille. Les divergences testées laissent tous les documents intacts.
 
 146 tests applicatifs, TypeScript, lint des règles et build Vite/PWA réussis. Le moteur Firestore embarqué vérifie 140 cas dont 123 refus, 12 succès et 5 absences autorisées. Les nouveaux succès concernent la création et la lecture de demandes en attente. Les approbations privilégiées sous règles et le contrôle du barème restent ouverts. Aucun jalon supplémentaire, 10/24.
+
+## 11 décembre 2026 — E4 validé en simulation
+
+Départ develop `28e25cd86909b3067d5a649ca2cfc03ec89ce70f`. La file de confirmation (proof.test.ts), les modèles localisés (actions.test.ts) et la campagne (campaign.test.ts) sont éprouvés séparément. Sur la route de campagne, huit attentes simultanées donnent une seule simulation et sept doublons. La neuvième demande est limitée. Une révocation de session empêche les écritures. Un retrait du consentement à l’échéance compte une suppression sans débit de quota. Les statistiques exigent le droit de lecture d’audit.
+
+150 tests applicatifs et 140 contrôles Firestore réussis, TypeScript, lint des règles et build Vite/PWA réussis. Les contrôles des règles vérifient le cloisonnement direct. La transaction de campagne utilise un double sérialisé. Pas de transport externe ni de planification durable. E3 reste ouvert pour le parcours de commande avec promotion.

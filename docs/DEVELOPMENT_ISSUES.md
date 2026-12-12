@@ -29,3 +29,4 @@ P0 couvre la sécurité critique, la perte de données et le risque financier. P
 | PWA-01 | P2 | Ouvert | Icônes signalées absentes. Vérifier le manifeste et la recette hors ligne. |
 | QA-01 | P3 | Ouvert | La suite hors réseau couvre aussi les tests hors utils. Contrôles des règles intégrés à verify-local.mjs. Nettoyer les avertissements et revoir le badge de prix en cache. |
 | QA-02 | P1 | Partiel | Le routeur embarqué de Firestore Emulator applique les règles sans port. REST, Auth Emulator et concurrence sur le transport TCP restent à vérifier. |
+| MKT-01 | P2 | Vérifié sur fixtures | Simulation différée bornée à la requête, statistiques et suppression sur retrait du consentement. Aucune garantie de reprise après redémarrage ni de coordination des minuteries entre instances. Conserver le transport externe désactivé. |

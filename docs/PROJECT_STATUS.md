@@ -21,3 +21,5 @@ Le moteur Firestore fonctionne en mémoire sans socket. Voir QA-02 et SEC-01 pou
 Le registre des neuf modules et ses effets sur le CMS et les campagnes sont validés en environnement isolé. E1 porte la progression à 8/24. Reprendre le dernier HEAD distant vérifié de develop en suivant la [recette de reprise](knowledge-base/ISOLATED_CHECKS.md). Ne jamais déduire une progression du seul déclenchement d’une tâche.
 
 C5 et C8 validés sur fixtures après E1, soit 10/24. Le connecteur HEXZ ne reçoit que des réponses synthétiques. Le rapprochement historique utilise exclusivement des doubles.
+
+Le 11 décembre 2026, E4 porte la progression à 11/24 en simulation. Le lanceur de démonstration propose une campagne différée avec seconde vérification de session, sans envoi externe. Voir MKT-01.
