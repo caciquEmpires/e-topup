@@ -3211,16 +3211,32 @@ export async function approveClientDepositAtomic(
       }
       assertManualDepositPendingForTransition(String(depData.status ?? ''), 'approve');
 
-      const ownerUid = String(depData.ownerUid ?? deposit.ownerUid);
-      const currency = (WALLET_CURRENCIES.includes(depData.currency as WalletCurrency)
-        ? depData.currency
-        : deposit.currency) as WalletCurrency;
-      const netCreditAmount = Number(depData.netCreditAmount ?? deposit.netCreditAmount);
-      const methodName = String(depData.methodName ?? deposit.methodName);
-      const paymentRef = String(depData.paymentRef ?? deposit.paymentRef);
+      // The wallet path was selected from the reviewed snapshot. Never redirect a stale approval.
+      const { ownerUid, currency, netCreditAmount, methodName, paymentRef } = deposit;
+      const wallet = wSnap.exists() ? wSnap.data() : null;
+      const unchanged = (['ownerUid', 'currency', 'methodId', 'methodName', 'paymentRef',
+        'senderName', 'grossAmount', 'feeAmount', 'netCreditAmount'] as const)
+        .every(key => depData[key] === deposit[key]);
+      const blocked = 'Ce dépôt ne peut plus être approuvé. Actualisez et vérifiez les montants et le portefeuille.';
+      if (!unchanged || !ownerUid || !WALLET_CURRENCIES.includes(currency) ||
+          deposit.status !== 'EN_ATTENTE' || (deposit.kind ?? 'manual') !== 'manual' ||
+          (depData.kind !== undefined && depData.kind !== 'manual') ||
+          !deposit.methodId || !paymentRef ||
+          (wallet && (wallet.ownerUid !== ownerUid || wallet.currency !== currency))) {
+        throw new Error(blocked);
+      }
 
-      const currentBalance = wSnap.exists() ? Number(wSnap.data().balance ?? 0) : 0;
-      const nextBalance = roundForCurrency(currentBalance + netCreditAmount, currency);
+      const cents = (value: number) => {
+        const units = Math.round(value * 100);
+        if (!Number.isSafeInteger(units) || units < 0 || units / 100 !== value) throw new Error(blocked);
+        return units;
+      };
+      const net = cents(netCreditAmount);
+      if (!net || cents(deposit.grossAmount) - cents(deposit.feeAmount) !== net) throw new Error(blocked);
+      const currentBalance = wallet ? wallet.balance : 0;
+      const total = cents(currentBalance) + net;
+      const nextBalance = total / 100;
+      if (cents(nextBalance) !== total) throw new Error(blocked);
 
       if (wSnap.exists()) {
         tx.update(walletRef, {

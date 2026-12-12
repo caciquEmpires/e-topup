@@ -156,3 +156,9 @@ C8. Les écritures issues des fonctions historiques de remboursement et de conve
 Le mécanisme expérimental de récupération du propriétaire reste isolé des comptes. Il vérifie deux signatures distinctes, la version, la révocation, une opposition, la durée et le rejeu. Le scénario préserve les refus et invalide la version précédente dans le modèle local. Le stockage persistant et la révocation des sessions Firebase sont hors de cette preuve. A1 reste ouvert.
 
 Pour la reprise, lire le HEAD distant de develop et vérifier la copie locale avant la commande verify-local.mjs documentée dans la base de connaissances. Priorité aux contrôles positifs des écritures autorisées et aux parcours historiques. A4 attend les treize autres jalons.
+
+## 11 décembre 2026 — dépôts manuels et cohérence du portefeuille
+
+Départ develop `96893bbcf83480907a6c3e6211b6c331da3f9810`. L’approbation historique compare la fiche examinée au dépôt relu en transaction et contrôle le portefeuille et les montants au centième. Sur double, deux approbations simultanées ne créditent qu’une fois, y compris lors de la création du portefeuille. Les divergences testées laissent tous les documents intacts.
+
+146 tests applicatifs, TypeScript, lint des règles et build Vite/PWA réussis. Le moteur Firestore embarqué vérifie 140 cas dont 123 refus, 12 succès et 5 absences autorisées. Les nouveaux succès concernent la création et la lecture de demandes en attente. Les approbations privilégiées sous règles et le contrôle du barème restent ouverts. Aucun jalon supplémentaire, 10/24.

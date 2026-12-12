@@ -98,3 +98,9 @@ Le journal affiche le SHA initial et une empreinte des sources et scripts, puis 
 ### Récupération expérimentale A1
 
 owner-recovery.test.ts génère en mémoire deux paires de clés Ed25519 temporaires. La simulation lie une demande de cinq minutes à une identité synthétique déjà enregistrée, une version et un compteur de récupération. Une demande remplacée, expirée, annulée ou utilisée devient invalide. Seul un verrou de connexion simulé peut être levé. Aucune route, clé persistante, identité Firebase, attribution de rôle ou session réelle. Le choix de deux signatures et le délai sont des hypothèses techniques à revalider avant toute intégration.
+
+### Dépôts manuels
+
+Dans verify-local.mjs, finance.test.mjs exécute le corps de approveClientDepositAtomic sur un double avec reprise sur conflit. Vérifier une seule écriture de crédit pour deux approbations, les trois devises, la création de portefeuille et le refus des fiches obsolètes ou des montants incohérents. Le double ne vérifie ni les droits administratifs ni la réception des fonds.
+
+Indépendamment, embedded-rules.mjs reproduit la forme historique sans kind sur la base nommée. La demande en attente peut être créée et relue par son auteur. Le moteur refuse notamment le crédit groupé, le rejeu, la modification du statut par le client, la suppression et la lecture par un tiers. Ces scénarios ne fixent aucun tarif.

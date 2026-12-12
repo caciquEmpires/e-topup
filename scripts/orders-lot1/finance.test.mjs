@@ -1,3 +1,4 @@
+import {assertManualDepositPendingForTransition, STRIPE_GATEWAY_METHOD_ID} from '../../src/utils/stripeTopup.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -32,7 +33,7 @@ function fixture() {
     }
     throw Error('Conflict');
   }
-  const deps = { db: {}, doc: (_, collection, id) => collection + '/' + id, runTransaction,
+  const deps = { assertManualDepositPendingForTransition, STRIPE_GATEWAY_METHOD_ID, clamp:x=>x, db: {}, doc: (_, collection, id) => collection + '/' + id, runTransaction,
     sanitizeId: x => x, roundForCurrency: x => x, serverTimestamp: () => 1, WALLET_CURRENCIES: ['USD','HTG','DOP'],
     handleFirestoreError: e => { throw e; }, OperationType: { WRITE: 1 },
     computeLoyaltyConversionCredit: () => 2, MIN_LOYALTY_REDEEM_POINTS: 10 };
@@ -42,7 +43,7 @@ function fixture() {
     const fn = source.slice(start + 7, source.indexOf('\n}\n', start) + 2);
     return Function(...Object.keys(deps), 'return (' + stripTypeScriptTypes(fn) + ')')(...Object.values(deps));
   }
-  return { rows, order, refund: load('approveClientRefundAtomic'), convert: load('convertLoyaltyPointsAtomic') };
+  return { rows, order, approve:load('approveClientDepositAtomic'), refund: load('approveClientRefundAtomic'), convert: load('convertLoyaltyPointsAtomic') };
 }
 test('concurrent manual approvals produce one wallet credit and one ledger entry', async () => {
   const { rows, order, refund } = fixture();
@@ -96,4 +97,43 @@ test('legacy manual refund and conversion ledger reconcile into a private immuta
   assert.deepEqual(statement,before);
   statement.entries.reverse();
   assert.equal(walletReport(actor,policy,[statement],false,100)[0].status,'review');
+});
+
+const manual = {id:'demo-in',ownerUid:'demo',currency:'USD',status:'EN_ATTENTE',methodId:'manual',
+  methodName:'Demo',paymentRef:'demo-ref',senderName:'Demo',grossAmount:1.15,feeAmount:0.1,netCreditAmount:1.05};
+test('manual deposit credits exactly once with or without an existing wallet', async () => {
+  for (const currency of ['USD','HTG','DOP']) {
+    const {rows,approve}=fixture();
+    const deposit={...manual,currency};
+    rows.set('clientDeposits/demo-in',{...deposit});
+    const results=await Promise.allSettled([approve(deposit,''),approve(deposit,'')]);
+    assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+    const wallet=rows.get('clientWallets/demo_'+currency);
+    assert.equal(wallet.balance,currency==='USD'?11.05:1.05);
+    assert.equal(wallet.currency,currency);
+    assert.equal(rows.get('clientDeposits/demo-in').status,'APPROUVE');
+    const entry=rows.get('clientLedger/'+wallet.lastTxId);
+    assert.equal(entry.amount,1.05);
+    assert.equal(entry.balanceAfter,wallet.balance);
+    assert.equal(rows.get('clientNotifications/notif-'+wallet.lastTxId).ownerUid,'demo');
+  }
+});
+test('stale or inconsistent manual approvals leave all documents intact',async()=>{
+  async function refusal(stored,reviewed=manual,wallet={}) {
+    const {rows,approve}=fixture();
+    rows.set('clientDeposits/demo-in',{...manual,...stored});
+    Object.assign(rows.get('clientWallets/demo_USD'),wallet);
+    const before=structuredClone(rows);
+    await assert.rejects(approve(reviewed,''),/approuvé|webhook/);
+    assert.deepEqual(rows,before);
+  }
+  for(const change of [{ownerUid:'other'},{currency:'HTG'},{currency:undefined},{methodId:'other'},
+      {kind:'gateway'},{methodId:STRIPE_GATEWAY_METHOD_ID},{paymentRef:'other'},{senderName:'other'},
+      {status:'REJETE'},{netCreditAmount:undefined},{grossAmount:2.15,netCreditAmount:2.05}])
+    await refusal(change);
+  for(const change of [{feeAmount:0},{grossAmount:Infinity},{netCreditAmount:-1},{netCreditAmount:0.001,grossAmount:0.101},
+      {netCreditAmount:0,grossAmount:0.1},{feeAmount:-1,grossAmount:0.05}])
+    await refusal(change,{...manual,...change});
+  for(const wallet of [{ownerUid:'other'},{currency:'DOP'},{balance:NaN},{balance:-1},{balance:undefined},
+      {balance:0.001},{balance:Number.MAX_SAFE_INTEGER/100}]) await refusal({},manual,wallet);
 });

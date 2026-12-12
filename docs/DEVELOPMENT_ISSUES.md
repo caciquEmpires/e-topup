@@ -15,7 +15,8 @@ P0 couvre la sécurité critique, la perte de données et le risque financier. P
 | D-02 | P2 | Ouvert | Le bundle principal dépasse le seuil de taille Vite. Mesurer et traiter à la recette générale. |
 | FIN-01 | P0 | Isolé | IAM signalé par AI Studio, non reproduit. Deux modèles Stripe confirmés par Work. Webhook suspendu même si IAM change. Rapprocher preuves, doublons et écritures avant activation. |
 | FIN-02 | P0 | Atténué sur doubles | Lecture hors transaction confirmée. Remboursement portefeuille transactionnel, Stripe et incohérences bloqués. Tester règles, litiges, contrôle de version, plafond et authentification récente. |
-| SEC-01 | P0 | Partiel | 101 contrôles du moteur sous base nommée, dont refus croisés, crédits sans justificatif, suppression et atomicité. Crédits de remboursement et conversion sans justification refusés. Restent les scénarios positifs, droits privilégiés et appels REST complets. |
+| FIN-03 | P1 | Partiel | Approbation manuelle contrôlée sur double contre les fiches obsolètes, les incohérences de portefeuille et de montants. La cohérence arithmétique ne prouve ni le barème ni la réception des fonds. Vérifier les droits privilégiés sous émulateur. |
+| SEC-01 | P0 | Partiel | 140 contrôles du moteur sous base nommée, dont refus croisés, crédits sans justificatif, suppression et atomicité. Crédits de remboursement et conversion sans justification refusés. Création et lecture de dépôts manuels en attente vérifiées. Restent les crédits autorisés, droits privilégiés et appels REST complets. |
 | INF-01 | P0 | Isolé | Les routeurs de démonstration dépendent du SDK Admin. Garder hors Starter jusqu’à preuve REST ou SDK client avec règles équivalentes. |
 | LOY-01 | P1 | Partiel | Conversion transactionnelle testée sur double. Vérifier le barème et les écritures liées sous règles. |
 | OCR-01 | P1 | Code corrigé | Middleware administrateur et quota par UID. Recetter les réponses 401, 403 et succès autorisé. |

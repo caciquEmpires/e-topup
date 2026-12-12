@@ -173,7 +173,36 @@ for(const currency of currencies) {
     commit([credit('demoA',currency),ledger(currency,type)],denied);
   }
 }
+// Historical submitDepositRequest omits kind. A pending request cannot authorize a credit.
+function pendingDeposit(currency, overrides={}) {
+  const data={ownerUid:'demoA',clientEmail:'demoA@example.test',clientName:'Demo',
+    methodId:'demo-manual',methodName:'Demo',currency,grossAmount:10,feeAmount:1,
+    netCreditAmount:9,paymentRef:'demo-ref',senderName:'Demo',note:'',status:'EN_ATTENTE',
+    adminNote:'',...overrides};
+  return {
+    update:{name:database+'/clientDeposits/demo-'+currency,
+      fields:Object.fromEntries(Object.entries(data).map(([k,v])=>
+        [k,typeof v==='number'?{integerValue:v}:{stringValue:v}]))},
+    updateTransforms:['createdAt','updatedAt'].map(fieldPath=>({fieldPath,setToServerValue:'REQUEST_TIME'}))
+  };
+}
+for (const c of currencies) {
+  for(const change of [{status:'APPROUVE'},{methodId:'stripe-gateway'},{kind:'gateway'},
+      {ownerUid:'demoB'},{adminNote:'approved'},{netCreditAmount:11}])
+    commit([pendingDeposit(c,change)],denied);
+  commit([pendingDeposit(c),credit('demoA',c)],denied);
+  // The successful create also checks rollback of the preceding mixed batch.
+  commit([pendingDeposit(c)],'SUCCESS');
+  check('clientDeposits/demo-'+c,'SUCCESS');
+  commit([pendingDeposit(c)],denied);
+  const approval=pendingDeposit(c,{status:'APPROUVE'});
+  approval.updateMask={fieldPaths:['status','adminNote']};
+  approval.updateTransforms=approval.updateTransforms.filter(t=>t.fieldPath==='updatedAt');
+  commit([approval],denied);
+  commit([{delete:database+'/clientDeposits/demo-'+c}],denied);
+}
 identity('demoB',true);
+for(const c of currencies) check('clientDeposits/demo-'+c,denied);
 for(const c of currencies) {
   check('clientWallets/demoA_'+c,denied);
   commit([credit('demoA',c)],denied);
