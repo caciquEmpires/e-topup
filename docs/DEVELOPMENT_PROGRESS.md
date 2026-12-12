@@ -13,7 +13,7 @@ Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point 
 | 1 · Admin Center | F3 Indicateurs et recherche administrative | Fondation consolidée. Recette générale à faire. |
 | 1 · Admin Center | F4 Continuité boutique, marchand et responsive | Régression de l’application à contrôler par parcours. |
 | 2 · Commerce | C1 Commandes en lecture, liste ciblée, fiche et RBAC+ | **Validé sur fixtures** pour une partition. Filtres de période UTC, paiement et livraison. Transfert entre deux périmètres contrôlé côté serveur. |
-| 2 · Commerce | C2 Création/OCR, preuve, suivi, reçu et historique | Contexte et finalisation idempotente sur fixtures. Historique de la version courante, preuve et reçu privé non fiscal affichés sur doubles. Recette OCR, provenance de livraison et parcours intégré sous émulateur à poursuivre. |
+| 2 · Commerce | C2 Création/OCR, preuve, suivi, reçu et historique | Contexte et finalisation idempotente sur fixtures. Historique de la version courante, preuve et reçu privé non fiscal affichés sur doubles. Saisie OCR vérifiée sur double sous Chromium. Provenance de livraison et parcours intégré sous émulateurs à poursuivre. |
 | 2 · Commerce | C3 Incidents, notifications, automation et remboursement approuvé | Conflits dédupliqués et transitions testées. Pas de remboursement déclenché. Traitement différé et approbation renforcée à intégrer. |
 | 2 · Commerce | C4 Catalogue commercial, variantes, catégories et marques | **Validé sur fixtures**. Produits, variantes, référentiels et offres multi-marchés avec validation et droits distincts de publication. Aperçu d’une révision immuable. |
 | 2 · Commerce | C5 Synchronisation, sources multiples, prix et disponibilité | **Validé sur fixtures**. Adaptateur du catalogue HEXZ historique, associations multi-sources, stocks versionnés et prix par marché et devise. |
@@ -186,3 +186,11 @@ Les tests couvrent le refus des réponses incomplètes et hors périmètre, les 
 Départ develop `63a3a8be1948cc9c0494fd5fd1209609e9614cda`. La fiche conserve ses cinq panneaux. Elle présente les dates disponibles de création, du rattachement courant et de confirmation simulée. La preuve exige la même version, le même client, le même périmètre et le même montant. Le reçu non fiscal est réservé au droit documentaire. Après actualisation et refus, la liste est relue à la fermeture.
 
 160 tests applicatifs, TypeScript, lint des règles, 147 contrôles Firestore et build Vite/PWA réussis. Chromium a contrôlé la fiche dans les deux thèmes à 1440, 768, 390 et 320 px, le retour clavier et les retraits successifs des droits. Les essais navigateur utilisent le service de lecture avec stockage synthétique et interception HTTP. Express est testé séparément en mémoire. Le lancement intégré Auth et Firestore avec --receipt-demo reste à vérifier. C2 ouvert, 13/24.
+
+## 12 décembre 2026 — C2, saisie OCR et vérification manuelle
+
+Départ develop `ef08e04ecfec3bcc73c2835f8718af98f2887732`. La route historique vérifie la session avant de décoder la capture et interdit la mise en cache. Les tests contrôlent le refus des jetons invalides et des comptes non autorisés, les limites par UID, le rejet de fichiers incorrects et les réponses dégradées du modèle sur double.
+
+Chromium a transmis une image synthétique du composant de saisie à Express en mémoire. La première analyse annulée ne remplace pas la suivante. Les deux choix de validation produisent un brouillon en attente, sans reprendre le code ni la référence de paiement antérieurs. La saisie sans OCR reste inchangée.
+
+165 tests applicatifs, 147 contrôles indépendants des règles, TypeScript, lint et build Vite/PWA réussis. Avertissement de taille Vite suivi par D-02. Aucun appel externe d’analyse. C2 reste ouvert pour la provenance de livraison et la recette intégrée sous émulateurs. Progression inchangée à 13/24.

@@ -19,7 +19,7 @@ P0 couvre la sécurité critique, la perte de données et le risque financier. P
 | SEC-01 | P0 | Partiel | 147 contrôles du moteur sous base nommée, dont refus croisés, crédits sans justificatif, suppression et atomicité. Crédits de remboursement et conversion sans justification refusés. Création et lecture de dépôts manuels en attente vérifiées. Restent les crédits autorisés, droits privilégiés et appels REST complets. |
 | INF-01 | P0 | Isolé | Les routeurs de démonstration dépendent du SDK Admin. Garder hors Starter jusqu’à preuve REST ou SDK client avec règles équivalentes. |
 | LOY-01 | P1 | Partiel | Conversion transactionnelle testée sur double. Vérifier le barème et les écritures liées sous règles. |
-| OCR-01 | P1 | Code corrigé | Middleware administrateur et quota par UID. Recetter les réponses 401, 403 et succès autorisé. |
+| OCR-01 | P1 | Vérifié sur doubles | Authentification avant analyse JSON, refus 401 et 403, quota par UID et succès vérifiés. Les erreurs brutes ne sont plus journalisées. Annulation et reprise manuelle exercées dans Chromium. La vérification Firebase et la précision du modèle réel restent hors recette. |
 | CAT-02 | P1 | Ouvert | Repli historique pouvant lire jusqu’à 15 000 documents et listeners administratifs. Réduire par parcours sans tronquer les résultats. |
 | STR-01 | P1 | Ouvert | Découverte limitée à 40 sessions. Préparer pagination bornée et dédoublonnage des invités. |
 | IAM-01 | P1 | Ouvert | Délégation temporaire contrôlée sur trois modules en démo. Exercice propriétaire hors ligne à deux signatures. Restent le stockage durable, la révocation de session Auth et la migration sous règles. |

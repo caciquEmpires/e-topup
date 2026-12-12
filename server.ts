@@ -24,10 +24,10 @@ import {
   type HexzPlatformSummary,
 } from './src/utils/hexzApi.ts';
 import { buildHexzAuthHeaders, parseHexzApiKey } from './src/utils/hexzServerCrypto.ts';
-import { classifyScanFailure, runHedgedModelCall } from './src/utils/scanResilience.ts';
-import { createRateLimiter } from './src/utils/rateLimit.ts';
+import { runHedgedModelCall } from './src/utils/scanResilience.ts';
+import { createVerifiedAdmin } from './src/server/verifiedAdmin.ts';
 import { buildHexzOrderNote, isHexzOrderBoundTo } from './src/utils/hexzBinding.ts';
-import { detectImageMime, estimateBase64Bytes, MAX_SCAN_IMAGE_BYTES } from './src/utils/imageGuard.ts';
+import { mountSupplierScan } from './src/server/supplierScan.ts';
 import {
   buildFirestorePatchCommitBody,
   decodeFirestoreFields,
@@ -70,12 +70,6 @@ const firebaseAdminApp = firebaseProjectId
     : initializeApp({ projectId: firebaseProjectId })
   : null;
 
-interface AuthenticatedAdminRequest extends Request {
-  adminEmail?: string;
-  adminUid?: string;
-  adminToken?: string;
-}
-
 interface AuthenticatedUserRequest extends Request {
   userEmail?: string;
   userUid?: string;
@@ -83,57 +77,10 @@ interface AuthenticatedUserRequest extends Request {
   userToken?: string;
 }
 
-async function requireVerifiedAdmin(
-  req: AuthenticatedAdminRequest,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  if (!firebaseAdminApp) {
-    res.status(503).json({
-      error: 'Configuration Firebase serveur indisponible.',
-    });
-    return;
-  }
-
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    res.status(401).json({
-      error: 'Authentification requise pour accéder à l’API fournisseur HEXZ.',
-    });
-    return;
-  }
-
-  const idToken = authHeader.slice('Bearer '.length).trim();
-  if (!idToken) {
-    res.status(401).json({
-      error: 'Jeton d’authentification manquant.',
-    });
-    return;
-  }
-
-  try {
-    const decoded = await getAuth(firebaseAdminApp).verifyIdToken(idToken);
-    const email = typeof decoded.email === 'string' ? decoded.email.trim().toLowerCase() : '';
-    if (
-      decoded.email_verified !== true ||
-      !email ||
-      !(AUTHORIZED_ADMIN_EMAILS as readonly string[]).includes(email)
-    ) {
-      res.status(403).json({
-        error: 'Accès strictement réservé au compte marchand vérifié E-TOPUP.',
-      });
-      return;
-    }
-    req.adminEmail = email;
-    req.adminUid = decoded.uid;
-    req.adminToken = idToken;
-    next();
-  } catch {
-    res.status(401).json({
-      error: 'Session expirée ou jeton invalide. Reconnectez-vous avec Google.',
-    });
-  }
-}
+const requireVerifiedAdmin = createVerifiedAdmin(
+  firebaseAdminApp ? token => getAuth(firebaseAdminApp).verifyIdToken(token) : null,
+  AUTHORIZED_ADMIN_EMAILS
+);
 
 async function requireVerifiedUser(
   req: AuthenticatedUserRequest,
@@ -455,67 +402,6 @@ RÈGLES :
 - Extrais toute notice ou avertissement client visible sur la capture (ex: dans le bandeau jaune/orange sous Códigos tel que "Cualquier persona con el código puede canjearlo. Esta consulta queda registrada.") exactement tel quel dans "supplierNotice", sinon null.
 - Liste les champs ambigus dans "uncertainFields" et rédige "confidenceNotes" en français (1-2 phrases).`;
 
-function sanitizeScanResponse(raw: Record<string, unknown>) {
-  const cleanStr = (v: unknown): string | null => {
-    if (typeof v !== 'string') return null;
-    const t = v.trim();
-    return t.length > 0 ? t : null;
-  };
-  const cleanNum = (v: unknown): number | null => {
-    if (typeof v === 'number' && Number.isFinite(v) && v >= 0) return v;
-    if (typeof v === 'string') {
-      const normalized = v.trim().replace(',', '.');
-      if (!normalized) return null;
-      const n = Number(normalized);
-      return Number.isFinite(n) && n >= 0 ? n : null;
-    }
-    return null;
-  };
-
-  const labels: Array<[string, string]> = [
-    ['brand', 'Marque'],
-    ['productName', 'Nom du produit'],
-    ['faceValue', 'Valeur faciale'],
-    ['currency', 'Devise'],
-    ['region', 'Région'],
-    ['quantity', 'Quantité'],
-    ['giftCardCode', 'Code / PIN carte cadeau'],
-    ['supplierPurchasePrice', "Prix d'achat fournisseur"],
-    ['supplierOrderRef', 'Référence commande fournisseur'],
-    ['supplierOrderDate', 'Date de commande fournisseur'],
-    ['supplierOrderStatus', 'Statut commande fournisseur'],
-  ];
-
-  const quantityRaw = cleanNum(raw.quantity);
-  const result = {
-    brand: cleanStr(raw.brand),
-    productName: cleanStr(raw.productName),
-    faceValue: cleanNum(raw.faceValue),
-    currency: cleanStr(raw.currency),
-    region: cleanStr(raw.region),
-    quantity: quantityRaw !== null && quantityRaw >= 1 ? Math.round(quantityRaw) : null,
-    giftCardCode: cleanStr(raw.giftCardCode),
-    supplierPurchasePrice: cleanNum(raw.supplierPurchasePrice),
-    supplierOrderRef: cleanStr(raw.supplierOrderRef),
-    supplierOrderDate: cleanStr(raw.supplierOrderDate),
-    supplierOrderStatus: cleanStr(raw.supplierOrderStatus),
-    supplierNotice: cleanStr(raw.supplierNotice),
-    uncertainFields: Array.isArray(raw.uncertainFields)
-      ? raw.uncertainFields.filter((f): f is string => typeof f === 'string' && f.trim().length > 0)
-      : [],
-    missingFields: [] as string[],
-    confidenceNotes: cleanStr(raw.confidenceNotes) ?? '',
-  };
-
-  for (const [key, label] of labels) {
-    if ((result as Record<string, unknown>)[key] === null) {
-      result.missingFields.push(label);
-    }
-  }
-
-  return result;
-}
-
 const SCAN_RESPONSE_SCHEMA = {
   type: Type.OBJECT,
   properties: {
@@ -540,9 +426,62 @@ const SCAN_RESPONSE_SCHEMA = {
   required: ['uncertainFields', 'confidenceNotes'],
 };
 
-// Limites anti-abus (coût Gemini) : par utilisateur vérifié.
-const scanMinuteLimiter = createRateLimiter({ windowMs: 60_000, max: 4 });
-const scanDayLimiter = createRateLimiter({ windowMs: 24 * 60 * 60_000, max: 150 });
+async function analyzeSupplierImage(cleanBase64: string, resolvedMime: string) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return null;
+
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      timeout: 20000,
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+
+  const callModel = async (
+    model: string,
+    thinkingLevel: ThinkingLevel,
+    abortSignal: AbortSignal
+  ) => {
+    const response = await ai.models.generateContent({
+      model,
+      contents: {
+        parts: [
+          {
+            inlineData: {
+              mimeType: resolvedMime,
+              data: cleanBase64,
+            },
+          },
+          {
+            text: "Extrais uniquement les champs visibles de carte cadeau ou de commande depuis cette capture fournisseur.",
+          },
+        ],
+      },
+      config: {
+        abortSignal,
+        systemInstruction: SCAN_SYSTEM_INSTRUCTION,
+        thinkingConfig: { thinkingLevel },
+        responseMimeType: 'application/json',
+        responseSchema: SCAN_RESPONSE_SCHEMA,
+      },
+    });
+    return response.text;
+  };
+
+  // Launch primary gemini-4-hydrogen immediately; if it stalls >6.5s or hits a transient
+  // 503/429 error, hedge in parallel with fast gemini-3.1-flash-lite within a 22s total cap.
+  const rawText = (
+    await runHedgedModelCall(
+      (signal) => callModel('gemini-4-hydrogen', ThinkingLevel.LOW, signal),
+      (signal) => callModel('gemini-3.1-flash-lite', ThinkingLevel.MINIMAL, signal),
+      { hedgeAfterMs: 6500, totalTimeoutMs: 22000 }
+    )
+  ).trim();
+  return rawText;
+}
 
 async function startServer() {
   const app = express();
@@ -583,6 +522,8 @@ async function startServer() {
       res.status(503).json({ error: 'Webhook suspendu pour rapprochement manuel.' });
     });
   }
+
+  mountSupplierScan(app, requireVerifiedAdmin, analyzeSupplierImage);
 
   // 6 Mo d'image en base64 ≈ 8 Mo de JSON.
   app.use(express.json({ limit: '8mb' }));
@@ -684,123 +625,6 @@ async function startServer() {
       })
     );
   }
-
-  app.post(
-    '/api/scan-supplier-screenshot',
-    requireVerifiedAdmin,
-    async (req: AuthenticatedAdminRequest, res: Response) => {
-    try {
-      const limiterKey = req.adminUid!;
-      if (!scanMinuteLimiter.consume(limiterKey) || !scanDayLimiter.consume(limiterKey)) {
-        const retry = Math.max(
-          scanMinuteLimiter.retryAfterSeconds(limiterKey),
-          scanDayLimiter.retryAfterSeconds(limiterKey)
-        );
-        res.setHeader('Retry-After', String(retry));
-        res.status(429).json({
-          error: 'Trop de scans. Patientez quelques instants avant de réessayer.',
-        });
-        return;
-      }
-
-      const { imageBase64, mimeType } = req.body as {
-        imageBase64?: string;
-        mimeType?: string;
-      };
-
-      if (!imageBase64 || typeof imageBase64 !== 'string') {
-        res.status(400).json({ error: 'Aucune image valide fournie.' });
-        return;
-      }
-
-      if (estimateBase64Bytes(imageBase64) > MAX_SCAN_IMAGE_BYTES) {
-        res.status(413).json({ error: 'Image trop volumineuse (6 Mo maximum).' });
-        return;
-      }
-      // Le type réel est déduit du contenu (magic bytes), pas du champ mimeType déclaré.
-      const detectedMime = detectImageMime(imageBase64);
-      if (!detectedMime) {
-        res.status(400).json({ error: 'Le fichier doit être une image PNG ou JPEG valide.' });
-        return;
-      }
-      void mimeType;
-      const resolvedMime = detectedMime;
-
-      const apiKey = process.env.GEMINI_API_KEY;
-      if (!apiKey) {
-        res.status(503).json({
-          error:
-            "Clé API Gemini non configurée côté serveur. Vérifiez votre panneau Settings > Secrets.",
-        });
-        return;
-      }
-
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          timeout: 20000,
-          headers: {
-            'User-Agent': 'aistudio-build',
-          },
-        },
-      });
-
-      const cleanBase64 = imageBase64.replace(/^data:image\/[a-zA-Z+]+;base64,/, '');
-
-      const callModel = async (
-        model: string,
-        thinkingLevel: ThinkingLevel,
-        abortSignal: AbortSignal
-      ) => {
-        const response = await ai.models.generateContent({
-          model,
-          contents: {
-            parts: [
-              {
-                inlineData: {
-                  mimeType: resolvedMime,
-                  data: cleanBase64,
-                },
-              },
-              {
-                text: "Extrais uniquement les champs visibles de carte cadeau ou de commande depuis cette capture fournisseur.",
-              },
-            ],
-          },
-          config: {
-            abortSignal,
-            systemInstruction: SCAN_SYSTEM_INSTRUCTION,
-            thinkingConfig: { thinkingLevel },
-            responseMimeType: 'application/json',
-            responseSchema: SCAN_RESPONSE_SCHEMA,
-          },
-        });
-        return response.text;
-      };
-
-      // Launch primary gemini-4-hydrogen immediately; if it stalls >6.5s or hits a transient
-      // 503/429 error, hedge in parallel with fast gemini-3.1-flash-lite within a 22s total cap.
-      const rawText = (
-        await runHedgedModelCall(
-          (signal) => callModel('gemini-4-hydrogen', ThinkingLevel.LOW, signal),
-          (signal) => callModel('gemini-3.1-flash-lite', ThinkingLevel.MINIMAL, signal),
-          { hedgeAfterMs: 6500, totalTimeoutMs: 22000 }
-        )
-      ).trim();
-
-      const parsed = JSON.parse(rawText || '{}') as Record<string, unknown>;
-      const sanitized = sanitizeScanResponse(parsed);
-      res.json(sanitized);
-    } catch (error) {
-      const classified = classifyScanFailure(error);
-      if (classified.isExpectedUpstream) {
-        console.warn(`[scan-ocr] Service amont indisponible (${classified.status}): ${classified.reason}`);
-      } else {
-        console.error('Erreur interne lors du scan fournisseur:', error);
-      }
-      res.status(classified.status).json({ error: classified.userMessage });
-    }
-  });
 
   app.get('/api/hexz/status', requireVerifiedAdmin, async (_req: Request, res: Response) => {
     const rawKey = process.env.HEXZ_API_KEY?.trim() ?? '';

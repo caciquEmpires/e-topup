@@ -1,3 +1,4 @@
+import { applySupplierScan } from './utils/scanForm.ts';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
@@ -1263,72 +1264,10 @@ export default function App({ workspace }: { workspace?: EmbeddedWorkspace }) {
   ) => {
     setEditingOrderId(null);
     setEditingOrderDateIso(null);
-    setForm((prev) => {
-      const matchedCatalog = catalog.find(
-        (item) =>
-          scan.brand &&
-          scan.productName &&
-          item.brand.toLowerCase() === scan.brand.toLowerCase() &&
-          item.productName.toLowerCase() === scan.productName.toLowerCase()
-      );
-      const matchedPub = publicCatalog.find(
-        (item) =>
-          scan.brand &&
-          scan.productName &&
-          item.brand.toLowerCase() === scan.brand.toLowerCase() &&
-          item.productName.toLowerCase() === scan.productName.toLowerCase()
-      );
-
-      const supplierUsd =
-        scan.supplierPurchasePrice ?? matchedCatalog?.supplierPurchasePrice ?? null;
-      const computedPvu =
-        supplierUsd !== null
-          ? computePvuForCurrency(supplierUsd, prev.saleCurrency)
-          : matchedCatalog?.sellingPrice ?? null;
-      const decimals =
-        prev.saleCurrency === 'DOP' || prev.saleCurrency === 'HTG' ? 0 : 2;
-
-      const extractedNotice = scan.supplierNotice?.trim() || '';
-      const existingNote = prev.note.trim();
-      let nextNote = existingNote;
-      if (extractedNotice) {
-        if (!existingNote) {
-          nextNote = extractedNotice;
-        } else if (!existingNote.includes(extractedNotice)) {
-          nextNote = `${existingNote}\n${extractedNotice}`;
-        }
-      }
-
-      return {
-        ...prev,
-        catalogItemId: matchedCatalog?.id ?? '',
-        isManualProduct: focusManual || !matchedCatalog,
-        category: scan.category ?? matchedPub?.category ?? undefined,
-        brand: scan.brand ?? '',
-        productName: scan.productName ?? '',
-        faceValue: scan.faceValue !== null ? String(scan.faceValue) : '',
-        currency: scan.currency ?? prev.currency,
-        region: scan.region ?? '',
-        quantity: scan.quantity ?? 1,
-        giftCardCode: scan.giftCardCode ?? prev.giftCardCode,
-        supplierPurchasePrice:
-          supplierUsd !== null ? String(supplierUsd) : '',
-        unitSellingPrice:
-          computedPvu !== null ? computedPvu.toFixed(decimals) : '',
-        note: nextNote,
-        supplierOrderRef: scan.supplierOrderRef ?? '',
-        supplierOrderDate: scan.supplierOrderDate ?? '',
-        receiptOptions: {
-          ...prev.receiptOptions,
-          showSupplierRef: Boolean(scan.supplierOrderRef),
-          showGiftCardCode:
-            Boolean(scan.giftCardCode) || prev.receiptOptions.showGiftCardCode,
-        },
-      };
-    });
+    setForm(prev => applySupplierScan(prev, scan, focusManual, catalog, publicCatalog));
     setActiveView('order');
     setSaveFeedback(
-      'Données extraites appliquées au formulaire. Vérifiez le prix de vente puis enregistrez si tout est exact.'
+      'Capture appliquée. Vérifiez le code, le prix et le paiement avant d’enregistrer. Le statut est en attente.'
     );
     setTimeout(() => setSaveFeedback(null), 5000);
   };

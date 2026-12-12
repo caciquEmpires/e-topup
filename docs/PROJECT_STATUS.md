@@ -27,3 +27,5 @@ Le 11 décembre 2026, E4 porte la progression à 11/24 en simulation. Le lanceur
 Le 12 décembre 2026, E3 porte la progression à 12/24 sur fixtures. Le lanceur coupon-local.ts relie la campagne au parcours portefeuille historique. Le registre MKT-02 distingue les doubles de la recette intégrée sous règles.
 
 Le 12 décembre 2026, E2 porte la progression à 13/24 dans le périmètre des doubles. Les quatre scénarios de payments-local.ts ne prouvent aucune intégration marchande. Les protections de production restent inchangées.
+
+Le 12 décembre 2026, la saisie OCR de C2 est vérifiée sur doubles jusqu’au brouillon dans Chromium. Appliquer un résultat demande une nouvelle vérification manuelle du paiement. Voir OCR-01 et la recette isolée.

@@ -142,3 +142,11 @@ Rejouer admin-browser.mjs après le build Vite avec les deux variables décrites
 Dans le lanceur develop-orders.ts sur émulateurs neufs, ajouter --receipt-demo pour préparer DEMO-02 avec une preuve et le droit documentaire du seul lecteur de démonstration. Rechercher DEMO-02, ouvrir la fiche et utiliser Actualiser la fiche. Les droits sont relus sur chaque demande. Aucun abonnement permanent. Le détail lit la politique et la projection, puis le rattachement pour une preuve et au plus un reçu. Les anciennes projections sans date de confirmation nécessitent une nouvelle simulation sur données vierges.
 
 Les références approuvées couvrent le tableau de bord et e-Wallet. Aucune maquette spécifique de reçu. Les huit captures conservent le cadre et les cartes existantes. La référence longue se répartit sur plusieurs lignes et les cartes passent sur une colonne à 390 et 320 px. L’alignement du titre est comparé au prototype du tableau de bord. Aucune modification des couleurs, des thèmes ou de la navigation principale.
+
+### Saisie OCR de commande
+
+Sous Node 22, verify-local.mjs inclut scan.test.ts. Pour le parcours Chromium, définir ETOPUP_PLAYWRIGHT_MODULE et ETOPUP_CHROME_PATH comme pour admin-browser.mjs, puis exécuter `node scripts/orders-lot1/scan-browser.mjs`. Le composant SupplierScanModal, le parseur et la fonction qui remplit le formulaire sont ceux de l’application. Les réponses de session et du modèle sont synthétiques. Le transport Express reste en mémoire et les requêtes étrangères sont refusées.
+
+Après annulation, vérifier que la capture suivante attend une action explicite. Les choix de correction manuelle et de confirmation de la capture ne confirment jamais le paiement du client. Le formulaire repasse en attente et efface la référence de paiement. Un code absent ne doit pas être remplacé par le code du brouillon précédent. Aucun enregistrement de commande, aucune création de carte ou livraison pendant ce test.
+
+Le test API contrôle quatre requêtes par minute et 150 par période de 24 heures par UID avec une horloge simulée. Ces compteurs restent locaux à une instance. La signature PNG ou JPEG est contrôlée sans garantir le décodage complet de l’image. Aucun secret Gemini ou compte fournisseur nécessaire.

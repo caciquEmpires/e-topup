@@ -1,5 +1,5 @@
 import type { ScanExtractionResult } from '../types/receipt';
-import { normalizeScanResult } from './catalogParser';
+import { normalizeScanResult } from './catalogParser.ts';
 
 export function parseScanApiResponse(
   ok: boolean,
@@ -49,7 +49,7 @@ export function parseScanApiResponse(
     return { ok: false, error: serverMsg };
   }
 
-  if (!parsed) {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     return {
       ok: false,
       error: "Aucune donnée reçue du service d'analyse.",

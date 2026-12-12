@@ -1,5 +1,5 @@
 import type { CatalogItem, ScanExtractionResult } from '../types/receipt';
-import { parseOptionalNumber } from './orderMath';
+import { parseOptionalNumber } from './orderMath.ts';
 
 export interface ParsedCatalogImportRow {
   brand: string;
@@ -167,7 +167,7 @@ export function normalizeScanResult(raw: Partial<ScanExtractionResult>): ScanExt
     region: cleanStr(raw.region),
     quantity: (() => {
       const q = cleanNum(raw.quantity);
-      return q !== null && q >= 1 ? Math.round(q) : null;
+      return q !== null && q >= 1 && Number.isSafeInteger(q) ? q : null;
     })(),
     giftCardCode: cleanStr(raw.giftCardCode),
     supplierPurchasePrice: cleanNum(raw.supplierPurchasePrice),
