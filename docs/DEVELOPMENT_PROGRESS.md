@@ -280,3 +280,9 @@ verify-local sous Node 22.24.0 et Firestore Emulator 1.22.0 réussit TypeScript,
 Départ develop 6888f7e8a5ba972b29292dfebc721da773def3a8. STR-01 est intégré aux deux lectures administratives Stripe. Au plus trois pages de 40 sessions et 40 tentatives de création par actualisation. Les identifiants de session, de transaction et de paiement servent au dédoublonnage. Deux achats distincts du même invité restent séparés. Une vérification ne peut plus utiliser une transaction reconstruite dont la sauvegarde n’est pas confirmée.
 
 Neuf tests Stripe sur doubles réussis. verify-local réussit TypeScript, lint, 193 tests, 185 contrôles des règles originales et 48 contrôles avec opérateur fictif. Build Vite/PWA réussi. Le premier achat sur émulateur renvoie toujours le code 2 en USD, DOP et HTG à la limite des 1 000 expressions, sans mutation partielle. Aucun appel fournisseur réel. A4 reste ouvert à 23/24.
+
+### 12 décembre 2026 — A4, retour de paiement invité
+
+Départ develop ef6d70f26967aeb19e9ed84ced2edacf5a24e67d. GUE-01 avance sur le retour de paiement. Les trois parcours Checkout qui utilisent return-status reçoivent une preuve temporaire propre à la session. Le retour invité ne transporte plus l’identifiant interne de transaction dans son URL. Sans preuve valable, aucun détail de paiement n’est demandé au prestataire. Le bandeau FR/ES distingue le statut indisponible du paiement en attente de validation manuelle. Le suivi ultérieur de la livraison reste ouvert.
+
+Dix tests Stripe sur doubles réussis, dont l’expiration de la preuve. legacy-browser vérifie le bandeau à 320 px et les parcours client et marchand de 320 à 1440 px. Build Vite/PWA réussi. verify-local sous Node 22.24.0 réussit TypeScript, lint, 194 tests, 185 contrôles des règles originales et 48 contrôles avec opérateur fictif. A4 reste à 23/24. Aucun appel fournisseur réel.

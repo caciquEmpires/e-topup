@@ -1187,6 +1187,7 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
   let cryptoAccountEnabled = true;
   let hexzCalls = 0;
   let sessionCounter = 0;
+  let returnReads = 0;
   const sessionsById = new Map<string, Record<string, unknown>>();
 
   const fakeStripeFactory = () =>
@@ -1220,6 +1221,7 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
             return sess;
           },
           retrieve: async (id: string) => {
+            returnReads++;
             const sess = sessionsById.get(id);
             if (!sess) throw new Error('Session introuvable');
             return sess;
@@ -1311,6 +1313,42 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
     };
     assert.match(guestUsdcJson.internalRef, /^ETP-INV-/);
 
+    const guestCookie = guestUsdcRes.headers.get('set-cookie') || '';
+    for (const flag of ['HttpOnly', 'Secure', 'SameSite=Lax', 'Max-Age=3600', 'Path=/api/stripe/return-status']) {
+      assert.ok(guestCookie.split('; ').includes(flag));
+    }
+    assert.ok(!guestCookie.includes(guestUsdcJson.sessionId));
+    const proof = guestCookie.split(';')[0];
+    const checkReturn = async (cookie: string, id = guestUsdcJson.sessionId, ref = guestUsdcJson.internalRef) => {
+      const query = new URLSearchParams({session_id:id,tx_ref:ref,outcome:'success'});
+      const response = await fetch(baseUrl+'/api/stripe/return-status?'+query, {headers:{cookie}});
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get('cache-control') || '', /no-store/);
+      return await response.json() as Record<string, unknown>;
+    };
+    const unavailable = { verificationStatus:'UNAVAILABLE', internalRef:null, sessionId:null,
+      manualVerificationRequired:true, walletCredited:false, hexzTriggered:false };
+    for (const cookie of ['', proof+'x', proof+'; '+proof, proof.replace('guest_product','client_product')]) {
+      assert.deepEqual(await checkReturn(cookie),unavailable);
+    }
+    assert.deepEqual(await checkReturn(proof, 'cs_test_another'),unavailable);
+    assert.deepEqual(await checkReturn(proof, guestUsdcJson.sessionId, 'ETP-INV-OTHER'),unavailable);
+    assert.equal(returnReads,0);
+    const originalGuest = sessionsById.get(guestUsdcJson.sessionId)!;
+    const open = await checkReturn(proof);
+    assert.equal(open.verificationStatus,'UNPAID');
+    assert.equal(open.flow,'guest_product');
+    assert.ok(!JSON.stringify(open).includes('guest@'));
+    assert.ok(!('metadata' in open));
+    for (const patch of [{livemode:true},{id:'cs_test_wrong'},{metadata:{etpFlow:'wallet_topup'}}]) {
+      sessionsById.set(guestUsdcJson.sessionId,{...originalGuest,...patch});
+      assert.deepEqual(await checkReturn(proof),unavailable);
+    }
+    sessionsById.set(guestUsdcJson.sessionId,{...originalGuest,status:'expired'});
+    assert.equal((await checkReturn(proof)).verificationStatus,'EXPIRED');
+    sessionsById.set(guestUsdcJson.sessionId,originalGuest);
+    assert.equal(txStore.transactions.size,0);
+
     // If Stripe account doesn't have crypto enabled, backend reports a clean 400 error (no silent fallback to card)
     cryptoAccountEnabled = false;
     const guestUsdcUnsupportedRes = await fetch(`${baseUrl}/api/stripe/guest/checkout-session`, {
@@ -1359,7 +1397,8 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
     const retRes = await fetch(
       `${baseUrl}/api/stripe/return-status?session_id=${encodeURIComponent(
         topupJson.sessionId
-      )}&tx_ref=${encodeURIComponent(topupJson.internalRef)}&outcome=success`
+      )}&tx_ref=${encodeURIComponent(topupJson.internalRef)}&outcome=success`,
+      {headers:{cookie: (topupRes.headers.get('set-cookie') || '').split(';')[0]}}
     );
     assert.equal(retRes.status, 200);
     const retJson = (await retRes.json()) as {
@@ -1405,6 +1444,14 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
         },
       },
     });
+
+    const pending = await checkReturn(proof);
+    assert.equal(pending.verificationStatus,'PENDING_ADMIN_VERIFICATION');
+    assert.equal(pending.manualVerificationRequired,true);
+    assert.equal(pending.walletCredited,false);
+    assert.equal(pending.hexzTriggered,false);
+    assert.ok(!txStore.transactions.has(guestUsdcJson.txId));
+    assert.equal(hexzCalls,0);
 
     const verifyGuestRes = await fetch(`${baseUrl}/api/admin/stripe/verify-session`, {
       method: 'POST',
@@ -1626,4 +1673,23 @@ test('admin discovery bounds pages and writes, deduplicates guests and rejects u
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
+});
+
+test('checkout return proof expires server-side and is scoped to mode, key and session', async t => {
+  const {issueCheckoutReturn,readCheckoutReturn} = await import('../server/checkoutReturn.ts');
+  t.mock.timers.enable({apis:['Date'],now:1800000000000});
+  let cookie = '';
+  const res = {
+    set() {},
+    cookie(name:string,value:string) { cookie = name + '=' + value; },
+  } as unknown as Parameters<typeof issueCheckoutReturn>[0];
+  const session = 'cs_test_demo', ref = 'ETP-INV-DEMO';
+  issueCheckoutReturn(res,'fixture','test',session,ref,'guest_product');
+  const req = {headers:{cookie}} as Parameters<typeof readCheckoutReturn>[0];
+  assert.equal(readCheckoutReturn(req,'fixture','test',session,ref),'guest_product');
+  assert.equal(readCheckoutReturn(req,'different','test',session,ref),null);
+  assert.equal(readCheckoutReturn(req,'fixture','live',session,ref),null);
+  assert.equal(readCheckoutReturn(req,'fixture','test',session+'2',ref),null);
+  t.mock.timers.tick(3600000);
+  assert.equal(readCheckoutReturn(req,'fixture','test',session,ref),null);
 });

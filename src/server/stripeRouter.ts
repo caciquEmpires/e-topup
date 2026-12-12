@@ -1,3 +1,4 @@
+import { issueCheckoutReturn, readCheckoutReturn } from './checkoutReturn.ts';
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import Stripe from 'stripe';
 import type {
@@ -896,6 +897,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
             );
           }
 
+          issueCheckoutReturn(res, (env.secretKey || '').trim(), runtime.mode, session.id, internalRef, 'wallet_topup');
           res.status(201).json({
             txId,
             internalRef,
@@ -1299,6 +1301,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           req.userToken
         );
 
+        issueCheckoutReturn(res, (env.secretKey || '').trim(), runtime.mode, session.id, internalRef, 'client_product');
         res.status(201).json({
           txId,
           internalRef,
@@ -1430,10 +1433,10 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
       const baseUrl = resolvePublicBaseUrl(req, env.appUrl);
       const successUrl = `${baseUrl}/?stripe_checkout=success&flow=guest_product&tx_ref=${encodeURIComponent(
         internalRef
-      )}&tx_id=${encodeURIComponent(txId)}&session_id={CHECKOUT_SESSION_ID}`;
+      )}&session_id={CHECKOUT_SESSION_ID}`;
       const cancelUrl = `${baseUrl}/?stripe_checkout=cancel&flow=guest_product&tx_ref=${encodeURIComponent(
         internalRef
-      )}&tx_id=${encodeURIComponent(txId)}&session_id={CHECKOUT_SESSION_ID}`;
+      )}&session_id={CHECKOUT_SESSION_ID}`;
 
       const metadata: Record<string, string> = {
         etpFlow: 'guest_product',
@@ -1484,6 +1487,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           : undefined,
       });
 
+      issueCheckoutReturn(res, (env.secretKey || '').trim(), runtime.mode, session.id, internalRef, 'guest_product');
       res.status(201).json({
         txId,
         internalRef,
@@ -1503,65 +1507,45 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
 
   // Strict read-only return check (NEVER credits wallet or triggers HEXZ)
   router.get('/stripe/return-status', async (req: Request, res: Response) => {
-    const sessionId =
-      typeof req.query.session_id === 'string' ? req.query.session_id.trim() : '';
-    const txRef = typeof req.query.tx_ref === 'string' ? req.query.tx_ref.trim().slice(0, 64) : '';
-    const outcome = typeof req.query.outcome === 'string' ? req.query.outcome.trim() : '';
-
-    if (outcome === 'cancel') {
-      res.json({
-        verificationStatus: 'CANCELLED',
-        internalRef: txRef || null,
-        sessionId: sessionId || null,
-        manualVerificationRequired: true,
-        walletCredited: false,
-        hexzTriggered: false,
-      });
+    res.set('Cache-Control', 'private, no-store');
+    const sessionId = typeof req.query.session_id === 'string' ? req.query.session_id : '';
+    const txRef = typeof req.query.tx_ref === 'string' ? req.query.tx_ref : '';
+    const flags = { manualVerificationRequired: true, walletCredited: false, hexzTriggered: false };
+    const unavailable = { ...flags, verificationStatus: 'UNAVAILABLE', internalRef: null, sessionId: null };
+    if (req.query.outcome === 'cancel') {
+      res.json({ ...unavailable, verificationStatus: 'CANCELLED' });
       return;
     }
 
     const env = getEnv();
-    const secretKey = (env.secretKey || '').trim();
-    if (secretKey && /^cs_(test|live)_[a-zA-Z0-9]+$/.test(sessionId)) {
-      try {
-        const stripe = factory(secretKey);
-        const sess = await stripe.checkout.sessions.retrieve(sessionId);
-        const paymentStatus = String(sess.payment_status || 'unpaid');
-        const sessionStatus = String(sess.status || 'open');
-        const verificationStatus =
-          sessionStatus === 'expired'
-            ? 'EXPIRED'
-            : paymentStatus === 'paid'
-            ? 'PENDING_ADMIN_VERIFICATION'
-            : 'UNPAID';
-        res.json({
-          verificationStatus,
-          internalRef: sess.metadata?.etpRef || sess.client_reference_id || txRef || null,
-          flow: sess.metadata?.etpFlow || null,
-          stripeMode: sess.livemode ? 'live' : 'test',
-          livemode: Boolean(sess.livemode),
-          sessionId: sess.id,
-          stripeStatus: sessionStatus,
-          paymentStatus,
-          amountUsd: fromStripeMinorUnits(sess.amount_total ?? 0, sess.currency || 'usd'),
-          manualVerificationRequired: true,
-          walletCredited: false,
-          hexzTriggered: false,
-        });
-        return;
-      } catch {
-        // Fall through cleanly without leaking errors
-      }
-    }
-
-    res.json({
-      verificationStatus: 'PENDING_ADMIN_VERIFICATION',
-      internalRef: txRef || null,
-      sessionId: sessionId || null,
-      manualVerificationRequired: true,
-      walletCredited: false,
-      hexzTriggered: false,
+    const secret = (env.secretKey || '').trim();
+    const runtime = validateStripeRuntimeMode({
+      stripeModeEnv: env.stripeMode ?? env.mode, secretKey: secret, publishableKey: env.publishableKey,
     });
+    const flow = runtime.modeValid && readCheckoutReturn(req, secret, runtime.mode, sessionId, txRef);
+    if (!flow) {
+      res.json(unavailable);
+      return;
+    }
+    try {
+      const sess = await factory(secret).checkout.sessions.retrieve(sessionId);
+      if (sess.id !== sessionId || sess.livemode !== (runtime.mode === 'live') ||
+          sess.metadata?.etpMode !== runtime.mode || sess.metadata.etpFlow !== flow ||
+          sess.metadata.etpRef !== txRef) {
+        res.json(unavailable);
+        return;
+      }
+      const verificationStatus = sess.status === 'expired' ? 'EXPIRED'
+        : sess.payment_status === 'paid' ? 'PENDING_ADMIN_VERIFICATION' : 'UNPAID';
+      res.json({
+        ...flags, verificationStatus, internalRef: txRef, flow, stripeMode: runtime.mode,
+        livemode: sess.livemode, sessionId, stripeStatus: sess.status, paymentStatus: sess.payment_status,
+        ...(sess.currency === 'usd' && sess.amount_total !== null
+          ? { amountUsd: fromStripeMinorUnits(sess.amount_total, 'usd') } : {}),
+      });
+    } catch {
+      res.json(unavailable);
+    }
   });
 
   // Legacy read-only status endpoint (kept for existing unit tests)

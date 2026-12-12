@@ -188,6 +188,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
   const [stripeCheckoutStatus, setStripeCheckoutStatus] =
     useState<StripeReturnStatusResponse | null>(null);
   const [stripeCheckoutLoading, setStripeCheckoutLoading] = useState(false);
+  const [returnRefresh, setReturnRefresh] = useState(0);
 
   useEffect(() => {
     if (!stripeCheckoutReturn) {
@@ -195,6 +196,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
       return;
     }
     let cancelled = false;
+    setStripeCheckoutStatus(null);
     setStripeCheckoutLoading(true);
     void fetchStripeReturnStatus({
       sessionId: stripeCheckoutReturn.sessionId || undefined,
@@ -205,20 +207,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
         if (!cancelled) setStripeCheckoutStatus(res);
       })
       .catch(() => {
-        if (!cancelled) {
-          setStripeCheckoutStatus({
-            verificationStatus:
-              stripeCheckoutReturn.outcome === 'cancel'
-                ? 'CANCELLED'
-                : 'PENDING_ADMIN_VERIFICATION',
-            internalRef: stripeCheckoutReturn.txRef || null,
-            flow: stripeCheckoutReturn.flow,
-            sessionId: stripeCheckoutReturn.sessionId || null,
-            manualVerificationRequired: true,
-            walletCredited: false,
-            hexzTriggered: false,
-          });
-        }
+        if (!cancelled) setStripeCheckoutStatus(null);
       })
       .finally(() => {
         if (!cancelled) setStripeCheckoutLoading(false);
@@ -226,7 +215,17 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [stripeCheckoutReturn]);
+  }, [stripeCheckoutReturn, returnRefresh]);
+
+  const returnState = stripeCheckoutReturn?.outcome === 'cancel'
+    ? 'CANCELLED' : stripeCheckoutStatus?.verificationStatus ?? 'UNAVAILABLE';
+  const returnTitle = {
+    CANCELLED: t(lang, 'stripeReturnInterrupted'),
+    EXPIRED: t(lang, 'stripeReturnExpired'),
+    UNAVAILABLE: t(lang, 'stripeReturnUnavailable'),
+    UNPAID: t(lang, 'stripeReturnUnpaid'),
+    PENDING_ADMIN_VERIFICATION: t(lang, 'stripeReturnSuccessBannerTitle'),
+  }[returnState];
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -551,34 +550,20 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
                 ) : (
                   <Clock className="w-4 h-4 shrink-0" />
                 )}
-                <span>
-                  {stripeCheckoutReturn.outcome === 'cancel' ||
-                  stripeCheckoutStatus?.verificationStatus === 'CANCELLED'
-                    ? t(lang, 'stripeReturnCancelBannerTitle')
-                    : t(lang, 'stripeReturnSuccessBannerTitle')}
-                </span>
+                <span>{stripeCheckoutLoading ? t(lang, 'stripeReturnChecking') : returnTitle}</span>
               </div>
               <p className="leading-relaxed opacity-95">
-                {stripeCheckoutReturn.outcome === 'cancel' ||
-                stripeCheckoutStatus?.verificationStatus === 'CANCELLED'
-                  ? t(lang, 'stripeReturnCancelled')
-                  : t(lang, 'stripeReturnPendingManual')}
+                {returnState === 'PENDING_ADMIN_VERIFICATION' ? t(lang, 'stripeReturnPendingManual')
+                  : t(lang, 'stripeReturnCaution')}
               </p>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] opacity-90">
-                {(stripeCheckoutStatus?.internalRef || stripeCheckoutReturn.txRef) && (
+                {(stripeCheckoutStatus?.internalRef) && (
                   <span>
-                    Réf: <strong>{stripeCheckoutStatus?.internalRef || stripeCheckoutReturn.txRef}</strong>
+                    Réf: <strong>{stripeCheckoutStatus?.internalRef}</strong>
                   </span>
                 )}
-                {(stripeCheckoutStatus?.stripeMode || stripeCheckoutReturn.sessionId.startsWith('cs_test_')) && (
-                  <span>
-                    Mode:{' '}
-                    <strong>
-                      {(stripeCheckoutStatus?.stripeMode ||
-                        (stripeCheckoutReturn.sessionId.startsWith('cs_live_') ? 'live' : 'test')
-                      ).toUpperCase()}
-                    </strong>
-                  </span>
+                {stripeCheckoutStatus?.stripeMode && (
+                  <span>Mode <strong>{stripeCheckoutStatus.stripeMode.toUpperCase()}</strong></span>
                 )}
                 {stripeCheckoutStatus?.paymentStatus && (
                   <span>
@@ -599,21 +584,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
                 <button
                   type="button"
                   disabled={stripeCheckoutLoading}
-                  onClick={async () => {
-                    setStripeCheckoutLoading(true);
-                    try {
-                      const next = await fetchStripeReturnStatus({
-                        sessionId: stripeCheckoutReturn.sessionId || undefined,
-                        txRef: stripeCheckoutReturn.txRef || undefined,
-                        outcome: stripeCheckoutReturn.outcome,
-                      });
-                      setStripeCheckoutStatus(next);
-                    } catch {
-                      // Keep existing state safely
-                    } finally {
-                      setStripeCheckoutLoading(false);
-                    }
-                  }}
+                  onClick={() => setReturnRefresh(value => value + 1)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/80 dark:bg-zinc-900 border border-current/25 font-semibold cursor-pointer disabled:opacity-50"
                 >
                   <RefreshCw

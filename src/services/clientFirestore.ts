@@ -3888,7 +3888,7 @@ export async function createGuestStripeCheckoutSession(params: {
 }
 
 export interface StripeReturnStatusResponse {
-  verificationStatus: 'CANCELLED' | 'EXPIRED' | 'PENDING_ADMIN_VERIFICATION' | 'UNPAID';
+  verificationStatus: 'CANCELLED' | 'EXPIRED' | 'PENDING_ADMIN_VERIFICATION' | 'UNPAID' | 'UNAVAILABLE';
   internalRef: string | null;
   flow?: 'wallet_topup' | 'client_product' | 'guest_product' | null;
   stripeMode?: 'test' | 'live';

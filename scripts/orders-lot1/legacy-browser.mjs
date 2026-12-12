@@ -23,6 +23,11 @@ const services=`
     else if(name.startsWith('subscribe'))callback(name==='subscribeClientProfile'?null:[]);
     else if(name==='signOutUser')return window.identity(null);
     else if(name==='isFirestoreQuotaError')return false;
+    else if(name==='fetchStripeReturnStatus'){
+      if(window.refreshed)return Promise.resolve({verificationStatus:'PENDING_ADMIN_VERIFICATION',internalRef:'ETP-INV-DEMO'});
+      window.refreshed=true;
+      return Promise.resolve({verificationStatus:'UNAVAILABLE',internalRef:null,sessionId:null});
+    }
     else if(name==='fetchStripePublicStatus')return Promise.resolve({enabled:false,configured:false});
     else if(name==='fetchHexzStatus')return Promise.resolve(null);
     else if(name==='fetchAdminHexzCatalogOnce')return Promise.resolve([]);
@@ -222,6 +227,19 @@ try{
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
   };
+  await page.setViewportSize({width:320,height:850});
+  await page.goto(origin+'/?mode=client&stripe_checkout=success&flow=guest_product&tx_ref=UNTRUSTED&session_id=cs_test_demo');
+  const banner=page.getByTestId('stripe-checkout-return-banner');
+  await banner.getByText('Statut du paiement indisponible').waitFor();
+  assert.doesNotMatch(await banner.innerText(),/UNTRUSTED|TEST|Session Stripe enregistrée/);
+  assert.doesNotMatch(page.url(),/tx_ref|session_id/);
+  await checkWidth(320);
+  await banner.getByRole('button',{name:'Actualiser le statut'}).click();
+  await banner.getByText('ETP-INV-DEMO').waitFor();
+  await checkWidth(320);
+  await banner.getByRole('button',{name:'Fermer'}).click();
+  await banner.waitFor({state:'detached'});
+  console.log('OK guest return, unavailable, refresh and dismiss at 320 px');
   for(const width of [320,390,768,1024,1440]){
     await page.setViewportSize({width,height:850});
     await page.goto(origin+'/?admin=1&admin_view=history');
