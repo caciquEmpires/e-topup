@@ -84,3 +84,17 @@ Le lanceur isolé prépare demo-sale pendant 24 heures à sa création. GET /api
 Dans le lanceur de démonstration, associer DEMO-BASIC à REMOTE-A chez fixture-hexz. Le coût de la source est une donnée de contrôle privée. Le prix de vente appartient au brouillon. Des valeurs explicites sont exigées avant normalisation, car l’affichage historique peut compléter un stock ou une région absente. Pour un contrôle multi-source, utiliser également DEMO-B de fixture-b. Après supply-sync, GET /api/admin/catalog-draft/supply-monitor?revision=1 avec la révision courante fournit la génération, les incidents actifs et les rétablissements. Quand stale est vrai, aucune santé courante ni reprise ne doit être déduite des incidents conservés.
 
 Le scénario de finance.test.mjs réutilise les fonctions transactionnelles historiques avec stockage et calcul de conversion synthétiques. Il contrôle le passage des écritures au rapport, la confidentialité CSV et la détection d’une permutation. Il ne valide aucun taux commercial, virement ni remboursement réel.
+
+## Exécution reproductible sur develop
+
+Avec Node 22, exécuter depuis la racine du dépôt la commande suivante en indiquant Java 21 et le JAR local vérifié.
+
+```sh
+node scripts/orders-lot1/verify-local.mjs java /chemin/cloud-firestore-emulator-v1.22.0.jar
+```
+
+Le journal affiche le SHA initial et une empreinte des sources et scripts, puis les résultats TypeScript, lint, tests applicatifs et moteur des règles. Seule la phase complete démontre que ces quatre étapes ont abouti sur les mêmes sources. Un état dirty indique des modifications locales. Comparer séparément le SHA distant et rejouer les contrôles après modification. Le build, Chrome et le transport TCP restent des étapes séparées.
+
+### Récupération expérimentale A1
+
+owner-recovery.test.ts génère en mémoire deux paires de clés Ed25519 temporaires. La simulation lie une demande de cinq minutes à une identité synthétique déjà enregistrée, une version et un compteur de récupération. Une demande remplacée, expirée, annulée ou utilisée devient invalide. Seul un verrou de connexion simulé peut être levé. Aucune route, clé persistante, identité Firebase, attribution de rôle ou session réelle. Le choix de deux signatures et le délai sont des hypothèses techniques à revalider avant toute intégration.

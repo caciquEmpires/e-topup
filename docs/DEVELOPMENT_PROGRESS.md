@@ -148,3 +148,11 @@ E3 et E4. Le montant provient du profil synthétique. Le calcul historique produ
 C5. Le normaliseur historique HEXZ est utilisé sur une page synthétique. Les contrôles de région produit, référence, section, devise fournisseur, coût et disponibilité précèdent toute sélection commerciale. Les épreuves de supply.test.ts et http-access.test.ts couvrent les sources concurrentes, les pages, les prix de vente en USD et HTG, la révocation, la péremption et un brouillon modifié à révision constante.
 
 C8. Les écritures issues des fonctions historiques de remboursement et de conversion sur double sont rapprochées puis exportées. Le solde passe de 10 à 19 USD fictifs. Une inversion d’ordre déclenche la revue. Les essais wallets.test.ts portent sur trois devises et les droits d’export. Le suivi fournisseur consolide deux erreurs successives, distingue une observation expirée et signale une seule fois le rétablissement. Aucun fournisseur externe ni flux financier réel.
+
+## 11 décembre 2026 — contrôle des règles et reprise A1
+
+101 contrôles Firestore, dont 90 refus attendus. Les douze nouveaux refus concernent les écritures de remboursement et de fidélité sans justification, seules ou groupées avec le portefeuille, dans les trois devises. Aucune règle modifiée. Le build Vite et PWA réussit avec un avertissement de taille du paquet principal.
+
+Le mécanisme expérimental de récupération du propriétaire reste isolé des comptes. Il vérifie deux signatures distinctes, la version, la révocation, une opposition, la durée et le rejeu. Le scénario préserve les refus et invalide la version précédente dans le modèle local. Le stockage persistant et la révocation des sessions Firebase sont hors de cette preuve. A1 reste ouvert.
+
+Pour la reprise, lire le HEAD distant de develop et vérifier la copie locale avant la commande verify-local.mjs documentée dans la base de connaissances. Priorité aux contrôles positifs des écritures autorisées et aux parcours historiques. A4 attend les treize autres jalons.

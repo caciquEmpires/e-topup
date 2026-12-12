@@ -15,16 +15,16 @@ P0 couvre la sécurité critique, la perte de données et le risque financier. P
 | D-02 | P2 | Ouvert | Le bundle principal dépasse le seuil de taille Vite. Mesurer et traiter à la recette générale. |
 | FIN-01 | P0 | Isolé | IAM signalé par AI Studio, non reproduit. Deux modèles Stripe confirmés par Work. Webhook suspendu même si IAM change. Rapprocher preuves, doublons et écritures avant activation. |
 | FIN-02 | P0 | Atténué sur doubles | Lecture hors transaction confirmée. Remboursement portefeuille transactionnel, Stripe et incohérences bloqués. Tester règles, litiges, contrôle de version, plafond et authentification récente. |
-| SEC-01 | P0 | Partiel | 81 contrôles du moteur sous base nommée, dont refus croisés, crédits sans justificatif, suppression et atomicité. Restent les conversions, remboursements, droits privilégiés et appels REST complets. |
+| SEC-01 | P0 | Partiel | 101 contrôles du moteur sous base nommée, dont refus croisés, crédits sans justificatif, suppression et atomicité. Crédits de remboursement et conversion sans justification refusés. Restent les scénarios positifs, droits privilégiés et appels REST complets. |
 | INF-01 | P0 | Isolé | Les routeurs de démonstration dépendent du SDK Admin. Garder hors Starter jusqu’à preuve REST ou SDK client avec règles équivalentes. |
 | LOY-01 | P1 | Partiel | Conversion transactionnelle testée sur double. Vérifier le barème et les écritures liées sous règles. |
 | OCR-01 | P1 | Code corrigé | Middleware administrateur et quota par UID. Recetter les réponses 401, 403 et succès autorisé. |
 | CAT-02 | P1 | Ouvert | Repli historique pouvant lire jusqu’à 15 000 documents et listeners administratifs. Réduire par parcours sans tronquer les résultats. |
 | STR-01 | P1 | Ouvert | Découverte limitée à 40 sessions. Préparer pagination bornée et dédoublonnage des invités. |
-| IAM-01 | P1 | Ouvert | Délégation temporaire contrôlée sur trois modules en démo. Accès historique statique, récupération propriétaire et migration sous règles à éprouver. |
+| IAM-01 | P1 | Ouvert | Délégation temporaire contrôlée sur trois modules en démo. Exercice propriétaire hors ligne à deux signatures. Restent le stockage durable, la révocation de session Auth et la migration sous règles. |
 | MOD-01 | P2 | Ouvert | Extraire progressivement les responsabilités des monolithes sous tests. |
 | INF-02 | P2 | Ouvert | Limiteurs en mémoire par instance. Évaluer une coordination sans dépense. |
 | GUE-01 | P2 | Ouvert | Suivi invité sécurisé à concevoir sans exposer les autres commandes. |
 | PWA-01 | P2 | Ouvert | Icônes signalées absentes. Vérifier le manifeste et la recette hors ligne. |
-| QA-01 | P3 | Ouvert | La suite hors réseau couvre aussi les tests hors utils. Automatiser les contrôles de règles, nettoyer les avertissements et revoir le badge de prix en cache. |
+| QA-01 | P3 | Ouvert | La suite hors réseau couvre aussi les tests hors utils. Contrôles des règles intégrés à verify-local.mjs. Nettoyer les avertissements et revoir le badge de prix en cache. |
 | QA-02 | P1 | Partiel | Le routeur embarqué de Firestore Emulator applique les règles sans port. REST, Auth Emulator et concurrence sur le transport TCP restent à vérifier. |

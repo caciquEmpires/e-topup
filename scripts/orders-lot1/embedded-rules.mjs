@@ -157,6 +157,22 @@ for (const c of currencies) {
   commit([credit('demoA',c)],denied);
   commit([{delete:database+'/clientWallets/demoA_'+c}],denied);
 }
+// Negative controls for manual operations. The fixture has no approved order or points balance.
+const ledger=(currency,type)=>({
+  update:{name:database+'/clientLedger/fixture-only',fields:{
+    ownerUid:{stringValue:'demoA'},currency:{stringValue:currency},type:{stringValue:type},
+    direction:{stringValue:'CREDIT'},amount:{integerValue:1},balanceBefore:{integerValue:0},
+    balanceAfter:{integerValue:1},reference:{stringValue:'demo-order'},
+    descriptionFr:{stringValue:'Simulation'},descriptionEs:{stringValue:'Simulación'}
+  }},
+  updateTransforms:[{fieldPath:'createdAt',setToServerValue:'REQUEST_TIME'}]
+});
+for(const currency of currencies) {
+  for(const type of ['REFUND','LOYALTY_CONVERSION']){
+    commit([ledger(currency,type)],denied);
+    commit([credit('demoA',currency),ledger(currency,type)],denied);
+  }
+}
 identity('demoB',true);
 for(const c of currencies) {
   check('clientWallets/demoA_'+c,denied);
