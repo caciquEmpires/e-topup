@@ -1,4 +1,4 @@
-import {assertRefundReview,refundBalance,sameManualDeposit} from '../../src/utils/financialReview.ts';
+import {assertRefundReview,creditBalance,refundBalance,sameManualDeposit} from '../../src/utils/financialReview.ts';
 import {assertManualDepositPendingForTransition, STRIPE_GATEWAY_METHOD_ID} from '../../src/utils/stripeTopup.ts';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -40,7 +40,7 @@ export function fixture() {
     }
     throw Error('Conflict');
   }
-  const deps = { assertRefundReview,refundBalance,sameManualDeposit,tsToIso:x=>x, assertManualDepositPendingForTransition, STRIPE_GATEWAY_METHOD_ID, clamp:x=>x, db: {}, doc: (_, collection, id) => collection + '/' + id, runTransaction,
+  const deps = { assertRefundReview,creditBalance,refundBalance,sameManualDeposit,tsToIso:x=>x, assertManualDepositPendingForTransition, STRIPE_GATEWAY_METHOD_ID, clamp:x=>x, db: {}, doc: (_, collection, id) => collection + '/' + id, runTransaction,
     sanitizeId: x => x, roundForCurrency: x => x, serverTimestamp: () => 1, WALLET_CURRENCIES: ['USD','HTG','DOP'],
     handleFirestoreError: e => { throw e; }, OperationType: { WRITE: 1 },
     computeLoyaltyConversionCredit: () => 2, MIN_LOYALTY_REDEEM_POINTS: 10 };

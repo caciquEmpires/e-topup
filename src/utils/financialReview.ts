@@ -29,7 +29,12 @@ export function refundBalance(order: ClientOrder, debit: RecordData | undefined,
       cents(debit.balanceBefore) - cents(debit.balanceAfter) !== cents(order.totalAmount)) {
     throw Error('Remboursement bloqué. Vérifiez le débit d’origine.');
   }
-  const total = cents(balance) + cents(order.totalAmount);
+  return creditBalance(balance, order.totalAmount);
+}
+
+export function creditBalance(balance: unknown, credit: number): number {
+  if (!(credit > 0)) throw Error('Montant invalide.');
+  const total = cents(balance) + cents(credit);
   const next = total / 100;
   if (cents(next) !== total) throw Error('Montant invalide.');
   return next;

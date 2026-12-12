@@ -240,3 +240,21 @@ La première commande exécute les fonctions historiques sur un double transacti
 La deuxième utilise les règles versionnées sans modification. La troisième rejoue la base et ajoute 48 contrôles sur une copie temporaire dont seules les adresses autorisées de isAdmin sont remplacées par une adresse de test. Le programme détruit cette copie après exécution. Chaque lot issu de la fonction d’approbation comprend portefeuille, journal, dépôt et notification. Le moteur doit refuser le propriétaire sans privilège, le compte non vérifié, la notification invalide, le rejeu et la suppression du journal. Vérifier le succès de l’opérateur fictif, les lectures du titulaire et les refus croisés. Le résultat supplémentaire ne compte pas deux fois la base. Ce test de lots V1 ne couvre ni la connexion Firebase réelle ni une transaction SDK complète.
 
 Après le build, legacy-browser.mjs mesure les appels cumulés du chargeur de boutique sur Clients → Commande → Clients → Commande. Résultat attendu 1, 1, 2, 2. Les données proviennent de doubles.
+
+## A4 — transactions du SDK client, dépôts, remboursements et fidélité
+
+Depuis la racine, Node 22.24, Java 21 et JAR Firestore Emulator 1.22.0 contrôlé par empreinte. Exécuter séparément les commandes suivantes, sans proxy sur la boucle locale.
+
+```sh
+node scripts/orders-lot1/finance-emulator.mjs java "$JAR"
+node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --loyalty
+node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --loyalty-trial
+node scripts/orders-lot1/embedded-rules.mjs java "$JAR" --loyalty-trial
+```
+
+Le lanceur démarre une instance locale vierge sur 127.0.0.1, projet demo-finance-audit, base par défaut. Les identités du SDK sont simulées. Le SDK Admin prépare les données fictives et vérifie le nombre d’écritures du journal. Les décisions utilisent les fonctions de clientFirestore.ts avec le SDK client. Aucun compte réel, fournisseur ou paiement. Le répertoire temporaire est supprimé à la fin.
+
+- Sans option, seule la liste administrative de la copie locale est synthétique. Contrôler les six résultats dépôt et remboursement, dont approbations concurrentes, refus et notifications. Les commandes sont préchargées avec le débit d’origine.
+- Avec --loyalty, les règles sont identiques au dépôt. Un code 2 indique les conversions bloquées par la limite d’expressions avec absence de mutation vérifiée. Ne pas compter ces cas comme réussis. Toute autre erreur doit être étudiée séparément.
+- Avec --loyalty-trial, le générateur expérimental réordonne la branche fidélité du profil, lie les documents dans trois fonctions et utilise la division décimale pour le plafond. Il conserve le taux et la tolérance. Sur 100 points par unité, attendre 0,50 et 1 unité pour 50 et 100 points. Vérifier les refus croisés et le taux excessif, la concurrence et le lien unique entre profil, portefeuille et journal.
+- La dernière commande rejoue les 185 contrôles sur la variante locale. Leur réussite ne garantit pas l’équivalence de toutes les opérations. Rejouer également les modifications ordinaires des profils, les achats et le parrainage avant tout arbitrage. Le fichier firestore.rules ne doit pas être remplacé par cette expérience.

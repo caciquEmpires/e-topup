@@ -1,0 +1,44 @@
+// Local experiment only. Move the existing loyalty alternative intact, after
+// the administrator branch and before other profile updates. Never write the source.
+import assert from 'node:assert/strict';
+
+function moveFirst(source) {
+  const profile=source.indexOf('match /clients/{uid}');
+  const update=source.indexOf('allow update:',profile);
+  const separator='\n          (\n';
+  const first=source.indexOf(separator,source.indexOf('isAdmin() ||',update));
+  const fields=source.indexOf("'loyaltyPointsUsd', 'loyaltyPointsDop', 'loyaltyPointsHtg',\n              'lastLoyaltyTxId'",first);
+  const start=source.lastIndexOf(separator,fields);
+  const end=source.indexOf(separator,fields);
+  assert.ok(profile>=0 && update>profile && first>update && start>first && fields>start && end>fields);
+  const clause=source.slice(start,end);
+  assert.ok(clause.startsWith(separator+'            isVerifiedOwner(uid)') &&
+    clause.includes('lastLoyaltyCurrency') && clause.includes("== 'LOYALTY_CONVERSION'") &&
+    clause.endsWith(') ||') && source.slice(first,start).endsWith(') ||'));
+  return source.slice(0,first)+clause+source.slice(first,start)+source.slice(end);
+}
+
+// Bind the two repeated document accessors once, retaining every comparison.
+export function prioritizeLoyalty(original) {
+  // Match the client's fractional credits. Never change the rate or tolerance.
+  assert.equal(original.split('points / (perUnit').length,2);
+  let source=moveFirst(original).replace('points / (perUnit','float(points) / (perUnit');
+  for(const [path,operation,fn] of [
+    ['clients/{uid}','update','profileUpdate'],
+    ['clientWallets/{walletId}','update','walletUpdate'],
+    ['clientLedger/{txId}','create','ledgerCreate']
+  ]){
+    const match=source.indexOf('match /'+path+' {');
+    const statement='allow '+operation+': if ';
+    const start=source.indexOf(statement,match);
+    const end=source.indexOf(';',start);
+    assert.ok(match>=0 && start>match && end>start && end<source.indexOf('\n    }',match));
+    const expression=source.slice(start+statement.length,end)
+      .replaceAll('incoming()','next').replaceAll('existing()','prev');
+    const params=operation==='update'?'next, prev':'next';
+    const args=operation==='update'?'incoming(), existing()':'incoming()';
+    const replacement='function '+fn+'('+params+') {\n        return '+expression+';\n      }\n      '+statement+fn+'('+args+')';
+    source=source.slice(0,start)+replacement+source.slice(end);
+  }
+  return source;
+}

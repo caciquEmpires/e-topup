@@ -15,7 +15,8 @@ const require=createRequire(import.meta.url);
 const proto=require('../../node_modules/@google-cloud/firestore/build/protos/firestore_v1_proto_api.js').google.firestore.v1;
 
 const [java,jar,mode]=process.argv.slice(2);
-assert.ok(mode===undefined || mode==='--synthetic-operator');
+const trial=mode==='--loyalty-trial';
+assert.ok(mode===undefined || mode==='--synthetic-operator' || trial);
 const operator=mode==='--synthetic-operator';
 assert.ok(java && jar && jar.endsWith('cloud-firestore-emulator-v1.22.0.jar'));
 assert.equal(createHash('sha256').update(readFileSync(jar)).digest('hex'),'9b6498b7f62714d67f48f59b3818883cd682dbcd46b9f59511de81c97bb5166c','Unexpected emulator artifact');
@@ -267,6 +268,10 @@ const bytes=Buffer.from([202,254,186,190,0,0,0,49,...u2(pool.length+1),...pool.f
 const dir=mkdtempSync(join(tmpdir(),'et-rules-')),output=join(dir,'RuleChecks.class');
 const tempRules=join(dir,'firestore.rules');
 try {
+  if(trial){
+    const {prioritizeLoyalty}=await import('./loyalty-trial.mjs');
+    writeFileSync(tempRules,prioritizeLoyalty(readFileSync('firestore.rules','utf8')),{flag:'wx',mode:0o600});
+  }
   if(operator){
     const original=readFileSync('firestore.rules','utf8');
     const simulated=original.replace(/function isAdmin\(\) \{[^}]+\}/,block=>
@@ -275,7 +280,7 @@ try {
     writeFileSync(tempRules,simulated,{flag:'wx',mode:0o600});
   }
   writeFileSync(output,bytes,{flag:'wx'});
-  const result=spawnSync(java,['-Xms32m','-Xmx320m','-XX:ActiveProcessorCount=2','-Duser.language=en','-Duser.country=US','-cp',dir+delimiter+resolve(jar),'RuleChecks'],{cwd:operator?dir:process.cwd(),encoding:'utf8',timeout:90000});
+  const result=spawnSync(java,['-Xms32m','-Xmx320m','-XX:ActiveProcessorCount=2','-Duser.language=en','-Duser.country=US','-cp',dir+delimiter+resolve(jar),'RuleChecks'],{cwd:operator||trial?dir:process.cwd(),encoding:'utf8',timeout:90000});
 
   if(result.status!==0) console.error(result.stderr.split('\n').filter(line=>line.startsWith('Exception in thread')).map(x=>x.split(':')[0]));
   if(result.status!==0) throw Error(result.error?.message??'Emulator failed at '+labels[result.stdout.trim().split(/\r?\n/).filter(Boolean).length]+' (exit '+result.status+')');
@@ -283,7 +288,7 @@ try {
   console.log('Results',Object.fromEntries([...new Set(actual)].map(x=>[x,actual.filter(y=>x===y).length])));
   assert.equal(actual.length,expected.length);
   actual.forEach((result,i)=>assert.equal(result,expected[i],labels[i]));
-  console.log(operator?'PASS OPERATOR':'PASS',operator?expected.length-baseline:expected.length);
+  console.log(operator?'PASS OPERATOR':trial?'PASS TRIAL':'PASS',operator?expected.length-baseline:expected.length);
 } finally {
   for(const path of [output,tempRules]){
     try{unlinkSync(path)}catch(error){if(error.code!=='ENOENT')throw error}

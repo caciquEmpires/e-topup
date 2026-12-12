@@ -1,4 +1,4 @@
-import { assertRefundReview, refundBalance, sameManualDeposit } from '../utils/financialReview';
+import { assertRefundReview, creditBalance, refundBalance, sameManualDeposit } from '../utils/financialReview';
 import type { User } from 'firebase/auth';
 import {
   collection,
@@ -2431,7 +2431,7 @@ export async function convertLoyaltyPointsAtomic(params: {
     params.settings
   );
   if (
-    creditAmount <= 0 ||
+    !WALLET_CURRENCIES.includes(params.currency) || creditAmount <= 0 ||
     params.pointsToRedeem < MIN_LOYALTY_REDEEM_POINTS ||
     params.pointsToRedeem > params.currentCurrencyLoyaltyPoints
   ) {
@@ -2459,7 +2459,7 @@ export async function convertLoyaltyPointsAtomic(params: {
           !Number.isSafeInteger(client[bucketField]) || client[bucketField] !== params.currentCurrencyLoyaltyPoints) {
         throw new Error('Solde ou points modifiés. Actualisez avant de confirmer.');
       }
-      const balanceAfter = roundForCurrency(wallet.balance + creditAmount, params.currency);
+      const balanceAfter = creditBalance(wallet.balance, creditAmount);
       batch.update(clientRef, {
         [bucketField]: params.currentCurrencyLoyaltyPoints - params.pointsToRedeem,
         lastLoyaltyTxId: txId,
@@ -2487,6 +2487,7 @@ export async function convertLoyaltyPointsAtomic(params: {
     });
     return creditAmount;
   } catch (err) {
+    if (err instanceof Error && /Solde ou points modifiés|Montant invalide/.test(err.message)) throw err;
     handleFirestoreError(err, OperationType.WRITE, `clientLedger/${txId}`);
   }
 }

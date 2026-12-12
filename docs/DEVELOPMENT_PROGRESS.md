@@ -248,3 +248,11 @@ Base develop `25df4b90993225647f3a000648793218e1c352da`. 23/24 maintenu. Le refu
 Le parcours Clients → Commande → Clients déclenchait quatre appels à loadPublicStorefrontCached. Il en déclenche deux sur le même double Chromium. L’entrée attend l’état d’abonnement du compte courant et la sortie ne relance plus le catalogue. Cette mesure ne quantifie pas les lectures Firestore facturées.
 
 Résultats locaux. TypeScript, lint, 188 tests applicatifs dont dix financiers, 185 contrôles sur les règles inchangées, 48 contrôles supplémentaires avec liste administrative fictive. Build Vite/PWA et recettes legacy-browser, admin-browser et scan-browser réussis. Le paquet principal mesure 1 837,17 kB, soit 517,46 kB gzip. D-02 reste ouvert. A4 doit encore couvrir les transactions complètes sous émulateurs, les limites de pagination, la compatibilité Starter, le retour arrière et le dossier de candidature.
+
+## 12 décembre 2026 — audit A4 des transactions SDK
+
+Base develop `38702a8bb8eeef599ba2275ebd128d58e67e065d`. Maintien à 23/24. Sur une instance locale jetable, le SDK client a exécuté les fonctions historiques de dépôt et de remboursement dans les trois devises. L’approbation concurrente ne crédite qu’une fois. L’accès croisé et le refus tardif sont rejetés. L’identité privilégiée est simulée. Les remboursements partent de commandes payées et de débits synthétiques préchargés.
+
+LOY-01 bloque la candidate. Avec les règles du dépôt, le SDK retourne permission-denied pour 50 et 100 points en USD, DOP et HTG. Le moteur signale la limite de 1 000 expressions. Profil, solde et journal inchangés. La variante expérimentale générée hors dépôt accepte les six conversions, refuse le taux excessif testé et conserve les 185 résultats de référence. Cette variante ne remplace pas les règles en vigueur. Le client refuse également les crédits et soldes non représentables au centime.
+
+TypeScript, lint, 189 tests, 185 contrôles sur les règles inchangées et 48 contrôles additionnels avec opérateur fictif réussis. Build Vite/PWA réussi avec avertissement D-02. Les trois scénarios SDK restent distincts de verify-local.

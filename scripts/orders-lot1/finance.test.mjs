@@ -170,3 +170,14 @@ test('manual deposit decisions reject revised evidence and leave a final refusal
   assert.equal(rows.get('clientWallets/demo_USD').balance,10);
   assert.equal(rows.get('clientNotifications/notif-rej-demo-in').ownerUid,'demo');
 });
+
+test('loyalty credits reject malformed or overflowing balances before any points are spent',async()=>{
+  for(const balance of [-1,0.001,Number.MAX_SAFE_INTEGER,NaN,Infinity]){
+    const {rows,convert}=fixture();
+    rows.get('clientWallets/demo_USD').balance=balance;
+    const before=structuredClone(rows);
+    await assert.rejects(convert({uid:'demo',currency:'USD',currentWalletBalance:balance,
+      currentCurrencyLoyaltyPoints:100,pointsToRedeem:50}));
+    assert.deepEqual(rows,before);
+  }
+});
