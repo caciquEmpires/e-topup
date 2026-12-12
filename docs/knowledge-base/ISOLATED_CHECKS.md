@@ -224,3 +224,19 @@ Contrôler les huit outils en clair et sombre à 320, 390, 768 et 1 440 px, puis
 Avec le serveur de démonstration develop-orders, une base locale vierge et une session synthétique autorisée ouverte depuis /admin#orders, ouvrir dans un autre onglet le chemin `/?mode=client&studio=preview` sur la même origine 127.0.0.1. Sélectionner Offres, ouvrir la bibliothèque, changer le thème, choisir le logo, la cible et les deux alternatives textuelles. Enregistrer le brouillon. Le chemin `/?mode=client&studio=release` exige le droit de publication et une version locale déjà publiée. Sans version, le message d’indisponibilité est attendu. Aucune publication depuis l’éditeur. Le mode client persiste dans cet onglet.
 
 Pour reproduire sans compte, construire avec Vite puis exécuter `node scripts/orders-lot1/legacy-browser.mjs` avec les variables Chromium décrites plus haut. Le scénario studio-browser utilise le routeur Express de démonstration sur la boucle locale et des doubles pour le jeton et le stockage. Il active le mode de démonstration dans le seul faisceau de test pour la page studio. L’édition 1 reste claire, le brouillon 2 inverse la priorité du menu et des catégories, puis le brouillon 3 ajoute une bannière bilingue et rétablit le thème clair. Contrôler les rendus avec ETOPUP_CAPTURE_DIR hors dépôt. Le test studio.test.ts couvre aussi les conflits de génération, le retrait des droits, la liste privée de médias et le refus des destinations étrangères au catalogue.
+
+## Audit A4 — décisions manuelles, moteur local et chargement du catalogue
+
+Sous Node 22.24 et Java 21, reprendre verify-local.mjs avec le JAR 1.22.0 vérifié. Pour isoler les étapes depuis la racine, utiliser les commandes suivantes avec le chemin local du JAR.
+
+```sh
+node -r ./scripts/orders-lot1/loopback-only.cjs --test scripts/orders-lot1/finance.test.mjs
+node scripts/orders-lot1/embedded-rules.mjs java "$JAR"
+node scripts/orders-lot1/embedded-rules.mjs java "$JAR" --synthetic-operator
+```
+
+La première commande exécute les fonctions historiques sur un double transactionnel. Vérifier la concurrence, le refus des décisions obsolètes, le rapprochement avec clientLedger/{orderId}, les soldes au centime en USD, HTG et DOP et l’absence de mutation après refus. La comparaison des dates utilise la précision à la milliseconde de la fiche historique.
+
+La deuxième utilise les règles versionnées sans modification. La troisième rejoue la base et ajoute 48 contrôles sur une copie temporaire dont seules les adresses autorisées de isAdmin sont remplacées par une adresse de test. Le programme détruit cette copie après exécution. Chaque lot issu de la fonction d’approbation comprend portefeuille, journal, dépôt et notification. Le moteur doit refuser le propriétaire sans privilège, le compte non vérifié, la notification invalide, le rejeu et la suppression du journal. Vérifier le succès de l’opérateur fictif, les lectures du titulaire et les refus croisés. Le résultat supplémentaire ne compte pas deux fois la base. Ce test de lots V1 ne couvre ni la connexion Firebase réelle ni une transaction SDK complète.
+
+Après le build, legacy-browser.mjs mesure les appels cumulés du chargeur de boutique sur Clients → Commande → Clients → Commande. Résultat attendu 1, 1, 2, 2. Les données proviennent de doubles.

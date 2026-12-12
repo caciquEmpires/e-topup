@@ -17,6 +17,7 @@ const services=`
   import {DEFAULT_STORE_SETTINGS,buildFallbackPublicCatalog} from './src/data/clientDefaults';
   export const auth={get currentUser(){return window.user}}, db={},OperationType={};
   function invoke(name,args){
+    if(name==='loadPublicStorefrontCached')window.catalogReads=(window.catalogReads||0)+1;
     const callback=args.find(x=>typeof x==='function');
     if(name==='subscribeStoreSettings')callback(DEFAULT_STORE_SETTINGS,true);
     else if(name.startsWith('subscribe'))callback(name==='subscribeClientProfile'?null:[]);
@@ -176,6 +177,23 @@ try{
       await area.waitFor();
     }
     await page.locator('.admin-center[data-theme="'+theme+'"]').waitFor();
+    if(theme==='light'){
+      const reads=()=>page.evaluate(()=>window.catalogReads||0);
+      const settle=()=>page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
+      assert.equal(await reads(),0);
+      for(const count of [1,2]){
+        await nav('clients');
+        await area.locator('button[aria-pressed=true]').filter({hasText:screens.clients}).waitFor();
+        await page.waitForFunction(n=>window.catalogReads>=n,count);
+        await settle();
+        assert.equal(await reads(),count,'one catalog load on entry');
+        await nav('order');
+        await draft.waitFor();
+        await settle();
+        assert.equal(await reads(),count,'no catalog load on exit');
+      }
+      console.log('OK storefront loads on clients/order/clients/order: 1/1/2/2');
+    }
     for(const [id,label] of Object.entries(screens)){
       if(['giftcards','deposits'].includes(id))await tool(id);
       else await nav(id);

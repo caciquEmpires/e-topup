@@ -787,10 +787,12 @@ export default function App({ workspace }: { workspace?: EmbeddedWorkspace }) {
     depositVersionKey,
   ]);
 
-  // Admin Full Storefront: Lazy-load only when Admin opens Boutique & Clients (then latched via IDB)
+  // Wait for this account's latch before loading. An OR here starts a second
+  // paginated request when the latch flips and another on leaving the view.
   useEffect(() => {
     if (!storeSettingsReady || !renderAdminShell || !isAdmin) return;
-    if (activeView !== 'storefront' && !listenerLatches.adminOpsCatalog) return;
+    if (activeView !== 'storefront' || !currentUid || listenerLatches.uid !== currentUid ||
+        !listenerLatches.adminOpsCatalog) return;
     let cancelled = false;
     void loadPublicStorefrontCached({
       isAdminMode: true,
@@ -814,6 +816,8 @@ export default function App({ workspace }: { workspace?: EmbeddedWorkspace }) {
     renderAdminShell,
     isAdmin,
     activeView,
+    currentUid,
+    listenerLatches.uid,
     listenerLatches.adminOpsCatalog,
     catalogVersionKey,
     depositVersionKey,

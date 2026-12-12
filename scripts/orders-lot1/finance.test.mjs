@@ -1,50 +1,8 @@
-import {assertManualDepositPendingForTransition, STRIPE_GATEWAY_METHOD_ID} from '../../src/utils/stripeTopup.ts';
-import { test } from 'node:test';
+import {fixture} from './finance-fixture.mjs';
+import {STRIPE_GATEWAY_METHOD_ID} from '../../src/utils/stripeTopup.ts';
+import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
 
-// Exercise the actual transaction callbacks without loading the browser Firebase app.
-const source = readFileSync(new URL('../../src/services/clientFirestore.ts', import.meta.url), 'utf8');
-function fixture() {
-  const order = { id: 'order1', paymentStatus: 'PAYE', refundStatus: 'DEMANDE', paymentMethod: 'WALLET',
-    ownerUid: 'demo', saleCurrency: 'USD', totalAmount: 7, receiptNumber: 'R1' };
-  const rows = new Map([
-    ['clientOrders/order1', { ...order }], ['clients/demo', { loyaltyPointsUsd: 100 }],
-    ['clientWallets/demo_USD', { ownerUid: 'demo', currency: 'USD', balance: 10 }]
-  ]);
-  let version = 0;
-  async function runTransaction(_, callback) {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const start = version;
-      const draft = structuredClone(rows);
-      await callback({
-        get: async key => ({ exists: () => draft.has(key), data: () => draft.get(key) }),
-        update(key, values) { assert.ok(draft.has(key)); Object.assign(draft.get(key), values); },
-        set(key, values) {
-          if (key.startsWith('clientLedger/') && draft.has(key)) throw Error('Immutable ledger');
-          draft.set(key, values);
-        }
-      });
-      if (version !== start) continue;
-      version++;
-      for (const [k, v] of draft) rows.set(k, v);
-      return;
-    }
-    throw Error('Conflict');
-  }
-  const deps = { assertManualDepositPendingForTransition, STRIPE_GATEWAY_METHOD_ID, clamp:x=>x, db: {}, doc: (_, collection, id) => collection + '/' + id, runTransaction,
-    sanitizeId: x => x, roundForCurrency: x => x, serverTimestamp: () => 1, WALLET_CURRENCIES: ['USD','HTG','DOP'],
-    handleFirestoreError: e => { throw e; }, OperationType: { WRITE: 1 },
-    computeLoyaltyConversionCredit: () => 2, MIN_LOYALTY_REDEEM_POINTS: 10 };
-  function load(name) {
-    const start = source.indexOf('export async function ' + name + '(');
-    assert.ok(start >= 0);
-    const fn = source.slice(start + 7, source.indexOf('\n}\n', start) + 2);
-    return Function(...Object.keys(deps), 'return (' + stripTypeScriptTypes(fn) + ')')(...Object.values(deps));
-  }
-  return { rows, order, approve:load('approveClientDepositAtomic'), refund: load('approveClientRefundAtomic'), convert: load('convertLoyaltyPointsAtomic') };
-}
 test('concurrent manual approvals produce one wallet credit and one ledger entry', async () => {
   const { rows, order, refund } = fixture();
   const results = await Promise.allSettled([refund(order), refund(order)]);
@@ -70,7 +28,7 @@ test('two simultaneous loyalty conversions reject the stale snapshot', async () 
   assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
   assert.equal(rows.get('clients/demo').loyaltyPointsUsd, 50);
   assert.equal(rows.get('clientWallets/demo_USD').balance, 12);
-  assert.equal([...rows.keys()].filter(k => k.startsWith('clientLedger/')).length, 1);
+  assert.equal([...rows].filter(([k,v]) => k.startsWith('clientLedger/') && v.type === 'LOYALTY_CONVERSION').length, 1);
 });
 
 test('legacy manual refund and conversion ledger reconcile into a private immutable CSV projection',async()=>{
@@ -83,7 +41,7 @@ test('legacy manual refund and conversion ledger reconcile into a private immuta
   const policy={...actor,revoked:false,grants:['wallets.reconcile','finance.export'].map(action=>({
     action,scope,effect:'allow'
   }))};
-  const entries=[...rows].filter(([path])=>path.startsWith('clientLedger/'))
+  const entries=[...rows].filter(([path])=>path.startsWith('clientLedger/') && path!=='clientLedger/order1')
     .map(([path,value])=>({...value,id:path.split('/')[1]}));
   assert.equal(entries.length,2);
   const statement={scope,opening:10,previousTxId:'',complete:true,entries,
@@ -99,13 +57,14 @@ test('legacy manual refund and conversion ledger reconcile into a private immuta
   assert.equal(walletReport(actor,policy,[statement],false,100)[0].status,'review');
 });
 
-const manual = {id:'demo-in',ownerUid:'demo',currency:'USD',status:'EN_ATTENTE',methodId:'manual',
+const date='2026-12-01T00:00:00.000Z';
+const manual = {updatedAtIso:date,id:'demo-in',ownerUid:'demo',currency:'USD',status:'EN_ATTENTE',methodId:'manual',
   methodName:'Demo',paymentRef:'demo-ref',senderName:'Demo',grossAmount:1.15,feeAmount:0.1,netCreditAmount:1.05};
 test('manual deposit credits exactly once with or without an existing wallet', async () => {
   for (const currency of ['USD','HTG','DOP']) {
     const {rows,approve}=fixture();
     const deposit={...manual,currency};
-    rows.set('clientDeposits/demo-in',{...deposit});
+    rows.set('clientDeposits/demo-in',{...deposit,updatedAt:date});
     const results=await Promise.allSettled([approve(deposit,''),approve(deposit,'')]);
     assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
     const wallet=rows.get('clientWallets/demo_'+currency);
@@ -121,7 +80,7 @@ test('manual deposit credits exactly once with or without an existing wallet', a
 test('stale or inconsistent manual approvals leave all documents intact',async()=>{
   async function refusal(stored,reviewed=manual,wallet={}) {
     const {rows,approve}=fixture();
-    rows.set('clientDeposits/demo-in',{...manual,...stored});
+    rows.set('clientDeposits/demo-in',{...manual,updatedAt:date,...stored});
     Object.assign(rows.get('clientWallets/demo_USD'),wallet);
     const before=structuredClone(rows);
     await assert.rejects(approve(reviewed,''),/approuvé|webhook/);
@@ -136,4 +95,78 @@ test('stale or inconsistent manual approvals leave all documents intact',async()
     await refusal(change,{...manual,...change});
   for(const wallet of [{ownerUid:'other'},{currency:'DOP'},{balance:NaN},{balance:-1},{balance:undefined},
       {balance:0.001},{balance:Number.MAX_SAFE_INTEGER/100}]) await refusal({},manual,wallet);
+});
+
+test('a competing refusal cannot overwrite an approved refund or be credited after rejection',async()=>{
+  for(const approveFirst of [true,false]){
+    const {order,refund,reject,rows}=fixture();
+    const results=await Promise.allSettled((approveFirst?[refund,reject]:[reject,refund]).map(fn=>fn(order)));
+    assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+    const approved=rows.get('clientOrders/order1').refundStatus==='APPROUVE';
+    assert.equal(rows.has('clientLedger/ref-order1'),approved);
+    assert.equal(rows.get('clientWallets/demo_USD').balance,approved?17:10);
+    assert.equal(rows.get('clientOrders/order1').paymentStatus,approved?'REMBOURSE':'PAYE');
+    await assert.rejects(reject(order));
+    await assert.rejects(refund(order));
+  }
+  const {order,refund,reject,rows}=fixture();
+  await refund(order);
+  await assert.rejects(reject(order));
+  assert.equal(rows.get('clientOrders/order1').refundStatus,'APPROUVE');
+});
+
+test('both decisions require the same reviewed request, payment, delivery and revision',async()=>{
+  for(const change of [{updatedAt:'2026-12-02T00:00:00.000Z'},{updatedAt:null},{refundReason:'changed'},
+    {fulfillmentStatus:'LIVRE'},{refundStatus:'REJETE'},{paymentStatus:'ANNULE'}]){
+    const {order,refund,reject,rows}=fixture();
+    Object.assign(rows.get('clientOrders/order1'),change);
+    const before=structuredClone(rows);
+    for(const decide of [refund,reject])await assert.rejects(decide(order),/bloqué/);
+    assert.deepEqual(rows,before);
+  }
+});
+
+test('refund requires a matching original wallet debit and exact nonnegative cent balances',async()=>{
+  for(const change of [null,{amount:8},{ownerUid:'other'},{currency:'HTG'},{type:'REFUND'},
+    {direction:'CREDIT'},{reference:'R2'},{balanceAfter:11},{balanceBefore:17.001}]){
+    const {order,rows,refund}=fixture();
+    if(change)Object.assign(rows.get('clientLedger/order1'),change);
+    else rows.delete('clientLedger/order1');
+    const before=structuredClone(rows);
+    await assert.rejects(refund(order));
+    assert.deepEqual(rows,before);
+  }
+  for(const balance of [-1,0.001,NaN,Infinity,Number.MAX_SAFE_INTEGER,null]){
+    const {order,rows,refund}=fixture();
+    rows.get('clientWallets/demo_USD').balance=balance;
+    const before=structuredClone(rows);
+    await assert.rejects(refund(order));
+    assert.deepEqual(rows,before);
+  }
+  for(const currency of ['HTG','DOP','USD']){
+    const {order,rows,refund}=fixture();
+    Object.assign(order,{saleCurrency:currency,totalAmount:0.2});
+    Object.assign(rows.get('clientOrders/order1'),order);
+    Object.assign(rows.get('clientLedger/order1'),{currency,amount:0.2,balanceBefore:0.3,balanceAfter:0.1});
+    rows.set('clientWallets/demo_'+currency,{currency,ownerUid:'demo',balance:0.1});
+    await refund(order);
+    assert.equal(rows.get('clientWallets/demo_'+currency).balance,0.3);
+  }
+});
+
+test('manual deposit decisions reject revised evidence and leave a final refusal intact',async()=>{
+  for(const change of [{updatedAt:'2026-12-02T00:00:00.000Z'},{note:'changed'},{paymentRef:'new'}]){
+    const {rows,approve,decline}=fixture();
+    rows.set('clientDeposits/demo-in',{...manual,updatedAt:date,...change});
+    const before=structuredClone(rows);
+    for(const decide of [approve,decline])await assert.rejects(decide(manual,'Demo'));
+    assert.deepEqual(rows,before);
+  }
+  const {rows,approve,decline}=fixture();
+  rows.set('clientDeposits/demo-in',{...manual,updatedAt:date});
+  await decline(manual,'Demo');
+  await assert.rejects(approve(manual,'Demo'));
+  assert.equal(rows.get('clientDeposits/demo-in').status,'REJETE');
+  assert.equal(rows.get('clientWallets/demo_USD').balance,10);
+  assert.equal(rows.get('clientNotifications/notif-rej-demo-in').ownerUid,'demo');
 });

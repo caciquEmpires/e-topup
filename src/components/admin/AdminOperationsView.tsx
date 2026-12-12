@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import {
   Activity,
   AlertTriangle,
@@ -35,11 +34,11 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { db } from '../../firebase';
 import {
   approveAdminStripeTransaction,
   approveClientDepositAtomic,
   approveClientRefundAtomic,
+  rejectClientRefundAtomic,
   deletePublicCatalogItemAdmin,
   fetchAdminStripeOverview,
   rebuildPublicPlatformsAdmin,
@@ -2528,10 +2527,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                         type="button"
                         onClick={async () => {
                           try {
-                            await updateDoc(doc(db, 'clientOrders', ord.id), {
-                              refundStatus: 'REJETE',
-                              updatedAt: serverTimestamp(),
-                            });
+                            await rejectClientRefundAtomic(ord);
                             notifyOk('Demande de remboursement refusée.');
                           } catch (err) {
                             notifyErr(err);

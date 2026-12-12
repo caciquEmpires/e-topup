@@ -1,3 +1,4 @@
+import { assertRefundReview, refundBalance, sameManualDeposit } from '../utils/financialReview';
 import type { User } from 'firebase/auth';
 import {
   collection,
@@ -3233,13 +3234,9 @@ export async function approveClientDepositAtomic(
       // The wallet path was selected from the reviewed snapshot. Never redirect a stale approval.
       const { ownerUid, currency, netCreditAmount, methodName, paymentRef } = deposit;
       const wallet = wSnap.exists() ? wSnap.data() : null;
-      const unchanged = (['ownerUid', 'currency', 'methodId', 'methodName', 'paymentRef',
-        'senderName', 'grossAmount', 'feeAmount', 'netCreditAmount'] as const)
-        .every(key => depData[key] === deposit[key]);
+      const unchanged = sameManualDeposit(deposit, depData, depData.updatedAt ? tsToIso(depData.updatedAt) : '');
       const blocked = 'Ce dépôt ne peut plus être approuvé. Actualisez et vérifiez les montants et le portefeuille.';
       if (!unchanged || !ownerUid || !WALLET_CURRENCIES.includes(currency) ||
-          deposit.status !== 'EN_ATTENTE' || (deposit.kind ?? 'manual') !== 'manual' ||
-          (depData.kind !== undefined && depData.kind !== 'manual') ||
           !deposit.methodId || !paymentRef ||
           (wallet && (wallet.ownerUid !== ownerUid || wallet.currency !== currency))) {
         throw new Error(blocked);
@@ -3335,6 +3332,10 @@ export async function rejectClientDepositAdmin(
       }
       assertManualDepositPendingForTransition(String(depData.status ?? ''), 'reject');
 
+      if (!sameManualDeposit(deposit, depData, depData.updatedAt ? tsToIso(depData.updatedAt) : '')) {
+        throw new Error('Ce dépôt ne peut plus être rejeté. Actualisez et vérifiez la demande.');
+      }
+
       tx.update(depositRef, {
         status: 'REJETE',
         adminNote: clamp(adminNote, 300) || 'Justificatif non validé',
@@ -3361,6 +3362,15 @@ export async function rejectClientDepositAdmin(
   }
 }
 
+export async function rejectClientRefundAtomic(order: ClientOrder): Promise<void> {
+  const orderRef = doc(db, 'clientOrders', order.id);
+  await runTransaction(db, async tx => {
+    const current = (await tx.get(orderRef)).data();
+    assertRefundReview(order, current, current?.updatedAt ? tsToIso(current.updatedAt) : '');
+    tx.update(orderRef, { refundStatus: 'REJETE', updatedAt: serverTimestamp() });
+  });
+}
+
 export async function approveClientRefundAtomic(order: ClientOrder): Promise<void> {
   const orderRef = doc(db, 'clientOrders', order.id);
   const walletRef = doc(db, 'clientWallets', order.ownerUid + '_' + order.saleCurrency);
@@ -3368,21 +3378,20 @@ export async function approveClientRefundAtomic(order: ClientOrder): Promise<voi
   try {
     await runTransaction(db, async (batch) => {
       const current = (await batch.get(orderRef)).data();
-      if (!current || current.paymentStatus !== 'PAYE' || current.refundStatus !== 'DEMANDE' ||
-          current.paymentMethod !== 'WALLET' || order.paymentMethod !== 'WALLET' ||
-          current.ownerUid !== order.ownerUid || current.ownerUid === 'guest' ||
-          current.saleCurrency !== order.saleCurrency || !WALLET_CURRENCIES.includes(order.saleCurrency) ||
-          current.totalAmount !== order.totalAmount || !Number.isFinite(order.totalAmount) || order.totalAmount <= 0 ||
-          current.receiptNumber !== order.receiptNumber) {
-        throw new Error('Remboursement bloqué. Vérifier la commande et le moyen de paiement d’origine.');
+      assertRefundReview(order, current, current?.updatedAt ? tsToIso(current.updatedAt) : '');
+      if (order.paymentMethod !== 'WALLET' || order.ownerUid === 'guest' ||
+          !WALLET_CURRENCIES.includes(order.saleCurrency)) {
+        throw new Error('Remboursement bloqué. Vérifier le moyen de paiement d’origine.');
       }
-      const wSnap = await batch.get(walletRef);
+      const [wSnap, purchase] = await Promise.all([
+        batch.get(walletRef), batch.get(doc(db, 'clientLedger', order.id)),
+      ]);
       const wallet = wSnap.data();
-      if (wallet && (wallet.ownerUid !== order.ownerUid || wallet.currency !== order.saleCurrency ||
-          !Number.isFinite(wallet.balance))) throw new Error('Portefeuille incompatible.');
-      const currentBalance = wallet?.balance ?? 0;
-      const nextBalance = roundForCurrency(currentBalance + order.totalAmount, order.saleCurrency);
-      if (!Number.isFinite(nextBalance) || nextBalance <= currentBalance) throw new Error('Montant invalide.');
+      if (wallet && (wallet.ownerUid !== order.ownerUid || wallet.currency !== order.saleCurrency)) {
+        throw new Error('Portefeuille incompatible.');
+      }
+      const currentBalance = wallet ? wallet.balance : 0;
+      const nextBalance = refundBalance(order, purchase.data(), currentBalance);
       if (wSnap.exists()) {
         batch.update(walletRef, {
           balance: nextBalance,
@@ -3434,6 +3443,7 @@ export async function approveClientRefundAtomic(order: ClientOrder): Promise<voi
       });
     });
   } catch (err) {
+    if (err instanceof Error && /Remboursement bloqué|Portefeuille incompatible|Montant invalide/.test(err.message)) throw err;
     handleFirestoreError(err, OperationType.WRITE, `clientOrders/${order.id}`);
   }
 }
