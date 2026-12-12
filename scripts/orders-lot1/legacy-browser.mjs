@@ -1,6 +1,7 @@
 // The portal, merchant components and Express session middleware run unchanged.
 // Auth identities and persistence are synthetic. No provider transport is available.
 import './loopback-only.cjs';
+import {mountStudio,checkStudio} from './studio-browser.mjs';
 import express from 'express';
 import {once} from 'node:events';
 import {build} from 'esbuild';
@@ -65,6 +66,7 @@ const bundle=await build({entryPoints:['src/main.tsx'],bundle:true,jsx:'automati
       const names=[...readFileSync(args.path,'utf8').matchAll(/^export (?:async )?function (\w+)/gm)].map(m=>m[1]);
       return {contents:services+names.map(name=>'export const '+name+'=(...args)=>invoke("'+name+'",args);').join('\n'),resolveDir:process.cwd()};
     });
+    b.onLoad({filter:/\/ordersDemo\.ts$/},()=>({contents:"export const ordersDemo=new URLSearchParams(location.search).has('studio');"}));
     b.onLoad({filter:/\/accessControl\.ts$/},args=>({loader:'ts',
       contents:readFileSync(args.path,'utf8').replace(/^export const AUTHORIZED_ADMIN_EMAILS = .*$/m,
         'export const AUTHORIZED_ADMIN_EMAILS = ["'+email+'"] as const;')}));
@@ -73,6 +75,7 @@ const bundle=await build({entryPoints:['src/main.tsx'],bundle:true,jsx:'automati
 const css=readdirSync('dist/assets').filter(name=>name.endsWith('.css')).sort().reverse()
   .map(name=>readFileSync('dist/assets/'+name,'utf8')).join('\n');
 const app=express();
+mountStudio(app);
 mountAdminSession(app,createVerifiedAdmin(async token=>{
   if(token==='expired')throw Error('expired');
   return {uid:'demo',email:token==='other'?'other@example.test':email,email_verified:token!=='unverified'};
@@ -81,12 +84,13 @@ const server=app.listen(0,'127.0.0.1');
 await once(server,'listening');
 const browser=await chromium.launch({executablePath:process.env.ETOPUP_CHROME_PATH,args:['--disable-background-networking','--no-proxy-server']});
 try{
-  const page=await browser.newPage({serviceWorkers:'block',viewport:{width:1440,height:1000}});
+  const context=await browser.newContext({serviceWorkers:'block',viewport:{width:1440,height:1000}});
+  const page=await context.newPage();
   const origin='https://legacy.example.test',errors=[];
   page.on('pageerror',e=>{errors.push(e.message);console.log('ERROR',e.message.slice(0,130))});
   page.setDefaultTimeout(5000);
   let pending=Promise.withResolvers();
-  await page.route('**/*',async route=>{
+  await page.context().route('**/*',async route=>{
     const request=route.request(),url=new URL(request.url());
     if(url.origin!==origin)return route.abort();
     if(url.pathname==='/admin'||url.pathname==='/')return route.fulfill({contentType:'text/html',
@@ -94,6 +98,13 @@ try{
     if(url.pathname==='/app.js')return route.fulfill({contentType:'application/javascript',body:Buffer.from(bundle.outputFiles.find(x=>x.path.endsWith('.js')).contents)});
     if(url.pathname==='/app.css')return route.fulfill({contentType:'text/css',body:css});
     if(/^\/assets\/aistudio\/[\w.-]+\.png$/.test(url.pathname))return route.fulfill({path:'public'+url.pathname});
+    if(url.pathname==='/api/admin/studio'){
+      const response=await fetch('http://127.0.0.1:'+server.address().port+url.pathname+url.search,
+        {method:request.method(),body:request.postData()??undefined,
+          headers:{authorization:request.headers().authorization,'content-type':'application/json'}});
+      assert.equal(response.headers.get('cache-control'),'no-store');
+      return route.fulfill({status:response.status,contentType:'application/json',body:await response.text()});
+    }
     if(url.pathname!=='/api/admin/session')return route.abort();
     const response=await fetch('http://127.0.0.1:'+server.address().port+url.pathname,
       {headers:{authorization:request.headers().authorization}});
@@ -102,6 +113,12 @@ try{
     return route.fulfill({status:response.status,headers:{'cache-control':'no-store'}});
   });
   const sign=(token,uid)=>page.evaluate(([token,uid])=>window.identity(token,uid),[token,uid]);
+  const client=await page.context().newPage();
+  client.setDefaultTimeout(5000);
+  client.on('pageerror',e=>errors.push(e.message));
+  await client.goto(origin+'/');
+  await checkStudio(client,origin,token=>client.evaluate(token=>window.identity(token),token));
+  await client.close();
   await page.goto(origin+'/admin#order');
   await page.getByRole('button',{name:'Connexion avec Google'}).waitFor();
   await sign('accepted');

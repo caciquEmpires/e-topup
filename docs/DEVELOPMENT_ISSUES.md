@@ -13,7 +13,8 @@ P0 couvre la sécurité critique, la perte de données et le risque financier. P
 | O-05 | P2 | Ouvert | Le flux lecture utilise une seule projection. Prévoir reprise partielle et traitement des pages épuisées dans une future configuration multi-partitions. |
 | C-01 | P1 | Résolu sur fixtures | Publication locale immuable et associations contrôlées en place. C5 dispose de la lecture simulée. Persistance et fraîcheur restent à vérifier. |
 | CL-01 | P2 | Résolu sur fixtures | Profils et historique paginés avec curseurs chiffrés. Préférences et assistance locale vérifiées. La recette générale et le branchement des données réelles restent distincts. |
-| D-02 | P2 | Ouvert | Le bundle principal dépasse le seuil de taille Vite. Mesurer et traiter à la recette générale. |
+| CMS-01 | P1 | Résolu sur fixtures | Navigation du portail client vers les jeux et cartes, bibliothèque locale et thème vérifiés sur doubles. Le verrou client reste actif dans le même onglet. Bibliothèque limitée au logo existant. |
+| D-02 | P2 | Ouvert | Le bundle principal dépasse le seuil de taille Vite. Mesuré au début de A4 à 1 835,82 kB, soit 516,89 kB gzip. Étudier le chargement différé et vérifier la continuité hors ligne. |
 | MET-01 | P1 | Partiel | F3 vérifié pour les trois agrégats raccordés. Confirmer les index et la lecture positive avec un administrateur autorisé en préproduction. Chiffre d’affaires consolidé, bénéfice, clients actifs et solde fournisseur restent indisponibles sans source vérifiée. Aucun calcul à partir de paiements simplement déclarés. |
 | NAV-01 | P1 | Corrigé sur fixtures | Les boutons des opérations imposaient 728 px et l’en-tête client débordait à 320 px. Retour à la ligne et contrôles Chromium. |
 | SES-01 | P1 | Corrigé sur fixtures | Pendant le renouvellement du même compte, masquer le cadre, fermer la recherche et conserver la saisie en mémoire. Refus ou délai dépassé entraînent le démontage. |

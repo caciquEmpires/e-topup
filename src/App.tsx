@@ -405,6 +405,7 @@ export default function App({ workspace }: { workspace?: EmbeddedWorkspace }) {
 
   // Client Language, Theme, Currency Preferences
   const [language, setLanguage] = useState<AppLanguage>(() => readStoredLang());
+  const [studioTheme, setStudioTheme] = useState<AppTheme>();
   const [theme, setTheme] = useState<AppTheme>(() => readStoredTheme());
   const [preferredCurrency, setPreferredCurrency] = useState<WalletCurrency>(() =>
     readStoredCurrency()
@@ -489,10 +490,10 @@ export default function App({ workspace }: { workspace?: EmbeddedWorkspace }) {
 
   // Apply Dark/Light theme class & HTML lang attribute
   useEffect(() => {
-    const useDark = workspace ? workspace.theme === 'dark' : renderAdminShell || theme === 'dark';
+    const useDark = workspace ? workspace.theme === 'dark' : renderAdminShell || (studioTheme ?? theme) === 'dark';
     document.documentElement.classList.toggle('dark', useDark);
     document.documentElement.lang = language;
-  }, [renderAdminShell, theme, language, workspace?.theme]);
+  }, [renderAdminShell, theme, studioTheme, language, workspace?.theme]);
 
   // Persist local fallback state when unauthenticated
   useEffect(() => {
@@ -1679,7 +1680,8 @@ export default function App({ workspace }: { workspace?: EmbeddedWorkspace }) {
         )}
         <ClientPortal
           lang={language}
-          theme={theme}
+          theme={studioTheme ?? theme}
+          onStudioTheme={setStudioTheme}
           currency={preferredCurrency}
           user={user}
           isAdmin={isAdmin}
@@ -1715,7 +1717,7 @@ export default function App({ workspace }: { workspace?: EmbeddedWorkspace }) {
           hasMoreCatalogOffers={hasMoreCatalogOffers}
           loadingMoreOffers={loadingMoreOffers}
           onChangeLanguage={handleChangeLanguage}
-          onChangeTheme={handleChangeTheme}
+          onChangeTheme={studioTheme ? setStudioTheme : handleChangeTheme}
           onChangeCurrency={handleChangeCurrency}
           onRequireSignIn={() => void handleAuthAction()}
           onSignOut={() => void handleAuthAction()}

@@ -1,3 +1,5 @@
+import { ordersDemo } from '../../ordersDemo';
+import { StudioShelf } from './StudioShelf';
 import React, { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
@@ -71,6 +73,7 @@ export interface StripeCheckoutReturnInfo {
 interface ClientPortalProps {
   lang: AppLanguage;
   theme: AppTheme;
+  onStudioTheme: (theme?: AppTheme) => void;
   currency: WalletCurrency;
   user: User | null;
   isAdmin: boolean;
@@ -158,6 +161,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
   loadingMoreOffers,
   onChangeLanguage,
   onChangeTheme,
+  onStudioTheme,
   onChangeCurrency,
   onRequireSignIn,
   onSignOut,
@@ -630,6 +634,12 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
           </div>
         )}
 
+        {ordersDemo && user && (
+          <div hidden={activeTab !== 'home'}>
+            <StudioShelf key={JSON.stringify([user.uid,lang])} user={user} lang={lang}
+              onTheme={onStudioTheme} openShop={category => handleNavigateShop({category})} />
+          </div>
+        )}
         {activeTab === 'home' && (
           <ClientHomeView
             lang={lang}

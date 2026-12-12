@@ -8,7 +8,9 @@ const offers={fr:'Offres',es:'Ofertas'};
 export const demoSite:Site={
   theme:'light',pages:[
     {slug:'home',title:home,sections:[{kind:'banner',asset:[...assets][0],alt:offers,target:'offers'}]},
-    {slug:'offers',title:offers,sections:[{kind:'text',body:{fr:'Catalogue de démonstration',es:'Catálogo de demostración'}}]}
+    {slug:'offers',title:offers,sections:[{kind:'text',body:{fr:'Catalogue de démonstration',es:'Catálogo de demostración'}},
+      {kind:'shop',category:'gift_cards',label:{fr:'Voir les cartes cadeaux',es:'Ver tarjetas de regalo'}},
+      {kind:'shop',category:'topup_game',label:{fr:'Voir les recharges de jeux',es:'Ver recargas de juegos'}}]}
   ],menu:[{slug:'offers',rank:2,label:offers},{slug:'home',rank:1,label:home}]
 };
 export const demoWorkspace=()=>startWorkspace(demoScope,demoSite,assets);

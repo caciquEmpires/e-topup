@@ -1,10 +1,10 @@
 # Progression E-TOPUP Development Mode 2.0
 
-**87,5 % · 21 jalons validés sur 24**
+**95,8 % · 23 jalons validés sur 24**
 
 Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point lorsque son critère est utilisable et vérifié en environnement isolé. Les travaux conçus, développés ou intégrés sans validation restent à zéro. Les simulations sont signalées. La livraison production constitue une décision ultérieure distincte.
 
-**En cours · 2 jalons**. M2 et M3. A4 reste planifié.
+**En cours · 1 jalon**. A4, audit général, corrections, régression et candidate Google AI Studio.
 
 | Phase | Jalons et critère principal | État |
 | --- | --- | --- |
@@ -21,8 +21,8 @@ Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point 
 | 2 · Commerce | C7 Portefeuilles et rapprochements par devise | **Validé sur fixtures**. Rapprochement par portefeuille en HTG, DOP et USD, chaîne des écritures, écart et rapport privé contrôlés sur API Express. |
 | 2 · Commerce | C8 Finance, export et surveillance fournisseur | **Validé sur fixtures**. Rapprochement des écritures historiques, export CSV et incidents fournisseur avec rétablissement. |
 | 3 · CMS | M1 Pages, sections et contenus localisés | **Validé sur fixtures**. Pages et sections en français et espagnol avec validation des liens, médias et textes. |
-| 3 · CMS | M2 Menus, navigation et priorisation commerciale | Ordre et liens vérifiés sur API. Navigation dans la boutique à recetter. |
-| 3 · CMS | M3 Médias, bannières et thèmes de boutique | Thèmes clair et sombre et bannière locale en liste autorisée. Bibliothèque de médias et conformité visuelle à poursuivre. |
+| 3 · CMS | M2 Menus, navigation et priorisation commerciale | **Validé sur fixtures**. Menus classés, pages et accès commerciaux ordonnés vers les deux catégories dans le portail client local. |
+| 3 · CMS | M3 Médias, bannières et thèmes de boutique | **Validé sur fixtures**. Bibliothèque restreinte au logo autorisé, réutilisation en bannière bilingue, thème du brouillon et édition locale vérifiés dans Chromium. |
 | 3 · CMS | M4 Aperçu, brouillon, version et publication contrôlée | **Validé sur fixtures**. Aperçu local, publication par droit distinct, historique immuable et restauration en brouillon. |
 | 4 · Extensions | E1 Gestionnaire de modules et d’extensions | **Validé sur fixtures**. Registre, dépendances, activation, conservation et raccordement CMS, campagnes et statistiques vérifiés sur API. |
 | 4 · Extensions | E2 Stripe et PayPal sur doubles, autres connecteurs configurables | **Validé sur fixtures**. Quatre sources synthétiques, paramètres bornés, contrôle des preuves et du reçu. Aucun protocole marchand actif. |
@@ -31,7 +31,7 @@ Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point 
 | 5 · Administration | A1 Rôles, permissions et périmètres multi-modules | **Validé sur fixtures**. Trois rôles temporaires sous Auth et Firestore locaux avec second facteur simulé, changement de périmètre et révocation. Reprise du compte synthétique après interruption avec conservation des refus. |
 | 5 · Administration | A2 Journal d’audit, incidents et surveillance | **Validé sur fixtures**. Journal transverse paginé, consultation des reçus, suivi des incidents et reprise explicite des campagnes différées sur API locale. |
 | 5 · Administration | A3 Sauvegarde, restauration et diagnostic | **Validé sur fixtures**. Restauration Git indépendante et aller-retour chiffré des versions CMS et de trois relevés synthétiques, diagnostic comparé. |
-| 5 · Administration | A4 Recette générale et version candidate | Après intégration complète, correction et audit général. |
+| 5 · Administration | A4 Recette générale et version candidate | En cours. Premier bilan de régression et des écarts dans le registre des problèmes. |
 
 ## Session du 11 décembre 2026
 
@@ -232,3 +232,11 @@ Chromium vérifie 10 destinations ordinaires et 3 supplémentaires en démonstra
 Base GitHub develop `ec5d8615360df04a1c8ce99b639f7e5603061e7e`. 21/24. Dans Chromium, les huit outils ouvrent les composants marchands historiques. Le brouillon reste disponible après le retour du tableau de bord et un renouvellement accepté. Une réponse tardive ne rétablit pas un accès refusé. Les entrées directes et le parcours invité sont exercés sans envoi de commande. Les essais ne valident ni Google en ligne ni un paiement.
 
 TypeScript, lint, 183 tests et 185 contrôles des règles réussis avec verify-local.mjs. Build Vite/PWA réussi avec avertissement D-02. Recettes legacy-browser, admin-browser et scan-browser réussies. Poursuivre M2 et M3 avant la recette générale A4.
+
+## 12 décembre 2026 — menus et médias de la boutique
+
+Base GitHub develop `c8fbe0c38a1539ad209f1b440114f9afd01bc443`. M2 et M3 portent la recette isolée à 23/24. Les accès commerciaux suivent l’ordre des sections de chaque page. Les seules destinations commerciales acceptées sont les jeux et les cartes cadeaux. L’éditeur affiche les usages du logo, le thème et la destination. Il enregistre uniquement un brouillon soumis à la génération lue et aux droits courants. Aucun téléversement ni média externe.
+
+Chromium avec Express, comptes et stockage simulés. Huit rendus à quatre largeurs, navigation clavier, changement de catégorie et de thème, enregistrement puis relecture dans les deux langues, maintien de l’édition antérieure, refus, déconnexion et verrou client. Les contrôles legacy-browser, admin-browser et scan-browser passent. verify-local valide TypeScript, lint, 184 tests et 185 contrôles des règles. Restauration chiffrée studio-local réussie sur données synthétiques.
+
+A4 reste ouvert. Build Vite/PWA réussi, paquet principal de 1 835,82 kB avant compression et 516,89 kB gzip (D-02). Poursuivre les vérifications de coûts et de lectures CAT-02, les refus et la cohérence financière SEC-01, FIN-02 et FIN-03, puis rejouer les parcours sur émulateurs et préparer le retour arrière. Les preuves de démonstration ne lèvent aucun verrou Starter ou financier.

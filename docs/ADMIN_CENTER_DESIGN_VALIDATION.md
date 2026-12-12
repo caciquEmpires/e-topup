@@ -39,3 +39,7 @@ Comparaison du tableau de bord avec le prototype et les captures approuvées en 
 ## 12 décembre 2026 — modules embarqués
 
 Le cadre conserve la barre, la navigation et les thèmes des références dashboard et e-Wallet. Les écrans historiques gardent leurs propres cartes, dont les fonds sombres de commande et catalogue en thème clair. Les boutons des opérations et les commandes de l’en-tête client peuvent passer à la ligne lorsque l’espace manque. Les tableaux larges conservent leur défilement interne. Aucun débordement de page dans les 64 combinaisons du test legacy-browser. Les contenus historiques ne disposent pas chacun d’une maquette dédiée.
+
+## 12 décembre 2026 — aperçu CMS local dans la boutique
+
+Comparaison des rendus clair et sombre à 320, 390, 768 et 1 440 px avec les couleurs et contrôles des références dashboard et e-Wallet. Navigation active et actions commerciales en noir sur or, logo existant sur fond blanc, textes et boutons repliables sans débordement de page. Le portail conserve sa navigation historique. Le panneau de brouillon est propre à la démonstration et ne dispose pas d’une maquette boutique dédiée. Aucun changement au cadre approuvé de l’Admin Center.

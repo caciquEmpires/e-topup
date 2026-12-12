@@ -88,15 +88,34 @@ test('Express CMS uses current server grants, compare-and-set and minimal audit 
     const headers={'content-type':'application/json',authorization:'Bearer fixture'};
     const call=(generation:number,command:Command)=>fetch(url,{method:'POST',headers,body:JSON.stringify({generation,command})});
     assert.equal((await call(0,{action:'publish'})).status,200);
+    const draft=await (await fetch(url+'?view=draft',{headers})).json();
+    assert.deepEqual(draft.data.assets,[...assets]);
+    assert.equal((await (await fetch(url+'?view=release',{headers})).json()).data.assets,undefined);
     assert.equal((await call(0,{action:'save',site:demoSite})).status,409);
     assert.equal((await (await fetch(url+'?view=release&lang=es',{headers})).json()).data.pages[0].title,'Inicio');
     policy.grants=policy.grants.filter(g=>g.action!=='cms.publish');
     assert.equal((await call(1,{action:'save',site:demoSite})).status,200);
     assert.equal((await call(2,{action:'publish'})).status,403);
     policy.revoked=true;
+    assert.equal((await fetch(url+'?view=draft',{headers})).status,403);
     assert.equal((await call(2,{action:'toggle',id:'storefront',enabled:false})).status,403);
     assert.equal(log.length,4);
     assert.equal(log.filter(x=>Object.hasOwn(x as object,'correlation')).length,2);
     assert.doesNotMatch(JSON.stringify(log),/fixture|title|Accueil/);
   } finally {server.close(()=>{});}
+});
+
+test('storefront links accept only supported categories and both languages, without arbitrary destinations',()=>{
+  const site=structuredClone(demoSite);
+  const link=site.pages[1].sections[1];
+  assert.ok(link.kind==='shop');
+  Object.assign(link,{href:'https://example.test'});
+  const page=validateSite(site,assets).pages[1];
+  assert.deepEqual(page.sections[1],{kind:'shop',category:'gift_cards',
+    label:{fr:'Voir les cartes cadeaux',es:'Ver tarjetas de regalo'}});
+  link.label.es=' ';
+  assert.throws(()=>validateSite(site,assets));
+  link.label.es='Comprar';
+  Object.assign(link,{category:'checkout'});
+  assert.throws(()=>validateSite(site,assets));
 });

@@ -3,7 +3,7 @@ import { authorize, type Policy, type Operator, type Scope } from './access.ts';
 import { inspectModules, modules, setModule, type ModuleId, type State } from './extensions.ts';
 
 type Copy = Record<AppLanguage,string>;
-type Section = {kind:'text';body:Copy} | {kind:'banner';asset:string;alt:Copy;target:string};
+type Section = {kind:'shop';category:'gift_cards'|'topup_game';label:Copy} | {kind:'text';body:Copy} | {kind:'banner';asset:string;alt:Copy;target:string};
 type Page = {slug:string;title:Copy;sections:Section[]};
 export type Site = {theme:AppTheme;pages:Page[];menu:{slug:string;rank:number;label:Copy}[]};
 type Edition = {revision:number;site:Site};
@@ -27,6 +27,10 @@ export function validateSite(site:Site, assets:ReadonlySet<string>): Site {
   const pages = site.pages.map(p=>{
     if (!Array.isArray(p.sections) || p.sections.length>12 || !p.sections.length) throw Error('Sections invalides');
     const sections = p.sections.map((s):Section=>{
+      if (s.kind==='shop') {
+        if (s.category!=='gift_cards' && s.category!=='topup_game') throw Error('Catégorie indisponible');
+        return {kind:s.kind,category:s.category,label:copy(s.label,60)};
+      }
       if (s.kind==='text') return {kind:s.kind,body:copy(s.body,2000)};
       if (s.kind!=='banner' || !assets.has(s.asset) || !slugs.has(s.target)) throw Error('Bannière invalide');
       return {kind:s.kind,asset:s.asset,target:s.target,alt:copy(s.alt,160)};
@@ -82,7 +86,8 @@ export function renderEdition(work:Workspace, lang:AppLanguage, preview:boolean,
   if(!edition) return null;
   const {theme,menu,pages}=validateSite(edition.site,assets);
   return {revision:edition.revision,theme,menu:menu.map(m=>({slug:m.slug,label:m.label[lang]})),
-    pages:pages.map(p=>({slug:p.slug,title:p.title[lang],sections:p.sections.map(s=>s.kind==='text'?
+    pages:pages.map(p=>({slug:p.slug,title:p.title[lang],sections:p.sections.map(s=>s.kind==='shop'?
+      {kind:s.kind,category:s.category,label:s.label[lang]}:s.kind==='text'?
       {kind:s.kind,body:s.body[lang]}:{kind:s.kind,asset:s.asset,target:s.target,alt:s.alt[lang]})}))};
 }
 

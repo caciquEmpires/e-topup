@@ -29,7 +29,7 @@ export function contentRouter(auth:Auth,db:Firestore,assets:ReadonlySet<string>)
         authorize(policy,{uid,version:policy.version},view==='modules'?'extensions.manage':
           view==='release'?'cms.publish':'cms.edit',work.scope,Date.now());
         const data=view==='modules'?inspectModules(work.modules):view==='draft'?
-          {draft:work.draft,versions:work.versions.map(x=>x.revision),published:work.published}:
+          {draft:work.draft,assets:[...assets],versions:work.versions.map(x=>x.revision),published:work.published}:
           renderEdition(work,lang,view==='preview',assets);
         return {generation:work.generation,data};
       },{readOnly:true});
