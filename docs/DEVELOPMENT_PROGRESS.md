@@ -1,16 +1,16 @@
 # Progression E-TOPUP Development Mode 2.0
 
-**70,8 % · 17 jalons validés sur 24**
+**75 % · 18 jalons validés sur 24**
 
 Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point lorsque son critère est utilisable et vérifié en environnement isolé. Les travaux conçus, développés ou intégrés sans validation restent à zéro. Les simulations sont signalées. La livraison production constitue une décision ultérieure distincte.
 
-**En cours · 6 jalons**. F1–F4 et M2–M3. A4 reste planifié.
+**En cours · 5 jalons**. F1, F2, F4, M2 et M3. A4 reste planifié.
 
 | Phase | Jalons et critère principal | État |
 | --- | --- | --- |
 | 1 · Admin Center | F1 Cadre, navigation et thèmes sur routes historiques | Intégré à develop local. |
 | 1 · Admin Center | F2 Authentification, session et restrictions d’accès | Intégré. Démo Firebase isolée exercée sur les routes Commandes. |
-| 1 · Admin Center | F3 Indicateurs et recherche administrative | Fondation consolidée. Recette générale à faire. |
+| 1 · Admin Center | F3 Indicateurs et recherche administrative | **Validé sur fixtures**. Indicateurs raccordés du tableau de bord et d’e-Wallet, recherche d’outils, états de chargement et refus, calculs et périmètres vérifiés. |
 | 1 · Admin Center | F4 Continuité boutique, marchand et responsive | Régression de l’application à contrôler par parcours. |
 | 2 · Commerce | C1 Commandes en lecture, liste ciblée, fiche et RBAC+ | **Validé sur fixtures** pour une partition. Filtres de période UTC, paiement et livraison. Transfert entre deux périmètres contrôlé côté serveur. |
 | 2 · Commerce | C2 Création/OCR, preuve, suivi, reçu et historique | **Validé sur fixtures**. Saisie et OCR sur double jusqu’au brouillon. Création idempotente, paiement simulé, suivi, reçu privé et historique vérifiés sur émulateurs locaux. |
@@ -220,3 +220,9 @@ Base `e5a4c444d03da98f566200c83a1baa7211761abb`. Les nouvelles traces de paiemen
 Sur Auth et Firestore locaux, la recette a lu 31 événements en deux pages de 25 et 6, sans exposer la devise voisine. Elle vérifie les refus directs, la révocation et le rejet des curseurs altérés ou réutilisés hors contexte. Un conflit répété ouvre un seul incident. Sa résolution ne relance pas la campagne. Deux reprises simultanées après contrôle donnent une réussite et un conflit. La suspension pendant l’attente et le maintien de la simulation manuelle sont vérifiés sur double. Aucun remboursement déclenché.
 
 17/24 en environnement isolé. TypeScript, lint des règles, 179 tests applicatifs, 185 contrôles Firestore et build Vite/PWA réussis. D-02 reste ouvert. La recette globale et l’audit de la version candidate restent à faire.
+
+## 12 décembre 2026 — F3, indicateurs et recherche administrative
+
+Base `2ee97b063b1db739b78ec7d30babf27fa4e6c135`. Sur 1 205 commandes synthétiques, Firestore Emulator a compté 401, 801 et 1 201 commandes DOP du marchand sur 7, 30 et 90 jours. Le compteur exclut les dates futures. Le produit exact Alpha donne 401 sur 30 jours. Les tests couvrent la séparation des propriétaires, les cartes actives et les soldes par devise. Le SDK client vérifie deux accès personnels et trois refus. Le calcul des agrégats administratifs autorisés utilise le SDK Admin local. Les valeurs de l’interface proviennent de doubles.
+
+Chromium vérifie 10 destinations ordinaires et 3 supplémentaires en démonstration, les raccourcis, les filtres, le zéro, le refus et une réponse tardive. Les huit rendus du tableau de bord ont été comparés aux références. TypeScript, lint des règles, 182 tests applicatifs, 185 contrôles Firestore, build Vite/PWA et régression OCR réussis. D-02 et MET-01 restent suivis. Total de 18/24 sur fixtures.

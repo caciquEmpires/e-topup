@@ -31,3 +31,7 @@ Le formulaire ajoute une commande « Appliquer » pour appliquer ensemble les fi
 - Vérification de l’accès sans jeton sur Express. Les scénarios accès marchand, refus, indisponibilité et lecture des agrégats utilisent des réponses isolées. Chrome a confirmé les filtres, le repli de navigation, la recherche et Échap, la gestion des cartes et le catalogue dans le même onglet, le lien marchand historique et la déconnexion.
 - Le compte Google du marchand, les index, les permissions Firebase et les valeurs réelles restent à valider dans un environnement de préproduction autorisé.
 - Aucun changement aux mécanismes financiers et aucune transaction réelle. Aucune intégration dans main et aucun déploiement.
+
+## Régression F3 du 12 décembre 2026
+
+Comparaison du tableau de bord avec le prototype et les captures approuvées en clair et sombre à 1 440, 768, 390 et 320 px. Les largeurs des cartes et l’alignement du titre restent conformes, sans débordement de page. À 390 px, les cartes commencent à 639 px contre 589 px pour la référence, en raison de la ligne de commandes de filtrage déjà documentée. Les sections sans source restent plus courtes. Aucun changement de palette, d’identité ou de disposition. Recherche contrôlée avec accents, plusieurs termes, absence de résultat, Entrée et retour du focus par Échap.

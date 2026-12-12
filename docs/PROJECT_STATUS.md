@@ -37,3 +37,5 @@ Le 12 décembre 2026, C3 porte la recette isolée à 15/24. Le rappel différé 
 Le 12 décembre 2026, A1 porte la recette à 16/24 sur données synthétiques. Le verrou de récupération est appliqué aux routes de démonstration du CMS et des campagnes. Les lanceurs de délégation et de reprise exigent des émulateurs locaux neufs. Aucun changement IAM ni mécanisme de récupération dans le serveur de production.
 
 Le 12 décembre 2026, A2 porte le total à 17/24 sur fixtures. Le lanceur local offre une consultation du journal et du suivi des incidents. Une simulation de conflit suspend uniquement les campagnes différées de la zone concernée. La voie manuelle reste disponible. Cette simulation ne définit aucune politique commerciale active. Voir AUD-01.
+
+Le 12 décembre 2026, F3 porte la recette isolée à 18/24. Le tableau de bord borne la période marchande à l’instant de consultation et ignore les réponses obsolètes. La recherche couvre le tableau de bord, e-Wallet et les outils de la session. Les trois entrées de démonstration restent conditionnées au lanceur isolé. Voir MET-01.

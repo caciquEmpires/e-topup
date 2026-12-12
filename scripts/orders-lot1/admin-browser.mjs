@@ -14,9 +14,12 @@ const doubles={
   };`,
   '../../firebase':`export const auth={get currentUser(){return window.user}},db={},signInOrdersDemo=()=>{},signInWithGooglePopup=()=>{},
     signOutUser=async()=>window.identity(null);`,
-  'firebase/firestore':`export const collection=(_, ...args)=>args,query=(...args)=>args,
+  'firebase/firestore':`export const collection=(_, path)=>path.split('/'),query=(...args)=>args,
     where=(...args)=>args,sum=x=>x,Timestamp={fromMillis:x=>x};
-    export async function getCountFromServer(q){window.calls.push(q);return {data:()=>({count:q[0].at(-1)==='walletCards'?9:q.some(x=>x.includes('HTG'))?12345:0})}}
+    export async function getCountFromServer(q){window.calls.push(q);
+      if(q.some(x=>x.includes('Retard'))) return new Promise(resolve=>{window.finishSlow=()=>resolve({data:()=>({count:777})})});
+      if(q.some(x=>x.includes('Refus'))) throw Error('permission-denied');
+      return {data:()=>({count:q[0].at(-1)==='walletCards'?9:q.some(x=>x.includes('HTG'))?12345:0})}}
     export async function getAggregateFromServer(q){window.calls.push(q);if(q[1][2]==='USD')throw Error('permission-denied');return {data:()=>({balance:q[1][2]==='HTG'?765.25:0})}}`,
   '../../App':`export default function Workspace({workspace}) {
     return <output id="legacy">{workspace.view+':'+(workspace.subTab??'')}</output>;
@@ -84,9 +87,13 @@ try {
   await page.goto(origin+'/admin#history');
   await btn('Connexion avec Google').waitFor();
   assert.equal(sessions.length,0);
+  assert.equal(await page.getByRole('dialog').count(),0);
   await sign('demo-disabled');
   await btn('Se déconnecter').waitFor();
   assert.equal(await page.locator('#legacy').count(),0);
+  await page.keyboard.press('Control+k');
+  assert.equal(await page.locator('dialog').count(),0);
+  assert.equal(await page.evaluate(()=>window.calls.length),0);
   status=503;
   await sign('demo-operator');
   await btn('Réessayer').waitFor();
@@ -135,12 +142,31 @@ try {
   await page.keyboard.press('Control+k');
   const dialog=page.getByRole('dialog');
   const field=dialog.getByRole('searchbox');
+  assert.equal(await dialog.getByRole('link').count(),10);
+  await field.fill('PORTEFEUILLES');
+  assert.equal(await dialog.getByRole('link',{name:'e-Wallet'}).count(),1);
+  await field.fill('ocr');
+  await dialog.getByRole('link',{name:'Nouvelle commande'}).waitFor();
   await field.fill('depots');
   await dialog.getByRole('link',{name:'Dépôts'}).waitFor();
   await field.fill('outil-absent');
   assert.equal(await dialog.getByRole('link').count(),0);
   await field.press('Escape');
   await dialog.waitFor({state:'hidden'});
+  await btn('Rechercher un outil').click();
+  await field.fill('marchand');
+  await field.press('Enter');
+  assert.ok(await dialog.isVisible());
+  await field.press('Escape');
+  assert.ok(await btn('Rechercher un outil').evaluate(el=>el===document.activeElement));
+  await btn('Rechercher un outil').click();
+  await field.fill('  MARCHAND  historique  ');
+  await field.press('Enter');
+  await page.waitForFunction(()=>location.hash==='#history');
+  await page.keyboard.press('Control+k');
+  await field.fill('indicateurs');
+  await field.press('Enter');
+  await page.waitForFunction(()=>location.hash==='#dashboard');
   const choose=(name,value)=>page.locator('select[name='+name+']:visible').selectOption(value);
   await choose('currency','HTG');
   await btn('Appliquer').click();
@@ -154,7 +180,35 @@ try {
   assert.ok(await page.evaluate(()=>window.calls.some(q=>q[0].join('/')==='users/demo-operator/orders'
     && q.some(c=>c.join('|')==='ownerId|==|demo-operator')&&q.some(c=>c.join('|')==='saleCurrency|==|HTG')
     &&q.some(c=>c[0]==='createdAt'&&c[1]==='>='&&Math.abs(Date.now()-c[2]-30*86400000)<10000))));
+  for(const theme of ['dark','light']){
+    if(await page.locator('.admin-center').getAttribute('data-theme')!==theme) await btn('Basculer le thème').click();
+    for(const width of [1440,768,390,320]){
+      await compare('dashboard',width);
+      if(process.env.ETOPUP_CAPTURE_DIR)
+        await page.screenshot({path:resolve(process.env.ETOPUP_CAPTURE_DIR,'dashboard-'+theme+'-'+width+'.png'),fullPage:true});
+    }
+  }
+  await compare('dashboard',1440);
+  await btn('Basculer le thème').click();
+  const product=page.locator('input[name=product]');
+  await choose('days','7');
+  await product.fill('Retard');
+  await btn('Appliquer').click();
+  await metric('Nombre de commandes','Chargement');
+  await product.fill('Refus');
+  await btn('Appliquer').click();
+  await metric('Nombre de commandes','Indisponible');
+  await page.evaluate(()=>window.finishSlow());
+  await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+  await metric('Nombre de commandes','Indisponible');
+  await product.fill(' Alpha ');
+  await btn('Appliquer').click();
+  await metric('Nombre de commandes',/^12\s345$/);
+  assert.ok(await page.evaluate(()=>window.calls.some(q=>q.some(x=>x.join('|')==='productName|==|Alpha')&&
+    q.find(x=>x[1]==='<=')[2]-q.find(x=>x[1]==='>=')[2]===7*86400000)));
   const before=await page.evaluate(()=>window.calls.length);
+  await btn('Appliquer').click();
+  assert.equal(await page.evaluate(()=>window.calls.length),before);
   await choose('market','Haïti');
   await btn('Appliquer').click();
   await page.getByText('La source ne permet pas le filtrage',{exact:false}).first().waitFor();
@@ -179,6 +233,13 @@ try {
   await page.goto(origin+'/admin?demo=1#orders');
   await btn('Ouvrir la session locale').waitFor();
   await sign('reader');
+  await btn('DEMO-02').waitFor();
+  await page.keyboard.press('Control+k');
+  assert.equal(await dialog.getByRole('link').count(),13);
+  await field.fill('commercial catalogue');
+  await dialog.getByRole('link',{name:'Catalogue commercial'}).waitFor();
+  await field.press('Escape');
+  console.log('PASS recherche, périmètre de démonstration, période, refus et réponse tardive');
   const row=btn('DEMO-02');
   await row.click();
   const receipt=page.locator('.orders-detail code');

@@ -200,3 +200,15 @@ Rejouer roles-emulator.ts puis develop-orders.ts --validate avec la préparation
 - GET /api/admin/audit/monitor exige monitoring.read. Une valeur state nulle signifie que la mesure est indisponible. Sinon, active compte les nouveaux conflits non résolus, updated date la dernière modification et suspended concerne seulement les campagnes différées simulées. Lire à nouveau après résolution pour obtenir review.
 - POST /api/admin/audit/resume exige aussi automation.resume, second facteur, authentification et lecture de contrôle datant de moins de cinq minutes dans la simulation. Transmettre version, review, confirm à vrai et reason égal à review-complete. La transaction contrôle à nouveau le compteur et la version. Le lecteur du lanceur ordinaire ne possède pas le droit de reprise. Le scénario roles-emulator.ts exerce ce droit sur compte fictif.
 - La fiche crée une trace receipt.read au moment de remettre le reçu autorisé, dans la même transaction que les lectures. Elle ne prouve pas l’affichage effectif sur l’écran. Les contrôles REST directs portent sur la politique, l’état et le journal. Les événements antérieurs à cette projection ne sont pas importés.
+
+## F3 — agrégats et recherche du 12 décembre 2026
+
+Avec Java 21 et Firestore Emulator 1.22.0, démarrer une base par défaut vierge sur 127.0.0.1, port 8080, projet demo-orders-lot1, règles du dépôt inchangées. Sous Node 22, utiliser la commande suivante depuis la racine.
+
+```sh
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node --require ./scripts/orders-lot1/loopback-only.cjs --import tsx scripts/orders-lot1/metrics-emulator.ts
+```
+
+Le lanceur crée exclusivement des données synthétiques. Les requêtes de référence via le SDK Admin local reprennent les filtres du composant. Contrôler 401, 801 et 1 201 commandes DOP, 1 HTG et 0 USD selon la période testée, deux cartes actives et les soldes 0,30 DOP, 200 HTG et 0 USD. Le compte synthétique ordinaire peut compter ses cartes et lire son propre solde filtré. Il ne peut pas compter les commandes administratives ou les cartes d’autrui ni totaliser les soldes de tous les clients. Les [deux candidats d’index](ADMIN_METRICS_INDEXES.json) restent hors configuration de déploiement.
+
+Après le build, rejouer admin-browser.mjs avec Chromium et Playwright locaux. ETOPUP_CAPTURE_DIR permet de vérifier les huit captures dashboard dans les deux thèmes. La recherche accepte plusieurs mots dans un ordre quelconque et ignore les accents. Entrée n’ouvre que le résultat unique. Le test de réponse tardive résout une ancienne demande après un refus et vérifie que le refus reste affiché. Les scénarios de navigation historique utilisent un double de l’espace marchand. Ils ne valident pas F1, F2 ou F4.

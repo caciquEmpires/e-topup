@@ -40,6 +40,18 @@ type ModuleId = keyof typeof modules;
 type ViewId = typeof designDashboard | typeof walletOverview | typeof ordersList | typeof commercialCatalog |
   typeof customerProfiles | ModuleId;
 
+const tools = [
+  [designDashboard, 'Tableau de bord', 'indicateurs statistiques'],
+  [walletOverview, 'e-Wallet', 'ewallet soldes portefeuilles'],
+  ...Object.entries(modules).map(([id, module]) => [id, module.title, id === 'order' ? 'commandes reçu scanner OCR' : '']),
+  ...(ordersDemo ? [
+    [ordersList, 'Liste des commandes', 'suivi'],
+    [commercialCatalog, 'Catalogue commercial', 'offres'],
+    [customerProfiles, 'Profils clients', 'assistance'],
+  ] : []),
+];
+const normalized = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
 const merchantNav: { label: string; icon: LucideIcon; target?: ViewId }[] = [
   { label: 'Tableau de bord', icon: LayoutDashboard, target: designDashboard },
   { label: 'Commandes', icon: ShoppingBag, target: ordersDemo ? ordersList : 'order' },
@@ -200,8 +212,11 @@ export default function AdminCenterRoute() {
     window.location.hash = view === 'ewallet' ? 'giftcards' : view;
   }
 
-  const normalized = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-  const results = Object.entries(modules).filter(([, module]) => normalized(module.title).includes(normalized(search.trim())));
+  const terms = normalized(search.trim()).split(/\s+/);
+  const results = tools.filter(([, title, keywords]) => {
+    const haystack = normalized(title + ' ' + keywords);
+    return terms.every(term => haystack.includes(term));
+  });
 
   return <div className="admin-center" data-theme={theme} lang="fr">
     <a className="skip" href="#admin-content" onClick={event => {
@@ -289,10 +304,17 @@ export default function AdminCenterRoute() {
             <button className="btn icon" aria-label="Fermer la recherche"><X size={16} aria-hidden="true" /></button>
           </form>
           <input ref={searchInput} type="search" value={search} onChange={event => setSearch(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing && results.length === 1) {
+                event.preventDefault();
+                searchDialog.current?.close();
+                window.location.hash = results[0][0];
+              }
+            }}
             aria-label="Rechercher un outil" aria-keyshortcuts="Control+K Meta+K" />
           <div className="search-results">
-            {results.map(([id, module]) => <a className="action" key={id} href={'#' + id}
-              onClick={() => searchDialog.current?.close()}>{module.title}<ArrowRight size={15} aria-hidden="true" /></a>)}
+            {results.map(([id, title]) => <a className="action" key={id} href={'#' + id}
+              onClick={() => searchDialog.current?.close()}>{title}<ArrowRight size={15} aria-hidden="true" /></a>)}
             {results.length === 0 && <p role="status">Aucun outil ne correspond à cette recherche.</p>}
           </div>
         </dialog>
