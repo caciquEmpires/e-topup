@@ -601,6 +601,8 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
         alreadyExists,
         existingHexzOrderId,
         existingFulfillmentStatus,
+        existingRefundStatus,
+        existingHexzProductId,
       } = await createClientOrderAtomic({
         uid: user.uid,
         clientEmail: user.email || profile.email,
@@ -632,6 +634,9 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
         shouldRetryCheckoutFulfillment({
           alreadyExists,
           existingHexzOrderId,
+          existingFulfillmentStatus,
+          existingRefundStatus,
+          existingHexzProductId,
           hexzProductId: effectiveItem.hexzProductId,
           autoFulfillHexz: settings.autoFulfillHexz,
         })

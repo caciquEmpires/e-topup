@@ -49,3 +49,5 @@ Le 12 décembre 2026, A4 reste en cours à 23/24. Le rapprochement du débit ava
 Le 12 décembre 2026, A4 reste ouvert. Dépôts et remboursements sur données préchargées vérifiés avec le SDK et Firestore Emulator. LOY-01 reproduit un refus de conversion dans les trois devises. La variante temporaire reste à examiner, notamment pour les autres écritures de profil. Les règles du dépôt restent inchangées.
 
 Le 12 décembre 2026, D-02 est résolu en isolation et PWA-01 vérifié sous Chromium. Le JavaScript initial compressé baisse de 33 % en comptant les préchargements. L’installation sur appareil reste à vérifier. 23/24, A4 ouvert et candidate suspendue à LOY-01 et à la fin de l’audit.
+
+Le 12 décembre 2026, le contrôle de reprise sans coupon est intégré. Les essais SDK distinguent une commande préchargée, dont le reçu est récupérable, et un premier achat bloqué dès la lecture du document absent. O-07, PROF-01 et LOY-01 empêchent de déclarer la candidate prête. Les résultats de la variante temporaire ne valent pas validation des règles du dépôt.

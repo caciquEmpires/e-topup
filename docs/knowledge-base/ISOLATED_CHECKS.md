@@ -257,7 +257,7 @@ Le lanceur démarre une instance locale vierge sur 127.0.0.1, projet demo-financ
 - Sans option, seule la liste administrative de la copie locale est synthétique. Contrôler les six résultats dépôt et remboursement, dont approbations concurrentes, refus et notifications. Les commandes sont préchargées avec le débit d’origine.
 - Avec --loyalty, les règles sont identiques au dépôt. Un code 2 indique les conversions bloquées par la limite d’expressions avec absence de mutation vérifiée. Ne pas compter ces cas comme réussis. Toute autre erreur doit être étudiée séparément.
 - Avec --loyalty-trial, le générateur expérimental réordonne la branche fidélité du profil, lie les documents dans trois fonctions et utilise la division décimale pour le plafond. Il conserve le taux et la tolérance. Sur 100 points par unité, attendre 0,50 et 1 unité pour 50 et 100 points. Vérifier les refus croisés et le taux excessif, la concurrence et le lien unique entre profil, portefeuille et journal.
-- La dernière commande rejoue les 185 contrôles sur la variante locale. Leur réussite ne garantit pas l’équivalence de toutes les opérations. Rejouer également les modifications ordinaires des profils, les achats et le parrainage avant tout arbitrage. Le fichier firestore.rules ne doit pas être remplacé par cette expérience.
+- La dernière commande rejoue les 185 contrôles sur la variante locale. Leur réussite ne garantit pas l’équivalence de toutes les opérations. Vérifier aussi le premier achat et le crédit du parrain avant tout arbitrage. Le fichier firestore.rules ne doit pas être remplacé par cette expérience.
 
 ### Cache hors ligne après build
 
@@ -269,3 +269,17 @@ node scripts/orders-lot1/pwa-browser.mjs
 ```
 
 Le test mesure les scripts de l’entrée et les préchargements, vérifie le plafond de 500 000 octets par fichier JS et installe le worker depuis une page vide sur 127.0.0.1. Chromium passe hors ligne et le serveur ferme avant le démarrage de l’application. Les empreintes SHA-256 des ressources servies sont comparées à dist. Le test décode les icônes, ouvre la boutique et la connexion admin et vérifie l’exclusion de la navigation API. Aucun achat, dépôt ou accès authentifié. La première installation nécessite le réseau. Les polices externes, les installations natives et la mise à jour depuis une ancienne version restent hors périmètre.
+
+### Profils, commande nouvelle et reprise du reçu
+
+Sous Node 22, avec le même JAR 1.22.0 et les proxys désactivés, exécuter séparément les commandes suivantes.
+
+```sh
+node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --profiles
+node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --profiles-trial
+node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --checkout
+```
+
+Les profils fictifs couvrent préférences, activation et retrait du PIN, rattachement d’un parrain, demande de suppression et reprise d’un reçu préchargé. Si le rattachement réussit, le remplacement par un autre code est testé. Le crédit du parrain reste distinct. La variante temporaire évalue d’abord les listes de champs autorisés dans cinq branches du profil. Elle ne modifie aucun fichier de règles du dépôt.
+
+Le scénario checkout sonde séparément la première lecture transactionnelle d’un identifiant absent, puis appelle le service local avec un catalogue fictif et un portefeuille à 9 unités. Un code 2 indique un blocage reproduit, jamais une validation. La sonde contrôle alors l’absence de commande, de débit et de notification ainsi que le profil et le portefeuille inchangés. Aucune exécution de livraison. Les tests sur doubles de campaign.test.ts vérifient séparément la concurrence et les conflits de panier.

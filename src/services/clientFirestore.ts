@@ -2137,6 +2137,8 @@ export async function createClientOrderAtomic(params: {
   alreadyExists?: boolean;
   existingHexzOrderId?: string;
   existingFulfillmentStatus?: string;
+  existingRefundStatus?: string;
+  existingHexzProductId?: string;
 }> {
   const attemptKey = params.idempotencyKey || generateCheckoutIdempotencyKey();
   const orderId = buildDeterministicOrderId(params.uid, attemptKey);
@@ -2155,23 +2157,30 @@ export async function createClientOrderAtomic(params: {
       totalReads += 1;
       if (existingOrderSnap.exists()) {
         const existingData = existingOrderSnap.data();
-        // Do not reuse a discounted receipt for a different checkout attempt.
-        if ((existingData.promoCode || params.promo) &&
-            (existingData.ownerUid !== params.uid || existingData.catalogItemId !== params.item.id ||
-             existingData.promoCode !== params.promo?.code.trim().toUpperCase() ||
-             existingData.saleCurrency !== params.saleCurrency || existingData.quantity !== params.quantity ||
-             existingData.unitPrice !== params.unitPrice || existingData.discountAmount !== params.discountAmount ||
-             existingData.totalAmount !== params.totalAmount ||
-             existingData.targetPayloadJson !== serializeTargetPayloadSafe(params.targetPayload, 400) ||
-             existingData.giftMessage !== clamp(params.giftMessage, 140))) {
-          throw new CheckoutValidationError('PROMO_INVALID', 'Cette référence correspond à une autre commande.');
+        // Bind every retry to the original purchase before returning any receipt.
+        if (existingData.paymentMethod !== 'WALLET' || existingData.paymentStatus !== 'PAYE') {
+          throw new CheckoutValidationError('ORDER_CONFLICT', 'Cette commande ne peut pas être reprise.');
+        }
+        if (existingData.ownerUid !== params.uid || existingData.catalogItemId !== params.item.id ||
+            existingData.promoCode !== (params.promo?.code.trim().toUpperCase() ?? '') ||
+            existingData.saleCurrency !== params.saleCurrency || existingData.quantity !== params.quantity ||
+            existingData.unitPrice !== params.unitPrice || existingData.discountAmount !== params.discountAmount ||
+            existingData.totalAmount !== params.totalAmount ||
+            existingData.targetPayloadJson !== serializeTargetPayloadSafe(params.targetPayload, 400) ||
+            existingData.giftMessage !== clamp(params.giftMessage, 140)) {
+          throw new CheckoutValidationError(
+            existingData.promoCode || params.promo ? 'PROMO_INVALID' : 'ORDER_CONFLICT',
+            'Cette référence correspond à une autre commande.'
+          );
         }
         return {
           orderId,
           receiptNumber: String(existingData?.receiptNumber ?? receiptNumber),
           alreadyExists: true,
           existingHexzOrderId: String(existingData?.hexzOrderId ?? ''),
-          existingFulfillmentStatus: String(existingData?.fulfillmentStatus ?? ''),
+          existingFulfillmentStatus: String(existingData.fulfillmentStatus ?? ''),
+          existingRefundStatus: String(existingData.refundStatus ?? ''),
+          existingHexzProductId: String(existingData.hexzProductId ?? ''),
         };
       }
 

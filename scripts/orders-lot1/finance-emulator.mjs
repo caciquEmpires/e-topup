@@ -13,14 +13,16 @@ import {join,resolve} from 'node:path';
 import {build} from 'esbuild';
 const require=createRequire(import.meta.url);
 const {initializeApp,deleteApp}=require('firebase/app');
-const {initializeFirestore,connectFirestoreEmulator,terminate,doc,getDocFromServer,setLogLevel}=require('firebase/firestore');
+const {initializeFirestore,connectFirestoreEmulator,terminate,doc,runTransaction,getDocFromServer,setLogLevel}=require('firebase/firestore');
 import {initializeApp as adminApp,deleteApp as deleteAdmin} from 'firebase-admin/app';
 import {getFirestore,Timestamp} from 'firebase-admin/firestore';
 
 const [, ,java,jar,mode]=process.argv;
-assert.ok(mode===undefined || mode==='--loyalty' || mode==='--loyalty-trial');
-const loyaltyOnly=!!mode;
-const trial=mode==='--loyalty-trial';
+const checkout=mode==='--checkout';
+const profiles=mode==='--profiles' || mode==='--profiles-trial';
+assert.ok(checkout || profiles || mode===undefined || mode==='--loyalty' || mode==='--loyalty-trial');
+const originalAccess=!!mode;
+const trial=mode==='--loyalty-trial' || mode==='--profiles-trial';
 let limits=0;
 assert.equal(createHash('sha256').update(readFileSync(jar)).digest('hex'),
   '9b6498b7f62714d67f48f59b3818883cd682dbcd46b9f59511de81c97bb5166c');
@@ -36,7 +38,8 @@ const bundle=await build({
   stdin:{resolveDir:process.cwd(),contents:`
     export {submitDepositRequest,approveClientDepositAtomic,rejectClientDepositAdmin,
       requestClientOrderRefund,approveClientRefundAtomic,rejectClientRefundAtomic,
-      convertLoyaltyPointsAtomic} from './src/services/clientFirestore.ts';
+      updateClientPreferences,updateClientSecurityPin,claimReferralCodeForClient,
+      requestClientAccountDeletion,createClientOrderAtomic,convertLoyaltyPointsAtomic} from './src/services/clientFirestore.ts';
   `},
   platform:'node',format:'cjs',bundle:true,packages:'external',write:false,
   plugins:[{name:'local-only',setup(b){
@@ -52,7 +55,7 @@ await once(reservation,'listening');
 const {port}=reservation.address();
 await new Promise(done=>reservation.close(done));
 const dir=mkdtempSync(join(tmpdir(),'et-finance-'));
-writeFileSync(join(dir,'firestore.rules'),trial?prioritizeLoyalty(original):loyaltyOnly?original:simulated,{mode:0o600,flag:'wx'});
+writeFileSync(join(dir,'firestore.rules'),trial?prioritizeLoyalty(original):originalAccess?original:simulated,{mode:0o600,flag:'wx'});
 const child=spawn(java,['-Xmx384m','-XX:ActiveProcessorCount=2','-jar',resolve(jar),'--host',host,
   '--port',String(port),'--project_id',projectId,'--rules','firestore.rules'],{cwd:dir,stdio:['ignore','pipe','pipe']});
 const closed=once(child,'close');
@@ -69,7 +72,9 @@ function account(uid,verified=true){
   connectFirestoreEmulator(db,host,port,{mockUserToken:{sub:uid,email:uid+'@example.test',email_verified:verified}});
   clients.push({app,db});
   const api=service(require,{exports:{}},db);
-  return {...api,read:async path=>{
+  return {...api,probeOrder:path=>runTransaction(db,async tx=>{
+    assert.equal((await tx.get(doc(db,path))).exists(),false);
+  }),read:async path=>{
     const snap=await getDocFromServer(doc(db,path));
     assert.ok(snap.exists(),path);
     const data=snap.data();
@@ -102,10 +107,10 @@ try{
   seed=getFirestore(admin);
   const operator=account('demoOperator'),unverified=account('demoOperator',false),other=account('other');
   const currencies=['USD','DOP','HTG'];
-  for(const currency of currencies) for(const units of loyaltyOnly?[50,100]:[0]){
+  for(const currency of currencies) for(const units of (profiles || checkout)?[0]:originalAccess?[50,100]:[0]){
     const uid='buyer'+currency+units,client=account(uid),email=uid+'@example.test';
     const wallet='clientWallets/'+uid+'_'+currency;
-    if(loyaltyOnly){
+    if(originalAccess){
       const now=Timestamp.now();
       const bucket='loyaltyPoints'+currency[0]+currency.slice(1).toLowerCase();
       const profile='clients/'+uid;
@@ -114,6 +119,102 @@ try{
         lastOrderId:'',lastReferralOrderId:'',lastLoyaltyTxId:'',lastLoyaltyCurrency:'',
         securityPinHash:'',deletionReason:'',loyaltyPointsUsd:0,loyaltyPointsHtg:0,loyaltyPointsDop:0,[bucket]:100,
         hasSecurityPin:false,accountStatus:'ACTIF',createdAt:now,updatedAt:now});
+      if(checkout){
+        const key='first'+currency;
+        const id='ord-'+uid.slice(0,8)+'-'+key;
+        const orderPath='clientOrders/'+id;
+        const item={id:'demo'+currency,category:'gift_cards',brand:'Demo',productName:'Demo',region:'demo-global',
+          priceUsd:2,priceHtg:2,priceDop:2,published:true,inStock:true,availableStock:5,isPromo:false,hexzRemoved:false};
+        await seed.doc('publicCatalog/'+item.id).create(item);
+        await seed.doc(wallet).create({ownerUid:uid,currency,balance:9,createdAt:now,updatedAt:now});
+        const before=await client.read(profile);
+        const funds=await client.read(wallet);
+        const input={uid,clientEmail:email,clientName:'Demo',item,saleCurrency:currency,quantity:1,unitPrice:2,
+          promo:null,discountAmount:0,totalAmount:2,currentWalletBalance:9,profile:before,
+          settings:{autoFulfillHexz:false,loyaltyCashbackPercent:1},idempotencyKey:key};
+        assert.equal((await seed.doc(orderPath).get()).exists,false);
+        // Probe the first transaction read separately so failures later in checkout cannot mask it.
+        try{
+          await client.probeOrder(orderPath);
+        }catch(error){
+          if(error.code!=='permission-denied')throw error;
+          await denied(client.createClientOrderAtomic(input));
+          assert.equal((await seed.doc(orderPath).get()).exists,false);
+          assert.equal((await seed.doc('clientLedger/'+id).get()).exists,false);
+          assert.equal((await seed.doc('clientNotifications/notif-'+id).get()).exists,false);
+          assert.deepEqual(await client.read(wallet),funds);
+          assert.deepEqual(await client.read(profile),before);
+          console.log('BLOCKED first checkout',currency,'missing order read denied, no changes');
+          process.exitCode=2;
+          continue;
+        }
+        const result=await client.createClientOrderAtomic(input);
+        assert.equal(result.orderId,id);
+        assert.equal(result.alreadyExists,false);
+        assert.equal((await client.read(wallet)).balance,7);
+        assert.equal((await client.read('clientLedger/'+id)).amount,2);
+        assert.equal((await client.read(orderPath)).paymentStatus,'PAYE');
+        console.log('PASS first checkout',currency);
+        continue;
+      }
+      if(profiles){
+        await denied(other.updateClientPreferences(uid,{language:'es'}));
+        await client.updateClientPreferences(uid,{language:'es',theme:'dark',displayName:'Local'});
+        const edited=await client.read(profile);
+        assert.equal(edited.language,'es');
+        assert.equal(edited.theme,'dark');
+        assert.equal(edited.displayName,'Local');
+        await client.updateClientSecurityPin(uid,true,'fixture');
+        assert.equal((await client.read(profile)).hasSecurityPin,true);
+        await client.updateClientSecurityPin(uid,false,'');
+        assert.equal((await client.read(profile)).securityPinHash,'');
+        console.log('PASS preferences and PIN',currency);
+        // Never count a denied operation as a successful profile update.
+        const checkUpdate=async (label,action)=>{
+          const before=await client.read(profile);
+          try{await action()}catch(error){
+            if(error.code!=='permission-denied' || !error.message.includes('maximum of 1000 expressions'))throw error;
+            assert.deepEqual(await client.read(profile),before);
+            console.log('BLOCKED',label,currency,'expression limit, no changes');
+            process.exitCode=2;
+            return false;
+          }
+          return true;
+        };
+        const code='SPONSOR'+currency;
+        await seed.doc('referralCodes/'+code).create({ownerUid:'sponsor'+currency,createdAt:now});
+        const linked=await checkUpdate('referral',()=>client.claimReferralCodeForClient(uid,code.toLowerCase()));
+        if(linked){
+          assert.equal((await client.read(profile)).referredByUid,code);
+          await seed.doc('referralCodes/SECOND'+currency).create({ownerUid:'second',createdAt:now});
+          await denied(client.claimReferralCodeForClient(uid,'SECOND'+currency));
+          console.log('PASS referral link and refusal to replace',currency);
+        }
+        const removed=await checkUpdate('deletion',()=>client.requestClientAccountDeletion(uid,'Demo'));
+        const final=await client.read(profile);
+        assert.equal(final.accountStatus,removed?'SUPPRESSION_DEMANDEE':'ACTIF');
+        assert.equal(final[bucket],100);
+        assert.equal(final.referredByUid,linked?code:'');
+        assert.equal(final.referralRewarded,false);
+        if(removed)console.log('PASS deletion request',currency);
+        const key='retry'+currency;
+        const id='ord-'+uid.slice(0,8)+'-'+key;
+        const order={ownerUid:uid,catalogItemId:'demo',saleCurrency:currency,quantity:1,unitPrice:2,
+          totalAmount:2,promoCode:'',discountAmount:0,targetPayloadJson:'',giftMessage:'',receiptNumber:'REC-'+currency,
+          paymentMethod:'WALLET',paymentStatus:'PAYE',fulfillmentStatus:'EN_ATTENTE',createdAt:now,updatedAt:now};
+        await seed.doc('clientOrders/'+id).create(order);
+        const input={uid,idempotencyKey:key,item:{id:'demo'},saleCurrency:currency,quantity:1,unitPrice:2,
+          totalAmount:2,promo:null,discountAmount:0};
+        const retry=await client.createClientOrderAtomic(input);
+        assert.equal(retry.alreadyExists,true);
+        assert.equal(retry.receiptNumber,order.receiptNumber);
+        await assert.rejects(client.createClientOrderAtomic({...input,quantity:2}),{code:'ORDER_CONFLICT'});
+        await denied(other.createClientOrderAtomic(input));
+        assert.deepEqual((await seed.doc('clientOrders/'+id).get()).data(),order);
+        assert.equal((await seed.collection('clientLedger').where('ownerUid','==',uid).get()).size,0);
+        console.log('PASS existing wallet order replay',currency);
+        continue;
+      }
       const conversion={uid,currency,currentCurrencyLoyaltyPoints:100,pointsToRedeem:units,
         currentWalletBalance:9,settings:{loyaltyRedeemPtsPerUnit:100}};
       await seed.doc(wallet).create({ownerUid:uid,currency,balance:9,createdAt:now,updatedAt:now});

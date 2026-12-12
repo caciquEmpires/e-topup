@@ -26,6 +26,7 @@ export type CheckoutValidationErrorCode =
   | 'ACCOUNT_SUSPENDED'
   | 'PRICE_CHANGED'
   | 'PROMO_INVALID'
+  | 'ORDER_CONFLICT'
   | 'INSUFFICIENT_BALANCE'
   | 'WALLET_MISSING';
 
@@ -392,13 +393,19 @@ export function getFirestoreQuotaHealth(
 export function shouldRetryCheckoutFulfillment(params: {
   alreadyExists?: boolean;
   existingHexzOrderId?: string | null;
+  existingFulfillmentStatus?: string;
+  existingRefundStatus?: string;
+  existingHexzProductId?: string;
   hexzProductId?: string | null;
   autoFulfillHexz: boolean;
 }): boolean {
   const hasAutoProduct = Boolean(params.hexzProductId?.trim()) && params.autoFulfillHexz;
   if (!hasAutoProduct) return false;
   if (!params.alreadyExists) return true;
-  return !(params.existingHexzOrderId ?? '').trim();
+  return !(params.existingHexzOrderId ?? '').trim() &&
+    params.existingRefundStatus === 'AUCUN' &&
+    (params.existingFulfillmentStatus === 'EN_COURS' || params.existingFulfillmentStatus === 'EN_ATTENTE') &&
+    params.existingHexzProductId?.trim() === params.hexzProductId?.trim();
 }
 
 export function isClientOrderRetryEligible(

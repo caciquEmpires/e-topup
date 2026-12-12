@@ -369,42 +369,22 @@ function makeOrder(overrides: Partial<ClientOrder> = {}): ClientOrder {
   };
 }
 
-test('shouldRetryCheckoutFulfillment triggers fulfillClientOrderServer on alreadyExists when hexzOrderId is empty', () => {
-  assert.equal(
-    shouldRetryCheckoutFulfillment({
-      alreadyExists: false,
-      hexzProductId: 'hx-psn-10',
-      autoFulfillHexz: true,
-    }),
-    true
-  );
-  assert.equal(
-    shouldRetryCheckoutFulfillment({
-      alreadyExists: true,
-      existingHexzOrderId: '',
-      hexzProductId: 'hx-psn-10',
-      autoFulfillHexz: true,
-    }),
-    true
-  );
-  assert.equal(
-    shouldRetryCheckoutFulfillment({
-      alreadyExists: true,
-      existingHexzOrderId: 'hz-ord-999',
-      hexzProductId: 'hx-psn-10',
-      autoFulfillHexz: true,
-    }),
-    false
-  );
-  assert.equal(
-    shouldRetryCheckoutFulfillment({
-      alreadyExists: true,
-      existingHexzOrderId: '',
-      hexzProductId: 'hx-psn-10',
-      autoFulfillHexz: false,
-    }),
-    false
-  );
+test('checkout retries only the original pending product without refund or provider order', () => {
+  const initial = { hexzProductId: 'hx-psn-10', autoFulfillHexz: true };
+  assert.equal(shouldRetryCheckoutFulfillment({ ...initial, alreadyExists: false }), true);
+  assert.equal(shouldRetryCheckoutFulfillment({ ...initial, alreadyExists: true }), false);
+  const retry = {
+    ...initial, alreadyExists: true, existingHexzOrderId: '', existingRefundStatus: 'AUCUN',
+    existingFulfillmentStatus: 'EN_COURS', existingHexzProductId: initial.hexzProductId,
+  };
+  assert.equal(shouldRetryCheckoutFulfillment(retry), true);
+  assert.equal(shouldRetryCheckoutFulfillment({ ...retry, existingFulfillmentStatus: 'EN_ATTENTE' }), true);
+  for (const change of [
+    { existingHexzOrderId: 'hz-ord-999' }, { autoFulfillHexz: false },
+    { existingRefundStatus: 'DEMANDE' }, { existingRefundStatus: 'APPROUVE' },
+    { existingFulfillmentStatus: 'LIVRE' }, { existingFulfillmentStatus: 'ECHEC' },
+    { existingHexzProductId: '' }, { existingHexzProductId: 'other' },
+  ]) assert.equal(shouldRetryCheckoutFulfillment({ ...retry, ...change }), false);
 });
 
 test('findOrdersEligibleForAutoRecovery & isClientOrderRetryEligible select only auto-HEXZ PAYE orders missing hexzOrderId and exclude manual delivery', () => {

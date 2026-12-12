@@ -239,3 +239,29 @@ test('Une alerte pendant l’attente suspend seulement la campagne différée du
     assert.equal((await g.defer()).status,200);
   }finally{g.close();}
 });
+
+test('wallet replay without coupon only returns the receipt for the same purchase',async()=>{
+  const f=await fixture();
+  try {
+    const quote=await (await f.send()).json();
+    const {rows,buy}=await couponCheckout(f.store.get(f.sale).promo,quote);
+    const input={promo:null,discountAmount:0,totalAmount:12.5,targetPayload:{account:'demo'},giftMessage:'Démo'};
+    const results=await Promise.all([buy('plain',input),buy('plain',input)]);
+    assert.deepEqual(results.map(r=>r.alreadyExists).sort(),[false,true]);
+    assert.equal(results[0].receiptNumber,results[1].receiptNumber);
+    assert.equal(rows.get('clientWallets/demo_USD').balance,37.5);
+    const before=structuredClone(rows);
+    for(const change of [{item:{id:'other'}},{quantity:2},{unitPrice:10},{totalAmount:10},
+      {discountAmount:1},{saleCurrency:'HTG'},{targetPayload:{account:'other'}},{giftMessage:'other'}])
+      await assert.rejects(buy('plain',{...input,...change}),{code:'ORDER_CONFLICT'});
+    await assert.rejects(buy('plain',{...input,promo:{code:'DEMO'}}),{code:'PROMO_INVALID'});
+    assert.deepEqual(rows,before);
+    const path='clientOrders/'+results[0].orderId;
+    for(const change of [{paymentMethod:'STRIPE'},{paymentStatus:'REMBOURSE'},{paymentStatus:'EN_ATTENTE'}]){
+      rows.set(path,{...before.get(path),...change});
+      const snapshot=structuredClone(rows);
+      await assert.rejects(buy('plain',input),{code:'ORDER_CONFLICT'});
+      assert.deepEqual(rows,snapshot);
+    }
+  } finally {f.close();}
+});

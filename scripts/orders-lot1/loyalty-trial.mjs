@@ -18,6 +18,24 @@ function moveFirst(source) {
   return source.slice(0,first)+clause+source.slice(first,start)+source.slice(end);
 }
 
+// In the isolated variant, reject unrelated fields before evaluating expensive
+// checks. Move only direct owner guards, never an alternative nested in a purchase.
+function fieldsFirst(expression) {
+  const separator='\n          (\n';
+  const parts=expression.split(separator);
+  let moved=0;
+  const result=parts.map(part=>{
+    const owner='            isVerifiedOwner(uid)';
+    if(!part.startsWith(owner))return part;
+    const guard=part.match(/^            && (next\.diff\(prev\)\.affectedKeys\(\)\.hasOnly\(\[[^\]]+\]\))$/m);
+    if(!guard)return part;
+    moved++;
+    return part.replace('\n'+guard[0],'').replace(owner,'            '+guard[1]+'\n            && isVerifiedOwner(uid)');
+  });
+  assert.equal(moved,5);
+  return result.join(separator);
+}
+
 // Bind the two repeated document accessors once, retaining every comparison.
 export function prioritizeLoyalty(original) {
   // Match the client's fractional credits. Never change the rate or tolerance.
@@ -33,8 +51,9 @@ export function prioritizeLoyalty(original) {
     const start=source.indexOf(statement,match);
     const end=source.indexOf(';',start);
     assert.ok(match>=0 && start>match && end>start && end<source.indexOf('\n    }',match));
-    const expression=source.slice(start+statement.length,end)
+    let expression=source.slice(start+statement.length,end)
       .replaceAll('incoming()','next').replaceAll('existing()','prev');
+    if(fn==='profileUpdate')expression=fieldsFirst(expression);
     const params=operation==='update'?'next, prev':'next';
     const args=operation==='update'?'incoming(), existing()':'incoming()';
     const replacement='function '+fn+'('+params+') {\n        return '+expression+';\n      }\n      '+statement+fn+'('+args+')';
