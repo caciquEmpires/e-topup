@@ -25,7 +25,7 @@ import {
 } from './src/utils/hexzApi.ts';
 import { buildHexzAuthHeaders, parseHexzApiKey } from './src/utils/hexzServerCrypto.ts';
 import { runHedgedModelCall } from './src/utils/scanResilience.ts';
-import { createVerifiedAdmin } from './src/server/verifiedAdmin.ts';
+import { createVerifiedAdmin, mountAdminSession } from './src/server/verifiedAdmin.ts';
 import { buildHexzOrderNote, isHexzOrderBoundTo } from './src/utils/hexzBinding.ts';
 import { mountSupplierScan } from './src/server/supplierScan.ts';
 import {
@@ -528,15 +528,7 @@ async function startServer() {
   // 6 Mo d'image en base64 ≈ 8 Mo de JSON.
   app.use(express.json({ limit: '8mb' }));
 
-  app.get(
-    '/api/admin/session',
-    (_req, res, next) => {
-      res.setHeader('Cache-Control', 'no-store');
-      next();
-    },
-    requireVerifiedAdmin,
-    (_req, res) => res.status(204).end()
-  );
+  mountAdminSession(app, requireVerifiedAdmin);
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true });

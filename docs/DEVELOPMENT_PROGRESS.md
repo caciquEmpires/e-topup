@@ -1,17 +1,17 @@
 # Progression E-TOPUP Development Mode 2.0
 
-**75 % · 18 jalons validés sur 24**
+**87,5 % · 21 jalons validés sur 24**
 
 Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point lorsque son critère est utilisable et vérifié en environnement isolé. Les travaux conçus, développés ou intégrés sans validation restent à zéro. Les simulations sont signalées. La livraison production constitue une décision ultérieure distincte.
 
-**En cours · 5 jalons**. F1, F2, F4, M2 et M3. A4 reste planifié.
+**En cours · 2 jalons**. M2 et M3. A4 reste planifié.
 
 | Phase | Jalons et critère principal | État |
 | --- | --- | --- |
-| 1 · Admin Center | F1 Cadre, navigation et thèmes sur routes historiques | Intégré à develop local. |
-| 1 · Admin Center | F2 Authentification, session et restrictions d’accès | Intégré. Démo Firebase isolée exercée sur les routes Commandes. |
+| 1 · Admin Center | F1 Cadre, navigation et thèmes sur routes historiques | **Validé sur fixtures**. Huit modules embarqués, deux thèmes et cinq liens historiques. |
+| 1 · Admin Center | F2 Authentification, session et restrictions d’accès | **Validé sur fixtures**. Session, renouvellement et refus sur interface historique et Express avec identités synthétiques, en complément des émulateurs. |
 | 1 · Admin Center | F3 Indicateurs et recherche administrative | **Validé sur fixtures**. Indicateurs raccordés du tableau de bord et d’e-Wallet, recherche d’outils, états de chargement et refus, calculs et périmètres vérifiés. |
-| 1 · Admin Center | F4 Continuité boutique, marchand et responsive | Régression de l’application à contrôler par parcours. |
+| 1 · Admin Center | F4 Continuité boutique, marchand et responsive | **Validé sur fixtures**. Boutique jusqu’au formulaire invité et historique marchand jusqu’au brouillon sur cinq largeurs. |
 | 2 · Commerce | C1 Commandes en lecture, liste ciblée, fiche et RBAC+ | **Validé sur fixtures** pour une partition. Filtres de période UTC, paiement et livraison. Transfert entre deux périmètres contrôlé côté serveur. |
 | 2 · Commerce | C2 Création/OCR, preuve, suivi, reçu et historique | **Validé sur fixtures**. Saisie et OCR sur double jusqu’au brouillon. Création idempotente, paiement simulé, suivi, reçu privé et historique vérifiés sur émulateurs locaux. |
 | 2 · Commerce | C3 Incidents, notifications, automation et remboursement approuvé | **Validé sur fixtures**. Incident et rappel différé sous session active. Décision explicite, réservation, réponse ambiguë et rapprochement du remboursement intégral sur double. |
@@ -226,3 +226,9 @@ Sur Auth et Firestore locaux, la recette a lu 31 événements en deux pages de 2
 Base `2ee97b063b1db739b78ec7d30babf27fa4e6c135`. Sur 1 205 commandes synthétiques, Firestore Emulator a compté 401, 801 et 1 201 commandes DOP du marchand sur 7, 30 et 90 jours. Le compteur exclut les dates futures. Le produit exact Alpha donne 401 sur 30 jours. Les tests couvrent la séparation des propriétaires, les cartes actives et les soldes par devise. Le SDK client vérifie deux accès personnels et trois refus. Le calcul des agrégats administratifs autorisés utilise le SDK Admin local. Les valeurs de l’interface proviennent de doubles.
 
 Chromium vérifie 10 destinations ordinaires et 3 supplémentaires en démonstration, les raccourcis, les filtres, le zéro, le refus et une réponse tardive. Les huit rendus du tableau de bord ont été comparés aux références. TypeScript, lint des règles, 182 tests applicatifs, 185 contrôles Firestore, build Vite/PWA et régression OCR réussis. D-02 et MET-01 restent suivis. Total de 18/24 sur fixtures.
+
+## 12 décembre 2026 — F1, F2 et F4
+
+Base GitHub develop `ec5d8615360df04a1c8ce99b639f7e5603061e7e`. 21/24. Dans Chromium, les huit outils ouvrent les composants marchands historiques. Le brouillon reste disponible après le retour du tableau de bord et un renouvellement accepté. Une réponse tardive ne rétablit pas un accès refusé. Les entrées directes et le parcours invité sont exercés sans envoi de commande. Les essais ne valident ni Google en ligne ni un paiement.
+
+TypeScript, lint, 183 tests et 185 contrôles des règles réussis avec verify-local.mjs. Build Vite/PWA réussi avec avertissement D-02. Recettes legacy-browser, admin-browser et scan-browser réussies. Poursuivre M2 et M3 avant la recette générale A4.

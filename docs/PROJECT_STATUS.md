@@ -39,3 +39,5 @@ Le 12 décembre 2026, A1 porte la recette à 16/24 sur données synthétiques. L
 Le 12 décembre 2026, A2 porte le total à 17/24 sur fixtures. Le lanceur local offre une consultation du journal et du suivi des incidents. Une simulation de conflit suspend uniquement les campagnes différées de la zone concernée. La voie manuelle reste disponible. Cette simulation ne définit aucune politique commerciale active. Voir AUD-01.
 
 Le 12 décembre 2026, F3 porte la recette isolée à 18/24. Le tableau de bord borne la période marchande à l’instant de consultation et ignore les réponses obsolètes. La recherche couvre le tableau de bord, e-Wallet et les outils de la session. Les trois entrées de démonstration restent conditionnées au lanceur isolé. Voir MET-01.
+
+Le 12 décembre 2026, F1, F2 et F4 portent la validation isolée à 21/24. Navigation, renouvellement de session, refus et affichage mobile vérifiés avec les composants historiques et des services simulés. Restent les menus commerciaux M2, les médias et thèmes M3 puis l’audit et la candidate A4.

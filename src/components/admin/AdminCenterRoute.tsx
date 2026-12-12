@@ -17,7 +17,7 @@ import CatalogDraftView from './CatalogDraftView';
 import CustomersReadView from './CustomersReadView';
 import './adminCenter.css';
 
-type Access = 'checking' | 'guest' | 'denied' | 'unavailable' | { uid: string };
+type Access = 'checking' | 'guest' | 'denied' | 'unavailable' | { uid: string; refreshing?: boolean };
 type Theme = 'light' | 'dark';
 const themeKey = 'etopup-admin-center-theme';
 const designDashboard = 'dashboard';
@@ -129,6 +129,7 @@ export default function AdminCenterRoute() {
   const searchInput = useRef<HTMLInputElement>(null);
   const searchDialog = useRef<HTMLDialogElement>(null);
   const uid = typeof access === 'object' ? access.uid : null;
+  const refreshing = typeof access === 'object' && access.refreshing === true;
   const walletActive = position.id === walletOverview || position.id === 'giftcards' || position.id === 'deposits';
   const commandActive = position.id === 'order' || position.id === 'history' || position.id === ordersList;
   const moduleId = isModule(position.id) ? position.id : previousModule;
@@ -138,13 +139,24 @@ export default function AdminCenterRoute() {
     let pending: AbortController | undefined;
     const unsubscribe = onIdTokenChanged(auth, user => {
       pending?.abort();
-      setAccess(current => user && typeof current === 'object' && current.uid === user.uid ? current : user ? 'checking' : 'guest');
+      searchDialog.current?.close();
+      setSearch('');
+      setAccess(current => user && typeof current === 'object' && current.uid === user.uid
+        ? { uid: user.uid, refreshing: true } : user ? 'checking' : 'guest');
       if (!user) return;
       const controller = new AbortController();
       pending = controller;
+      const timeout = window.setTimeout(() => {
+        controller.abort();
+        setAccess('unavailable');
+      }, 15000);
+      controller.signal.addEventListener('abort', () => window.clearTimeout(timeout), { once: true });
       void checkAccess(user, controller.signal)
         .catch((): Access => 'unavailable')
-        .then(result => { if (!controller.signal.aborted) setAccess(result); });
+        .then(result => {
+          window.clearTimeout(timeout);
+          if (!controller.signal.aborted) setAccess(result);
+        });
     });
     return () => { unsubscribe(); pending?.abort(); };
   }, [retry]);
@@ -179,7 +191,7 @@ export default function AdminCenterRoute() {
   }
 
   useEffect(() => {
-    if (!uid) return;
+    if (!uid || refreshing) return;
     function handleKey(event: KeyboardEvent) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
@@ -192,7 +204,7 @@ export default function AdminCenterRoute() {
     }
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [uid, menuOpen]);
+  }, [uid, menuOpen, refreshing]);
 
   function toggleTheme() {
     const next = theme === 'dark' ? 'light' : 'dark';
@@ -241,7 +253,8 @@ export default function AdminCenterRoute() {
       </div>
     </header>
 
-    {uid ? <div className="layout" id="admin-layout" data-collapsed={!menuOpen}>
+    {refreshing && <p role="status" className="notice">Vérification de la session…</p>}
+    {uid ? <div hidden={refreshing} className="layout" id="admin-layout" data-collapsed={!menuOpen}>
       <aside className="side no-print" id="admin-navigation" data-open={menuOpen}>
         <nav aria-label="Administration">
           <p className="nav-heading">Espace marchand</p>

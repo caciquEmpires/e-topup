@@ -1,4 +1,4 @@
-// Test-only transport for the two Express suites on hosts without TCP loopback.
+// Test-only transport for Express suites on hosts without TCP loopback.
 // Keep the real server, middleware, raw webhook bytes and client HTTP parser.
 const { Server, request } = require('node:http');
 const { Duplex } = require('node:stream');
@@ -43,5 +43,5 @@ globalThis.fetch = async (url, init = {}) => {
   const [res] = await response;
   const chunks = [];
   for await (const chunk of res) chunks.push(chunk);
-  return new Response(Buffer.concat(chunks), { status: res.statusCode, headers: res.headers });
+  return new Response([204, 205, 304].includes(res.statusCode) ? null : Buffer.concat(chunks), { status: res.statusCode, headers: res.headers });
 };

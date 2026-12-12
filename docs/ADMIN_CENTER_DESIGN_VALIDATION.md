@@ -35,3 +35,7 @@ Le formulaire ajoute une commande « Appliquer » pour appliquer ensemble les fi
 ## Régression F3 du 12 décembre 2026
 
 Comparaison du tableau de bord avec le prototype et les captures approuvées en clair et sombre à 1 440, 768, 390 et 320 px. Les largeurs des cartes et l’alignement du titre restent conformes, sans débordement de page. À 390 px, les cartes commencent à 639 px contre 589 px pour la référence, en raison de la ligne de commandes de filtrage déjà documentée. Les sections sans source restent plus courtes. Aucun changement de palette, d’identité ou de disposition. Recherche contrôlée avec accents, plusieurs termes, absence de résultat, Entrée et retour du focus par Échap.
+
+## 12 décembre 2026 — modules embarqués
+
+Le cadre conserve la barre, la navigation et les thèmes des références dashboard et e-Wallet. Les écrans historiques gardent leurs propres cartes, dont les fonds sombres de commande et catalogue en thème clair. Les boutons des opérations et les commandes de l’en-tête client peuvent passer à la ligne lorsque l’espace manque. Les tableaux larges conservent leur défilement interne. Aucun débordement de page dans les 64 combinaisons du test legacy-browser. Les contenus historiques ne disposent pas chacun d’une maquette dédiée.

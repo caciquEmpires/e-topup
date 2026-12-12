@@ -1,4 +1,4 @@
-import type { NextFunction, Request, Response } from 'express';
+import type { Express, NextFunction, Request, Response } from 'express';
 
 export interface AuthenticatedAdminRequest extends Request {
   adminEmail?: string;
@@ -61,4 +61,16 @@ export function createVerifiedAdmin(verify: Verify | null, allowed: readonly str
       });
     }
   };
+}
+
+export function mountAdminSession(app: Express, requireVerifiedAdmin: ReturnType<typeof createVerifiedAdmin>) {
+  app.get(
+    '/api/admin/session',
+    (_req, res, next) => {
+      res.setHeader('Cache-Control', 'no-store');
+      next();
+    },
+    requireVerifiedAdmin,
+    (_req, res) => res.status(204).end()
+  );
 }

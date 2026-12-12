@@ -876,7 +876,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 max-w-full">
             {quotaHealth && (
               <button
                 type="button"
@@ -944,6 +944,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
               key={id}
               type="button"
               onClick={() => setSubTab(id)}
+              aria-pressed={subTab === id}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer ${
                 subTab === id
                   ? 'bg-amber-500 text-zinc-950 border-amber-500'
