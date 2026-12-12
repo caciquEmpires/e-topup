@@ -1,10 +1,11 @@
+import {appendAudit} from './demoAudit.ts';
 import { effective } from './delegation.ts';
 import { Router, json } from 'express';
 import type { Auth } from 'firebase-admin/auth';
 import type { Firestore } from 'firebase-admin/firestore';
 import { verifiedOperator } from '../orders/readOrders.ts';
 import { type Policy, authorize, Forbidden } from './access.ts';
-import { change, renderEdition, type Workspace } from './content.ts';
+import { change, renderEdition, type Command, type Workspace } from './content.ts';
 import { inspectModules } from './extensions.ts';
 
 export function contentRouter(auth:Auth,db:Firestore,assets:ReadonlySet<string>) {
@@ -51,6 +52,7 @@ export function contentRouter(auth:Auth,db:Firestore,assets:ReadonlySet<string>)
         try { next=change(current,generation,command,{uid,version:policy.version},policy,now,assets); }
         catch (e) { if (e instanceof Forbidden) throw e; return null; }
         if (current!==next) {
+          appendAudit(db,tx,current.scope,`cms.${(command as Command).action}`,uid,'studio',next.generation);
           tx.set(root,next);
           tx.create(root.collection('audit').doc(String(next.generation)),{
             generation:next.generation,action:command.action,at:now,revision:next.draft.revision,actor:uid

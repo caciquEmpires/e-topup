@@ -1,3 +1,4 @@
+import {auditRouter} from '../../src/server/admin/auditRouter.ts';
 import {observeFixtureDelivery} from '../../src/server/orders/fixtureDelivery.ts';
 import {hexzChanges} from '../../src/server/catalog/hexzChanges.ts';
 import {hexzDemoBinding,hexzDemoRow} from './demo-hexz.ts';
@@ -7,7 +8,7 @@ import { createHmac } from 'node:crypto';
 import { recordFixtureProof } from '../../src/server/orders/fixtureProof.ts';
 import { contentRouter } from '../../src/server/admin/contentRouter.ts';
 import { campaignRouter } from '../../src/server/admin/campaignRouter.ts';
-import { assets, demoWorkspace, contentPolicy, demoAudience, demoCampaign } from './demo-content.ts';
+import { assets, demoScope, demoWorkspace, contentPolicy, demoAudience, demoCampaign } from './demo-content.ts';
 import { fixtureFinance } from '../../src/server/admin/fixtureRouter.ts';
 import { demoWallets, financePolicy } from './demo-wallets.ts';
 import assert from 'node:assert/strict';
@@ -60,6 +61,10 @@ await db.runTransaction(async tx=>{
   if (!(await tx.get(studio)).exists) tx.create(studio,demoWorkspace());
 });
 await db.collection('demoContentPolicies').doc(ids.reader).set(contentPolicy(ids.reader));
+await db.collection('demoAuditPolicies').doc(ids.reader).set({
+  uid:ids.reader,version:1,revoked:false,area:demoScope,
+  grants:['audit.read','monitoring.read'].map(action=>({action,effect:'allow',scope:demoScope}))
+});
 const demoSale=db.collection('demoCampaigns').doc('demo-sale');
 await db.runTransaction(async tx=>{
   const yes=db.collection('demoAudience').doc('demo-yes');
@@ -180,6 +185,7 @@ app.get('/api/admin/session', async (req, res) => {
     res.sendStatus(identity.email_verified && identity.uid === ids.reader ? 204 : 403);
   } catch { res.sendStatus(401); }
 });
+app.use('/api/admin/audit',auditRouter(auth,db));
 app.use('/api/admin/campaigns',campaignRouter(auth,db));
 app.use('/api/admin/studio',contentRouter(auth,db,assets));
 app.use('/api/admin/finance', fixtureFinance(auth, uid => db.runTransaction(async tx => {
@@ -317,6 +323,14 @@ if (testOnly) {
     assert.deepEqual(await get('/' + id + '?scope=other-commerce', token, 404), missing);
     assert.equal(Object.hasOwn(detail, 'customerId'), false);
 
+    const journal=origin+'/api/admin/audit/events';
+    const deniedAudit=await fetch(journal,{headers:{Authorization:'Bearer '+other}});
+    assert.equal(deniedAudit.status,403);
+    const log=await fetch(journal,{headers:{Authorization:'Bearer '+token}});
+    assert.equal(log.status,200);
+    const events=await log.json();
+    assert.equal(events.items.filter((item:{action:string})=>item.action==='receipt.read').length,1);
+    assert.doesNotMatch(JSON.stringify(events),/orders-operator|DEMO-02|customerId|demo-shipment/);
     const customers = origin + '/api/admin/customers/';
     const readCustomer = async (path: string, accessToken: string, status: number) => {
       const response = await fetch(customers + path, {

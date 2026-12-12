@@ -1,3 +1,4 @@
+import {appendAudit,area,changeRisk} from '../admin/demoAudit.ts';
 import {minor,receiptCode} from './fixtureReceipt.ts';
 import { prepareNotification } from './fixtureActions.ts';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
@@ -48,6 +49,8 @@ export async function recordFixtureProof(db:Firestore,raw:Buffer,signature:strin
         !order || order.scopeId!==e.scope || order.source!=='client' || source.get('customerId')!==e.customer ||
         order.declaredPayment!=='paid' || e.currency!==order.total?.currency || minor(order.total)!==e.amountMinor)
       throw Error('Preuve incompatible');
+    const scope={entity:snapshot.entityId,market:snapshot.marketId,region:snapshot.regionId,
+      currency:e.currency as 'USD'|'DOP'|'HTG'};
     const code=receiptCode(eventKey,e.orderId,e.version);
     if (previous.exists && issued.get('paymentKey')===paymentKey && claimed.get('provider')===e.provider &&
         source.get('proofVersion')===e.version && source.get('proofReceiptHash')===digest(code) &&
@@ -67,13 +70,18 @@ export async function recordFixtureProof(db:Firestore,raw:Buffer,signature:strin
         .filter(value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value));
       const holds=affected.map(value=>db.collection('demoRefundBlocks').doc(value));
       const blocked=await tx.getAll(...holds);
-      if (!existingConflict.exists) tx.create(conflict,{eventKey,kind:'conflict',scope:e.scope,orderId:e.orderId,orderVersion:e.version,
+      if (!existingConflict.exists&&valid(scope.region)){
+        await changeRisk(db,tx,scope,1);
+        appendAudit(db,tx,scope,'incident.open','demo-proof',fingerprint,1,e.orderId);
+      }
+      if (!existingConflict.exists) tx.create(conflict,{monitorArea:valid(scope.region)?area(scope):null,eventKey,kind:'conflict',scope:e.scope,orderId:e.orderId,orderVersion:e.version,
         currency:e.currency,status:'open',priority:'critical',version:1,recordedAt:new Date()});
       blocked.forEach((item,i)=>{ if(!item.exists) tx.create(holds[i],{reason:'conflict'}); });
       return 'review';
     }
     const at=new Date().toISOString();
     if (valid(snapshot.regionId)) {
+      appendAudit(db,tx,scope,'payment.confirmed','demo-proof',e.orderId,e.version);
       const notice=prepareNotification(code,{entity:snapshot.entityId,market:snapshot.marketId,
         region:snapshot.regionId,currency:e.currency as 'USD'|'DOP'|'HTG'},'demo-payment-v1');
       tx.create(db.collection('demoNoticeQueue').doc(notice.key),notice);

@@ -1,3 +1,4 @@
+// Include direct denials for the scoped audit projection.
 // Firestore emulator 1.22.0, JRE 21. Invoke the embedded router with the repository rules.
 // Emit a small JVM test class because the bundled runtime does not include javac.
 // No listener, network client, credentials, project configuration or administrative identity.
@@ -143,7 +144,7 @@ for(const collection of ['paymentConfig','demoReceipts','demoProofEvents','demoC
   'demoRefundBlocks','demoRefundPolicies','demoRefundEvidence','demoRefundCases','demoRefundIntents','demoRefundLedger',
   'demoFinancePolicies','ordersOperatorPolicies','ordersCommercialRegistry','demoContent',
   'demoNoticeQueue','demoProofConflicts','demoPaymentClaims','catalogOperatorPolicies','catalogFixtureSupply',
-  'demoIncidentPreferences','demoIncidentPolicies','demoIncidentEvidence','demoRoleManagers','demoRoleTargets','demoOwnerRecovery',
+  'demoIncidentPreferences','demoIncidentPolicies','demoIncidentEvidence','demoRoleManagers','demoRoleTargets','demoOwnerRecovery','demoAuditScopes','demoAuditPolicies',
   'demoCampaigns','demoAudience','demoSupplyFeeds','adminRoles','roleAuditLogs','ordersReadPartitions','ordersCommercialAudit']){
   check(collection+'/demoA',denied);
   check(collection+'/demoA',denied,true);
@@ -156,6 +157,8 @@ for(const name of ['demoContentPolicies','demoFinancePolicies','demoIncidentPoli
   check(name+'/demo-a/audit/3',denied);
   check(name+'/demo-a/audit/3',denied,true);
 }
+check('demoAuditScopes/demo-a/events/demo-event',denied);
+check('demoAuditScopes/demo-a/events/demo-event',denied,true);
 check('demoOwnerRecovery/demo-a/audit/2',denied);
 check('demoOwnerRecovery/demo-a/audit/2',denied,true);
 check('demoRefundCases/demo-a/audit/2',denied);

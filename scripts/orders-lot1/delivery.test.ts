@@ -32,11 +32,16 @@ test('Une seule tentative, deux étapes immuables, aucune écriture financière'
   await assert.rejects(observeFixtureDelivery(db,{...finish,attempt:'demo-other'}),/incompatible/);
   assert.deepEqual(await Promise.all([finish,finish,start].map(input=>observeFixtureDelivery(db,input))),
     ['recorded','replay','replay']);
-  assert.equal(rows.size,before.size+2);
+  const additions=[...rows].filter(([key])=>!before.has(key));
+  assert.deepEqual(additions.filter(([key])=>key.startsWith(path)).map(([,row])=>row.step),['in-progress','delivered']);
+  const reads=additions.filter(([key])=>key.startsWith('demoAuditScopes/'));
+  assert.deepEqual(reads.map(([,row])=>row.action),['receipt.read']);
+  assert.equal(additions.length,3);
   for(const [key,value] of before) if(key!==orderPath) assert.deepEqual(rows.get(key),value);
   rows.set(grant,{...policy,denyDocuments:['*']});
   const result=await detail();
   assert.equal(result?.receipt,null);
+  assert.equal(rows.size,before.size+3);
   assert.equal(result?.deliveryEvidence,'fixture-confirmed');
   assert.deepEqual(result?.history.map(x=>x.kind),['created','published','confirmed','processing','delivered']);
   assert.doesNotMatch(JSON.stringify(result),/demo-shipment|receiptHash|eventKey|paymentId|attempt/i);

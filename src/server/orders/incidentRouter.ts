@@ -1,3 +1,4 @@
+import {appendAudit,area,changeRisk} from '../admin/demoAudit.ts';
 import { effective } from '../admin/delegation.ts';
 import { createHash } from 'node:crypto';
 import { Router, json } from 'express';
@@ -11,7 +12,7 @@ const hash=(value:string)=>createHash('sha256').update(value).digest('hex');
 const valid=(value:unknown):value is string=>typeof value==='string' && /^[a-f0-9]{64}$/.test(value);
 type Action=Parameters<typeof transition>[2]|{type:'remind'};
 type File=Parameters<typeof transition>[0] & {
-  orderId:string; orderVersion:string; scope:string; currency:Scope['currency']; priority:'critical'; kind:'conflict';
+  monitorArea?:string|null; orderId:string; orderVersion:string; scope:string; currency:Scope['currency']; priority:'critical'; kind:'conflict';
 };
 class Conflict extends Error {}
 
@@ -84,6 +85,8 @@ export function incidentRouter(auth:Auth,db:Firestore) {
             current=transition({status:file.status,version:file.version,...(file.assignee?{assignee:file.assignee}:{})},
               req.body.version,action,scope,{uid,version:policy.version},policy,Date.now());
           } catch(error) {if(error instanceof Forbidden) throw error;throw new Conflict();}
+          if(file.monitorArea&&file.monitorArea!==area(scope)) throw new Conflict();
+          if(action.type==='resolve'&&file.monitorArea) await changeRisk(db,tx,scope,-1);
           if(action.type==='assign'){
             const notice=prepareNotification(id,scope,'demo-incident-v1');
             // Demo delay only. A due reminder cannot advance a case or authorize money movement.
@@ -94,6 +97,7 @@ export function incidentRouter(auth:Auth,db:Firestore) {
             const queued=await tx.get(reminder);
             if(queued.get('stage')==='queued') tx.update(reminder,{stage:'cancelled',processedAt:Date.now()});
           }
+          appendAudit(db,tx,scope,`incident.${action.type}`,uid,id,current.version,file.orderId);
           tx.update(record,current);
           tx.create(record.collection('audit').doc(String(current.version)),{
             action:action.type,version:current.version,actor:hash(uid),at:new Date(),status:current.status,

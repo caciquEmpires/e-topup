@@ -219,3 +219,23 @@ test('editing a coupon cannot reset a concurrent redemption or lower the limit b
     assert.equal(rows.get('promoCodes/DEMO').maxUses,4);
   } finally {f.close();}
 });
+
+import {area} from '../../src/server/admin/demoAudit.ts';
+import {demoScope} from './demo-content.ts';
+test('Une alerte pendant l’attente suspend seulement la campagne différée du périmètre',async()=>{
+  const gate={active:1,version:1,updated:Date.now(),suspended:true};
+  const path='demoAuditScopes/'+area(demoScope);
+  const f=await fixture();
+  try{
+    f.during(()=>f.store.set(path,gate));
+    assert.equal((await f.defer()).status,409);
+    assert.equal(f.store.get(f.sale).simulated,0);
+    assert.equal(f.store.get(f.yes).settings.remaining,1);
+    assert.equal((await f.send()).status,200);
+  }finally{f.close();}
+  const g=await fixture();
+  try{
+    g.store.set('demoAuditScopes/'+area({...demoScope,currency:'HTG'}),gate);
+    assert.equal((await g.defer()).status,200);
+  }finally{g.close();}
+});

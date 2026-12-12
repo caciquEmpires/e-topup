@@ -95,7 +95,8 @@ test('Express CMS uses current server grants, compare-and-set and minimal audit 
     assert.equal((await call(2,{action:'publish'})).status,403);
     policy.revoked=true;
     assert.equal((await call(2,{action:'toggle',id:'storefront',enabled:false})).status,403);
-    assert.equal(log.length,2);
+    assert.equal(log.length,4);
+    assert.equal(log.filter(x=>Object.hasOwn(x as object,'correlation')).length,2);
     assert.doesNotMatch(JSON.stringify(log),/fixture|title|Accueil/);
   } finally {server.close(()=>{});}
 });

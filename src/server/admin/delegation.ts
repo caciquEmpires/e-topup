@@ -1,3 +1,4 @@
+import {appendAudit} from './demoAudit.ts';
 import { createHash } from 'node:crypto';
 import { Router,json } from 'express';
 import type { Auth } from 'firebase-admin/auth';
@@ -83,6 +84,7 @@ export function delegationRouter(auth:Auth,db:Firestore) {
             {uid:target,version},right,scope,now);
         }
         const next=version+1;
+        appendAudit(db,tx,scope,operation==='grant'?'role.grant':'role.revoke',uid,role+'/'+target,next);
         tx.update(recipient,{version:next,delegation:operation==='grant'?binding:null});
         tx.create(recipient.collection('audit').doc(String(next)),{
           action:operation,role,actor:subject(uid),subject:subject(target),version:next,at:now,

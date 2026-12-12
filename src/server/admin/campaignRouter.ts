@@ -1,3 +1,4 @@
+import {partition,risk} from './demoAudit.ts';
 import {createHash} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {Router,json} from 'express';
@@ -62,6 +63,10 @@ export function campaignRouter(auth:Auth,db:Firestore,clock={now:Date.now, wait:
         const {scope,promo,simulated,suppressed}=campaign;
         if (!counter(simulated)||!counter(suppressed)) return null;
         if (stats) return {mode:'fixture',simulated,suppressed};
+        if(deferred){
+          const [monitor]=await tx.getAll(partition(db,scope));
+          if(risk(monitor.data())?.suspended) return null;
+        }
         const contact=db.collection('demoAudience').doc(target);
         const event=root.collection('events').doc(hash(target));
         const [audience,prior]=await tx.getAll(contact,event);

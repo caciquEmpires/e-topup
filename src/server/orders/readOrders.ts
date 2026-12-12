@@ -1,3 +1,5 @@
+import {appendAudit} from '../admin/demoAudit.ts';
+import type {Scope} from '../admin/access.ts';
 import { deliveryLog, validAttempt } from './fixtureDelivery.ts';
 import {minor,receiptCode} from './fixtureReceipt.ts';
 import { createHash, randomUUID } from 'node:crypto';
@@ -324,6 +326,7 @@ export function createOrdersStore(db: Firestore) {
       if (publishedAt) history.push({ kind: 'published', at: publishedAt });
       const confirmedAt = isoDate(order.get('confirmedAt'));
       let verified = false;
+      let auditScope:Scope|undefined;
       if (validId(version) && row.declaredPayment === 'paid' && row.source === 'client') {
         const link = await transaction.get(db.collection(collection.registry).doc(id));
         if (link.get('state') !== 'verified' || link.get('verified') !== true ||
@@ -334,6 +337,8 @@ export function createOrdersStore(db: Firestore) {
         const amount = minor(total);
         verified = !!confirmedAt && !!total && !!amount && amount !== '0' &&
           order.get('confirmedMinor') === amount && order.get('confirmedCurrency') === total.currency;
+        if (verified && total && validId(link.get('regionId'))) auditScope={entity:link.get('entityId'),
+          market:link.get('marketId'),region:link.get('regionId'),currency:total.currency as Scope['currency']};
         if (verified && confirmedAt) history.push({ kind: 'confirmed', at: confirmedAt });
       }
       let deliveryEvidence = row.source === 'client' && order.get('deliveryVersion') === undefined ? 'declared' : 'unknown';
@@ -358,7 +363,7 @@ export function createOrdersStore(db: Firestore) {
       }
       history.sort((a,b) => a.at.localeCompare(b.at));
       let receipt = null;
-      if (verified && Array.isArray(policy.documents) && Array.isArray(policy.denyDocuments) &&
+      if (verified && auditScope && Array.isArray(policy.documents) && Array.isArray(policy.denyDocuments) &&
           policy.documents.includes(scopeId) && !policy.denyDocuments.includes('*') && !policy.denyDocuments.includes(scopeId)) {
         const issue = await transaction.get(db.collection('demoReceipts').doc(id));
         const total = money(row.total);
@@ -369,12 +374,13 @@ export function createOrdersStore(db: Firestore) {
             validOrderId(eventKey) && issue.get('code') === receiptCode(eventKey, id, version) &&
             issue.get('scope') === scopeId && issue.get('version') === version &&
             issue.get('kind') === 'demo-non-fiscal' && validOrderId(issue.get('code'))) {
+          appendAudit(db,transaction,auditScope,'receipt.read',uid,id,version);
           receipt = { code: issue.get('code'), issuedAt: issue.get('at'), kind: 'demo-non-fiscal', total };
         }
       }
       return { ...publicRow(id, row), history, deliveryEvidence, paymentEvidence: verified ? 'fixture-confirmed' : 'unverified',
         finance: finance ? { cost: null } : undefined, receipt };
-    }, { readOnly: true });
+    });
   }
 
   async function customerHistory(

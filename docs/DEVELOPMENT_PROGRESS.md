@@ -1,10 +1,10 @@
 # Progression E-TOPUP Development Mode 2.0
 
-**66,7 % · 16 jalons validés sur 24**
+**70,8 % · 17 jalons validés sur 24**
 
 Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point lorsque son critère est utilisable et vérifié en environnement isolé. Les travaux conçus, développés ou intégrés sans validation restent à zéro. Les simulations sont signalées. La livraison production constitue une décision ultérieure distincte.
 
-**En cours · 7 jalons**. F1–F4, M2–M3 et A2. A4 reste planifié.
+**En cours · 6 jalons**. F1–F4 et M2–M3. A4 reste planifié.
 
 | Phase | Jalons et critère principal | État |
 | --- | --- | --- |
@@ -29,7 +29,7 @@ Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point 
 | 4 · Extensions | E3 Coupons, promotions et campagnes | **Validé sur fixtures**. Campagne, création et édition du coupon, remise fixe ou proportionnelle, commande portefeuille, rejeu et dernière utilisation concurrente. |
 | 4 · Extensions | E4 Notifications, automatisations et statistiques marketing | **Validé sur fixtures**. Notifications localisées, simulation différée sous session active, consentement, quota, déduplication et compteurs privés. |
 | 5 · Administration | A1 Rôles, permissions et périmètres multi-modules | **Validé sur fixtures**. Trois rôles temporaires sous Auth et Firestore locaux avec second facteur simulé, changement de périmètre et révocation. Reprise du compte synthétique après interruption avec conservation des refus. |
-| 5 · Administration | A2 Journal d’audit, incidents et surveillance | Incidents liés aux conflits de preuve, contrôle des transitions et journal transactionnel. Consolider les vues de surveillance. |
+| 5 · Administration | A2 Journal d’audit, incidents et surveillance | **Validé sur fixtures**. Journal transverse paginé, consultation des reçus, suivi des incidents et reprise explicite des campagnes différées sur API locale. |
 | 5 · Administration | A3 Sauvegarde, restauration et diagnostic | **Validé sur fixtures**. Restauration Git indépendante et aller-retour chiffré des versions CMS et de trois relevés synthétiques, diagnostic comparé. |
 | 5 · Administration | A4 Recette générale et version candidate | Après intégration complète, correction et audit général. |
 
@@ -212,3 +212,11 @@ Le lanceur interactif a été exercé sans décision, avec rejet motivé et avec
 Base `12d7235a78c753df1438b25e0c8a7fc7dfc4edb4`. Sous Auth Emulator et Firestore Emulator, deux attributions simultanées pour chacun des trois rôles produisent une réussite et un conflit. Les accès à l’atelier, aux incidents et au rapprochement restent cloisonnés. Changement de marché, révocation et lecture REST directe des journaux vérifiés.
 
 Un second processus reprend la décision à deux signatures enregistrée dans Firestore. Une seule reprise concurrente aboutit. L’ancien jeton est rejeté et une nouvelle authentification restitue l’aperçu et les statistiques, sans lever le refus de publication. Aucune clé durable ni route de secours. Recette A1 sur fixtures, soit 16/24. TypeScript, lint des règles, 175 tests, 179 contrôles Firestore et build Vite/PWA réussis. L’avertissement D-02 subsiste. Voir IAM-01.
+
+## 12 décembre 2026 — A2, journal et surveillance par périmètre
+
+Base `e5a4c444d03da98f566200c83a1baa7211761abb`. Les nouvelles traces de paiement, consultation de reçu, incident, délégation, CMS et reprise sont créées avec l’opération dans la même transaction. La projection masque les références. Les anciens journaux restent en place. Aucun transfert rétroactif.
+
+Sur Auth et Firestore locaux, la recette a lu 31 événements en deux pages de 25 et 6, sans exposer la devise voisine. Elle vérifie les refus directs, la révocation et le rejet des curseurs altérés ou réutilisés hors contexte. Un conflit répété ouvre un seul incident. Sa résolution ne relance pas la campagne. Deux reprises simultanées après contrôle donnent une réussite et un conflit. La suspension pendant l’attente et le maintien de la simulation manuelle sont vérifiés sur double. Aucun remboursement déclenché.
+
+17/24 en environnement isolé. TypeScript, lint des règles, 179 tests applicatifs, 185 contrôles Firestore et build Vite/PWA réussis. D-02 reste ouvert. La recette globale et l’audit de la version candidate restent à faire.
