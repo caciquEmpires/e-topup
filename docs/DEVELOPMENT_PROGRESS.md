@@ -274,3 +274,9 @@ verify-local réussit TypeScript, lint, 190 tests, 185 contrôles des règles or
 Départ develop cbc6ba55dd885f780210205283eb1beeff046393. O-07 avance jusqu’à l’écriture. La recherche serveur limitée au propriétaire et à la clé exacte ne requiert plus la lecture directe d’un document absent. Le reçu existant reste contrôlé dans la transaction. O-08 ajoute les contrôles de quantité entière, de prix confirmé, de devise, de propriétaire et de précision du solde.
 
 verify-local sous Node 22.24.0 et Firestore Emulator 1.22.0 réussit TypeScript, lint, 192 tests, 185 contrôles originaux et 48 contrôles avec opérateur fictif. Build Vite/PWA réussi. En USD, DOP et HTG, les deux scénarios checkout rejettent les entrées invalides mais renvoient le code 2 sur l’écriture valide à cause de la limite de 1 000 expressions, sans mutation partielle. Les reçus préchargés restent accessibles au seul acheteur testé. Le scénario profiles renvoie 2 et profiles-trial réussit. A4 reste ouvert à 23/24. Règles inchangées.
+
+### 12 décembre 2026 — A4, découverte des sessions et vérification manuelle
+
+Départ develop 6888f7e8a5ba972b29292dfebc721da773def3a8. STR-01 est intégré aux deux lectures administratives Stripe. Au plus trois pages de 40 sessions et 40 tentatives de création par actualisation. Les identifiants de session, de transaction et de paiement servent au dédoublonnage. Deux achats distincts du même invité restent séparés. Une vérification ne peut plus utiliser une transaction reconstruite dont la sauvegarde n’est pas confirmée.
+
+Neuf tests Stripe sur doubles réussis. verify-local réussit TypeScript, lint, 193 tests, 185 contrôles des règles originales et 48 contrôles avec opérateur fictif. Build Vite/PWA réussi. Le premier achat sur émulateur renvoie toujours le code 2 en USD, DOP et HTG à la limite des 1 000 expressions, sans mutation partielle. Aucun appel fournisseur réel. A4 reste ouvert à 23/24.

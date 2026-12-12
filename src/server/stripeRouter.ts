@@ -238,7 +238,11 @@ function reconstructTxFromStripeSession(
   }
 
   const flow = rawFlow as StripeTransactionFlow;
-  const txId = (meta.etpTxId || session.client_reference_id || `stses-${session.id}`).slice(0, 120);
+  const txId = meta.etpTxId || session.client_reference_id || `stses-${session.id}`;
+  // Do not let storage normalization merge unrelated transaction identifiers.
+  if (!/^[a-zA-Z0-9_-]{1,120}$/.test(txId) || !session.id ||
+      typeof session.livemode !== 'boolean' ||
+      (meta.etpMode && meta.etpMode !== (session.livemode ? 'live' : 'test'))) return null;
   const internalRef = (meta.etpRef || buildInternalStripeRef(flow, txId)).slice(0, 64);
   const cur: WalletCurrency = WALLET_CURRENCIES.includes(meta.etpCur as WalletCurrency)
     ? (meta.etpCur as WalletCurrency)
@@ -1656,37 +1660,52 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
     secretKey: string
   ): Promise<StripeTransaction[]> {
     if (!deps.txStore) return [];
-    const existingList = await deps.txStore.listStripeTransactionsAdmin(adminToken, 80);
-    const seenSessionIds = new Set(existingList.map((t) => t.stripeSessionId).filter(Boolean));
-    const seenTxIds = new Set(existingList.map((t) => t.id));
+    const store = deps.txStore;
+    const readCurrent = async () => (await store.listStripeTransactionsAdmin(adminToken, 80))
+      .filter(tx => tx.stripeMode === runtimeMode && tx.livemode === (runtimeMode === 'live'));
+    const existingList = await readCurrent();
+    if (!secretKey) return existingList;
 
-    if (secretKey) {
-      try {
-        const stripe = factory(secretKey);
-        const sessions = await stripe.checkout.sessions.list({
+    const sessions = new Set(existingList.map(tx => tx.stripeSessionId));
+    const transactions = new Set(existingList.map(tx => tx.id));
+    const intents = new Set(existingList.map(tx => tx.stripePaymentIntentId).filter(Boolean));
+    const cursors = new Set<string>();
+    let cursor: string | undefined;
+    let attempts = 0;
+    try {
+      const stripe = factory(secretKey);
+      // A refresh scans at most three pages and retains the historical write ceiling.
+      for (let page = 0; page < 3 && attempts < 40; page++) {
+        const batch: Stripe.ApiList<Stripe.Checkout.Session> = await stripe.checkout.sessions.list({
           limit: 40,
           expand: ['data.payment_intent'],
+          ...(cursor ? { starting_after: cursor } : {}),
         });
-        for (const sess of sessions.data) {
-          const rebuilt = reconstructTxFromStripeSession(sess);
+        if (!batch.data.length || batch.data.length > 40) break;
+        for (const session of batch.data) {
+          if (sessions.has(session.id) || session.livemode !== (runtimeMode === 'live')) continue;
+          const rebuilt = reconstructTxFromStripeSession(session);
           if (!rebuilt) continue;
-          // Only surface sessions belonging to active runtime mode (strict isolation)
-          if (rebuilt.tx.stripeMode !== runtimeMode) continue;
-          if (!seenTxIds.has(rebuilt.txId) && !seenSessionIds.has(sess.id)) {
-            await deps.txStore
-              .upsertDiscoveredSessionAdmin(rebuilt.txId, rebuilt.tx, adminToken)
-              .catch(() => false);
-            seenTxIds.add(rebuilt.txId);
-            seenSessionIds.add(sess.id);
-          }
+          const { txId, tx } = rebuilt;
+          const intent = tx.stripePaymentIntentId;
+          // Remember the session even when the same payment was already imported.
+          sessions.add(session.id);
+          if (transactions.has(txId) || (intent && intents.has(intent))) continue;
+          transactions.add(txId);
+          if (intent) intents.add(intent);
+          attempts++;
+          await store.upsertDiscoveredSessionAdmin(txId, tx, adminToken).catch(() => false);
+          if (attempts === 40) break;
         }
-        return await deps.txStore.listStripeTransactionsAdmin(adminToken, 80);
-      } catch {
-        return existingList;
+        const last = batch.data[batch.data.length - 1].id;
+        if (!batch.has_more || !last || cursors.has(last)) break;
+        cursors.add(last);
+        cursor = last;
       }
+    } catch {
+      // A later page can fail after earlier sessions were persisted.
     }
-
-    return existingList;
+    return attempts ? readCurrent().catch(() => existingList) : existingList;
   }
 
   router.get(
@@ -1707,7 +1726,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           transactions = await syncAndListAdminTransactions(
             adminToken,
             runtime.mode,
-            (env.secretKey || '').trim()
+            runtime.modeValid ? (env.secretKey || '').trim() : ''
           );
         } else if (deps.store && status.adminFirestoreReady) {
           [config, recentDeposits] = await Promise.all([
@@ -1760,7 +1779,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
         const transactions = await syncAndListAdminTransactions(
           req.adminToken,
           runtime.mode,
-          (env.secretKey || '').trim()
+          runtime.modeValid ? (env.secretKey || '').trim() : ''
         );
         res.json({ transactions, mode: runtime.mode });
       } catch (err) {
@@ -1843,7 +1862,16 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
       let sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
 
       try {
+        if (txId && !/^[a-zA-Z0-9_-]{1,120}$/.test(txId)) {
+          res.status(400).json({ error: 'Identifiant de transaction invalide.' });
+          return;
+        }
         let tx = txId ? await deps.txStore.getStripeTransaction(txId, req.adminToken) : null;
+        if (tx && (tx.stripeMode !== runtime.mode || tx.livemode !== (runtime.mode === 'live') ||
+            (sessionId && tx.stripeSessionId !== sessionId))) {
+          res.status(409).json({ error: 'Cette session ne correspond pas à la transaction.' });
+          return;
+        }
         if (!sessionId && tx?.stripeSessionId) {
           sessionId = tx.stripeSessionId;
         }
@@ -1860,26 +1888,31 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           ],
         });
 
+        if (session.id !== sessionId || session.livemode !== (runtime.mode === 'live') ||
+            (session.metadata?.etpMode && session.metadata.etpMode !== runtime.mode)) {
+          res.status(409).json({ error: 'Session incompatible avec le mode actif.' });
+          return;
+        }
         if (!tx) {
           const rebuilt = reconstructTxFromStripeSession(session);
-          if (!rebuilt) {
+          if (!rebuilt || (txId && txId !== rebuilt.txId)) {
             res.status(404).json({ error: 'Transaction e-Topup introuvable pour cette session.' });
             return;
           }
-          await deps.txStore.upsertDiscoveredSessionAdmin(
-            rebuilt.txId,
-            rebuilt.tx,
-            req.adminToken
-          );
+          await deps.txStore.upsertDiscoveredSessionAdmin(rebuilt.txId, rebuilt.tx, req.adminToken);
           tx = await deps.txStore.getStripeTransaction(rebuilt.txId, req.adminToken);
           if (!tx) {
-            tx = {
-              ...rebuilt.tx,
-              id: rebuilt.txId,
-              createdAtIso: new Date().toISOString(),
-              updatedAtIso: new Date().toISOString(),
-            };
+            res.status(503).json({ error: 'Enregistrement de la session non confirmé.' });
+            return;
           }
+        }
+        const intentId = typeof session.payment_intent === 'string'
+          ? session.payment_intent : session.payment_intent?.id;
+        if ((tx.stripePaymentIntentId && tx.stripePaymentIntentId !== intentId) ||
+            tx.stripeSessionId !== session.id || tx.stripeMode !== runtime.mode ||
+            tx.livemode !== session.livemode || (session.metadata?.etpTxId && session.metadata.etpTxId !== tx.id)) {
+          res.status(409).json({ error: 'Cette session ne correspond pas à la transaction.' });
+          return;
         }
 
         if (tx.status === 'APPROUVE' || tx.status === 'REJETE') {

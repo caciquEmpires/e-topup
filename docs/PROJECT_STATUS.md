@@ -53,3 +53,5 @@ Le 12 décembre 2026, D-02 est résolu en isolation et PWA-01 vérifié sous Chr
 Le 12 décembre 2026, le contrôle de reprise sans coupon est intégré. Les essais SDK distinguent une commande préchargée, dont le reçu est récupérable, et un premier achat bloqué dès la lecture du document absent. O-07, PROF-01 et LOY-01 empêchent de déclarer la candidate prête. Les résultats de la variante temporaire ne valent pas validation des règles du dépôt.
 
 Le 12 décembre 2026, la recherche du premier achat franchit le contrôle de lecture en isolation. O-07 reste bloqué à l’écriture des documents liés. La variante fidélité seule ne résout pas le premier achat. Les refus de prix, quantité, solde et accès croisé sont vérifiés avant écriture. Candidate en attente.
+
+Le 12 décembre 2026, STR-01 est vérifié sur données fictives. Le parcours manuel reste obligatoire. La découverte parcourt une fenêtre bornée et conserve les résultats déjà enregistrés en cas de panne d’une page suivante. Les blocages Firestore O-07, PROF-01 et LOY-01 restent ouverts.

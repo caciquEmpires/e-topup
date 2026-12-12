@@ -286,3 +286,15 @@ Les profils fictifs couvrent préférences, activation et retrait du PIN, rattac
 Les deux scénarios checkout comparent les règles originales et la variante fidélité. Ils confirment que la lecture directe de la commande absente reste interdite. Le service interroge le serveur sur le propriétaire et deux bornes inclusives identiques sur l’identifiant, avec une limite de un. Deux identifiants voisins sont préchargés. Une commande trouvée est relue dans la transaction avant de restituer le reçu. La requête de recherche est extérieure à l’instantané transactionnel et s’exécute à chaque tentative. Les protections contre un second débit reposent aussi sur le journal immuable, la vérification de l’absence de commande par les règles et la transaction du portefeuille.
 
 Les tests vérifient les refus pour un autre compte, une quantité fractionnaire, un prix périmé et un solde insuffisant. Le panier valide de 2 unités sur un solde de 9 atteint ensuite l’écriture. Le code 2 signale la limite des 1 000 expressions après contrôle du profil et du portefeuille inchangés et de l’absence de commande, de débit et de notification. Ce résultat ne valide pas l’achat. Aucun appel de livraison. La concurrence est couverte sur doubles dans campaign.test.ts. Les index physiques et la concurrence sur un achat abouti restent à vérifier.
+
+### STR-01 — découverte administrative et vérification manuelle
+
+Sous Node 22, depuis la racine, sans clé réelle. Le client Stripe et le stockage sont des doubles en mémoire.
+
+```sh
+node -r ./scripts/orders-lot1/loopback-only.cjs -r ./scripts/orders-lot1/http-memory.cjs --import tsx --test src/utils/stripeTopup.test.ts
+```
+
+Le test de découverte exerce les routes transactions et overview. Il couvre le refus sans autorisation, la lecture au-delà de la quarantième session, le curseur répété, la page vide, une interruption après import partiel et les plafonds de trois pages et de 40 tentatives d’écriture. La liste initiale du stockage porte sur 80 transactions avant filtrage par mode. Les identifiants de paiement vides ne servent pas au dédoublonnage. L’adresse de l’invité ne sert jamais de clé de rapprochement. La protection persistante contre l’écrasement repose sur la précondition de création du document. Aucun historique complet ni unicité globale des paiements entre plusieurs actualisations ne sont démontrés.
+
+La vérification manuelle refuse une référence mal formée, un mode ou une session incompatibles, une intention de paiement différente et une sauvegarde non confirmée. Le test vérifie qu’aucune commande ni écriture de crédit n’est produite par la découverte.

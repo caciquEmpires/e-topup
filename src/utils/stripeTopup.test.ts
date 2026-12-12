@@ -1525,3 +1525,105 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
   }
 });
 
+
+test('admin discovery bounds pages and writes, deduplicates guests and rejects unrelated verification', async () => {
+  const store = new InMemoryStripeCheckoutStore();
+  const guest = (id: string, txId = id, intent = 'pi_' + id) => ({
+    id, livemode: false, amount_total: 1200, currency: 'usd', payment_intent: intent,
+    status: 'complete', payment_status: 'paid',
+    metadata: { etpFlow: 'guest_product', etpUid: 'guest', etpMode: 'test', etpTxId: txId },
+  });
+  type Session = ReturnType<typeof guest>;
+  const calls: Array<{ limit: number; starting_after?: string }> = [];
+  let pages: Array<Session[] | Error> = [];
+  let selected = guest('first');
+  let mode = 'test';
+  let authorized = false;
+  const app = express();
+  app.use(express.json());
+  app.use(createStripeApiRouter({
+    txStore: store,
+    getEnv: () => ({ stripeMode: mode, secretKey: 'sk_test_mock_123456' }),
+    requireVerifiedUser: (_req, res) => { res.sendStatus(403); },
+    requireVerifiedAdmin: (req: StripeAuthenticatedRequest, res, next) => {
+      if (!authorized) { res.sendStatus(403); return; }
+      req.adminToken = 'fixture';
+      next();
+    },
+    stripeClientFactory: () => ({ checkout: { sessions: {
+      list: async (args: typeof calls[number]) => {
+        calls.push(args);
+        const data = pages.shift();
+        if (!data || data instanceof Error) throw Error('Page unavailable');
+        return { data, has_more: true };
+      },
+      retrieve: async () => selected,
+    } } }) as unknown as Stripe,
+  }));
+  const server = http.createServer(app);
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const root = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/admin/stripe/';
+  const refresh = async (route = 'transactions') => {
+    calls.length = 0;
+    const response = await fetch(root + route);
+    assert.equal(response.status, 200);
+    return ((await response.json()) as { transactions: StripeTransaction[] }).transactions;
+  };
+  const verify = (body: Record<string, string>) => fetch(root + 'verify-session', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  try {
+    assert.equal((await fetch(root + 'transactions')).status, 403);
+    assert.equal(calls.length, 0);
+    authorized = true;
+    pages = [
+      [guest('first'), ...Array.from({length: 39}, (_, i) => ({ ...guest('foreign' + i), livemode: true }))],
+      [guest('first', 'different'), guest('second', 'first'), guest('third', 'third', 'pi_first'),
+        guest('bad', 'invalid/path'), guest('distinct')],
+      [guest('last')], [guest('outside')],
+    ];
+    const imported = await refresh();
+    assert.deepEqual(calls.map(c => c.starting_after), [undefined, 'foreign38', 'distinct']);
+    assert.ok(calls.every(c => c.limit === 40));
+    assert.deepEqual(imported.map(tx => tx.id), ['first', 'distinct', 'last']);
+    assert.ok(imported.every(tx => tx.isGuest && tx.status === 'EN_ATTENTE_VERIF'));
+    const original = structuredClone(store.transactions.get('first'));
+    pages = [[guest('first'), guest('again', 'other', 'pi_first')], [guest('again')], [guest('outside')]];
+    await refresh('overview');
+    assert.equal(calls.length, 2);
+    assert.equal(store.transactions.size, 3);
+    pages = [[guest('partial')], Error('offline')];
+    assert.ok((await refresh()).some(tx => tx.id === 'partial'));
+    assert.equal(calls.length, 2);
+    pages = [[]];
+    await refresh();
+    assert.equal(calls.length, 1);
+    pages = [Array.from({length: 40}, (_, i) => guest('batch' + i)), [guest('outside')]];
+    await refresh();
+    assert.equal(calls.length, 1);
+    assert.equal(store.transactions.size, 44);
+    assert.equal(store.transactions.has('outside'), false);
+
+    assert.equal((await verify({txId: 'bad/path', sessionId: 'first'})).status, 400);
+    selected = guest('first', 'first', 'pi_different');
+    assert.equal((await verify({txId: 'first'})).status, 409);
+    selected = guest('unrelated', 'first');
+    assert.equal((await verify({txId: 'first', sessionId: selected.id})).status, 409);
+    assert.equal((await verify({sessionId: selected.id})).status, 409);
+    selected = { ...guest('wrongmode'), livemode: true };
+    assert.equal((await verify({sessionId: selected.id})).status, 409);
+    assert.equal(store.transactions.has('wrongmode'), false);
+    assert.deepEqual(store.transactions.get('first'), original);
+    selected = guest('not-saved');
+    store.upsertDiscoveredSessionAdmin = async () => false;
+    assert.equal((await verify({sessionId: selected.id})).status, 503);
+    assert.equal(store.transactions.has('not-saved'), false);
+    mode = 'live'; // Deliberate mismatch with the fixture key. No provider request.
+    assert.deepEqual(await refresh(), []);
+    assert.equal(calls.length, 0);
+    assert.equal(store.liveOrders.length, 0);
+    assert.equal(store.liveWalletCredits.length, 0);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
