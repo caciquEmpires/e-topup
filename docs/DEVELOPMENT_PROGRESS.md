@@ -1,10 +1,10 @@
 # Progression E-TOPUP Development Mode 2.0
 
-**50 % · 12 jalons validés sur 24**
+**54,2 % · 13 jalons validés sur 24**
 
 Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point lorsque son critère est utilisable et vérifié en environnement isolé. Les travaux conçus, développés ou intégrés sans validation restent à zéro. Les simulations sont signalées. La livraison production constitue une décision ultérieure distincte.
 
-**En cours · 11 jalons**. F1–F4, C2–C3, M2–M3, E2 et A1–A2. A4 reste planifié.
+**En cours · 10 jalons**. F1–F4, C2–C3, M2–M3 et A1–A2. A4 reste planifié.
 
 | Phase | Jalons et critère principal | État |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point 
 | 3 · CMS | M3 Médias, bannières et thèmes de boutique | Thèmes clair et sombre et bannière locale en liste autorisée. Bibliothèque de médias et conformité visuelle à poursuivre. |
 | 3 · CMS | M4 Aperçu, brouillon, version et publication contrôlée | **Validé sur fixtures**. Aperçu local, publication par droit distinct, historique immuable et restauration en brouillon. |
 | 4 · Extensions | E1 Gestionnaire de modules et d’extensions | **Validé sur fixtures**. Registre, dépendances, activation, conservation et raccordement CMS, campagnes et statistiques vérifiés sur API. |
-| 4 · Extensions | E2 Stripe et PayPal sur doubles, autres connecteurs configurables | Stripe testé en mémoire. Preuves Stripe et PayPal simulées avec contrat interne. Les protocoles réels et les connecteurs configurables restent distincts. |
+| 4 · Extensions | E2 Stripe et PayPal sur doubles, autres connecteurs configurables | **Validé sur fixtures**. Quatre sources synthétiques, paramètres bornés, contrôle des preuves et du reçu. Aucun protocole marchand actif. |
 | 4 · Extensions | E3 Coupons, promotions et campagnes | **Validé sur fixtures**. Campagne, création et édition du coupon, remise fixe ou proportionnelle, commande portefeuille, rejeu et dernière utilisation concurrente. |
 | 4 · Extensions | E4 Notifications, automatisations et statistiques marketing | **Validé sur fixtures**. Notifications localisées, simulation différée sous session active, consentement, quota, déduplication et compteurs privés. |
 | 5 · Administration | A1 Rôles, permissions et périmètres multi-modules | Délégation de trois rôles bornés avec authentification récente, second facteur et réévaluation des droits. Récupération propriétaire à tester. |
@@ -174,3 +174,9 @@ Départ develop `28e25cd86909b3067d5a649ca2cfc03ec89ce70f`. La file de confirmat
 Départ develop `399e7b49aa94187641b6e994ccd27f19738b013c`. La simulation de campagne fournit le code et le détail du montant à une cible éligible. Le lanceur coupon-local.ts réutilise la sauvegarde administrative et la transaction historique sur double. Pour 12,50 USD fictifs, la remise vaut 1,25 et le débit unique 11,25. Le rejeu restitue le même numéro de reçu. La livraison reste en attente.
 
 Les tests vérifient aussi la dernière utilisation concurrente, les changements de remise au centième, l’expiration invalide, le refus des rejeux divergents et la conservation du compteur pendant une édition. 153 tests applicatifs, 147 contrôles du moteur Firestore, TypeScript, lint des règles et build Vite/PWA réussis. L’écriture privilégiée et le parcours navigateur restent à recetter séparément. Aucun changement de règles.
+
+## 12 décembre 2026 — E2 validé sur doubles
+
+Départ develop `ea881102d1af11080b89dd0e09b35a772e87b732`. Trois critères exercés en isolation. Stripe conserve sa suite HTTP en mémoire et son scénario de confirmation. Le double PayPal exige une capture finale complète. Les doubles mobile et bancaire acceptent une configuration par périmètre, devise, état et plafond. Les formats et signatures de ces quatre sources sont des conventions de simulation. Le lanceur local ne charge aucun compte, ne crédite aucun portefeuille et ne livre aucune commande.
+
+Les tests couvrent le refus des réponses incomplètes et hors périmètre, les signatures croisées, une seule confirmation concurrente, les conflits entre sources et le masquage du reçu incohérent. 158 tests applicatifs, 147 contrôles Firestore indépendants, TypeScript, lint des règles et build Vite/PWA réussis. Les preuves de paiement sont exercées sur double transactionnel. C2 reste ouvert pour l’historique et le raccordement du reçu à la fiche.

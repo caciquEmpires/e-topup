@@ -1,54 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes, createHmac } from 'node:crypto';
-import type { Firestore } from 'firebase-admin/firestore';
-import { recordFixtureProof, type FixtureEvent } from '../../src/server/orders/fixtureProof.ts';
-import { createOrdersStore } from '../../src/server/orders/readOrders.ts';
-
-const event:FixtureEvent={mode:'test',orderId:'a'.repeat(64),version:'v1',scope:'demo',customer:'c1',
-  provider:'stripe-double',paymentId:'p1',eventId:'e1',currency:'USD',amountMinor:'1200',result:'captured',checkout:'ctx'};
-const orderPath='ordersReadPartitions/demo/rows/'+event.orderId;
-const grant='ordersOperatorPolicies/reader';
-const policy={version:'v1',read:['demo'],denyScopes:[],denyOrders:[],denyFinanceScopes:[],finance:[],
-  documents:['demo'],denyDocuments:[]};
-
-function fixture(){
-  const key=randomBytes(32);
-  const rows=new Map<string,Record<string,unknown>>([
-    ['ordersCommercialRegistry/'+event.orderId,{state:'verified',verified:true,kind:'server-checkout',source:'client',
-      entityId:'entity',marketId:'market',regionId:'global',version:'v1',scopeId:'demo',customerId:'c1',evidenceId:'ctx'}],
-    [orderPath,{scopeId:'demo',source:'client',customerId:'c1',declaredPayment:'paid',total:{amount:'12.00',currency:'USD'}}],
-    [grant,policy]
-  ]);
-  type Ref={path:string;doc:(s:string)=>Ref;collection:(s:string)=>Ref};
-  const ref=(path:string):Ref=>{
-    const child=(s:string)=>ref(path+'/'+s);return {path,collection:child,doc:child};
-  };
-
-  let tail=Promise.resolve();
-  function transaction(){
-    const staged=structuredClone(rows);
-    function read(r:Ref){
-      const d=staged.get(r.path);
-      return {exists:!!d,data:()=>d,get:(k:string)=>d?.[k]};
-    }
-    return {get:async(r:Ref)=>read(r),getAll:async(...refs:Ref[])=>refs.map(read),
-      create(r:Ref,d:Record<string,unknown>){assert.ok(!staged.has(r.path));staged.set(r.path,d);},
-      update(r:Ref,d:Record<string,unknown>){assert.ok(staged.has(r.path));staged.set(r.path,{...staged.get(r.path),...d});},
-      commit(){for(const [k,v] of staged)rows.set(k,v);}};
-  }
-  const db={collection:ref,runTransaction:(work:(tx:ReturnType<typeof transaction>)=>Promise<unknown>)=>{
-    const result=tail.then(async()=>{const tx=transaction();const value=await work(tx);tx.commit();return value;});
-    tail=result.then(()=>{},()=>{});
-    return result;
-  }} as unknown as Firestore;
-  const send=(changes:Record<string,unknown>={},bad=false)=>{
-    const raw=Buffer.from(JSON.stringify({...event,...changes}));
-    const signature=createHmac('sha256',bad?randomBytes(32):key).update(raw).digest('hex');
-    return recordFixtureProof(db,raw,signature,key);
-  };
-  return {db,rows,send,detail:()=>createOrdersStore(db).detail('reader','demo',event.orderId)};
-}
+import {fixture,event,orderPath,grant,policy} from './proof-fixture.ts';
 test('signed proof rejects live, OCR and all mismatched bindings without writes',async()=>{
   const {rows,send,detail}=fixture();
   const before=structuredClone(rows);

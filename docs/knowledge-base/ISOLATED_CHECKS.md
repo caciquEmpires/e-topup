@@ -118,3 +118,19 @@ Sous Node 22, exécuter `node --import tsx scripts/orders-lot1/coupon-local.ts` 
 Le corps de createClientOrderAtomic relit le coupon et débite le portefeuille synthétique. Le catalogue et le profil sont déjà normalisés. Le résultat attendu pour DEMO est une remise de 1,25 USD, un total de 11,25 et un solde final de 38,75. La deuxième tentative conserve une utilisation. Les tests de campaign.test.ts rejouent aussi le dernier usage avec deux références différentes.
 
 Les vérifications directes de promoCodes dans embedded-rules.mjs portent sur les lectures anonymes, non vérifiées et vérifiées, le refus de création par un client et l’annulation du lot mixte. Aucune preuve d’achat complet sous règles ni de synchronisation en production.
+
+### Connecteurs de paiement simulés E2
+
+Sous Node 22, depuis la racine, utiliser chaque fois une nouvelle commande synthétique de 12,00 unités.
+
+```sh
+node scripts/orders-lot1/payments-local.ts stripe-double USD
+node scripts/orders-lot1/payments-local.ts paypal-double USD
+node scripts/orders-lot1/payments-local.ts mobile-double HTG
+node scripts/orders-lot1/payments-local.ts bank-double DOP
+node scripts/orders-lot1/payments-local.ts bank-double DOP 1199
+```
+
+Le dernier argument est le plafond en centièmes, fixé à 1200 par défaut. Les quatre premiers cas produisent confirmed puis replay et un seul reçu privé non fiscal. Le dernier renvoie limit-refused. Les profils de paymentDoubles permettent de désactiver une source et de restreindre son périmètre et sa devise. Les clés temporaires sont distinctes et absentes des profils. Aucune adresse réseau configurable.
+
+Stripe et mobile utilisent des centièmes, PayPal et banque une chaîne décimale à deux chiffres après le point. Ces formats, les états et les signatures internes servent uniquement aux doubles. Les devises testées ne constituent pas une déclaration d’éligibilité marchande. Les refus Firestore directs sont distincts de la validation des reçus sur double. Aucun branchement à Starter, transfert, webhook ou appel prestataire.

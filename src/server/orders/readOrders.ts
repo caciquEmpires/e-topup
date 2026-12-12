@@ -1,3 +1,4 @@
+import {minor,receiptCode} from './fixtureReceipt.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { FieldPath, type Firestore, type Transaction } from 'firebase-admin/firestore';
 import type { Auth } from 'firebase-admin/auth';
@@ -318,9 +319,15 @@ export function createOrdersStore(db: Firestore) {
       if (verified && Array.isArray(policy.documents) && Array.isArray(policy.denyDocuments) &&
           policy.documents.includes(scopeId) && !policy.denyDocuments.includes('*') && !policy.denyDocuments.includes(scopeId)) {
         const issue = await transaction.get(db.collection('demoReceipts').doc(id));
-        if (issue.get('scope') === scopeId && issue.get('version') === version &&
+        const total = money(row.total);
+        const eventKey = issue.get('eventKey');
+        const amountMinor = minor(total);
+        if (total && amountMinor && amountMinor !== '0' && issue.get('amountMinor') === amountMinor &&
+            issue.get('currency') === total.currency && isoDate(issue.get('at')) &&
+            validOrderId(eventKey) && issue.get('code') === receiptCode(eventKey, id, version) &&
+            issue.get('scope') === scopeId && issue.get('version') === version &&
             issue.get('kind') === 'demo-non-fiscal' && validOrderId(issue.get('code'))) {
-          receipt = { code: issue.get('code'), issuedAt: issue.get('at'), kind: 'demo-non-fiscal', total: money(row.total) };
+          receipt = { code: issue.get('code'), issuedAt: issue.get('at'), kind: 'demo-non-fiscal', total };
         }
       }
       return { ...publicRow(id, row), paymentEvidence: verified ? 'fixture-confirmed' : 'unverified',

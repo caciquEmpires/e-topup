@@ -1,10 +1,13 @@
+import {minor,receiptCode} from './fixtureReceipt.ts';
 import { prepareNotification } from './fixtureActions.ts';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { OrderRow } from './readOrders.ts';
 
+export const fixtureProviders=['stripe-double','paypal-double','mobile-double','bank-double'] as const;
+export type FixtureProvider=typeof fixtureProviders[number];
 export type FixtureEvent = {
-  mode:'test'; provider:'stripe-double'|'paypal-double'; eventId:string; paymentId:string;
+  mode:'test'; provider:FixtureProvider; eventId:string; paymentId:string;
   orderId:string; version:string; checkout:string; scope:string; customer:string; currency:string;
   amountMinor:string; result:'captured';
 };
@@ -15,18 +18,12 @@ export function matchProof(raw:Buffer, signature:string, key:Buffer) {
     !timingSafeEqual(createHmac('sha256',key).update(raw).digest(),Buffer.from(signature,'hex')))
     throw Error('Signature invalide');
   const e=JSON.parse(raw.toString('utf8')) as FixtureEvent;
-  if (!e || e.mode!=='test' || !['stripe-double','paypal-double'].includes(e.provider) ||
+  if (!e || e.mode!=='test' || !fixtureProviders.includes(e.provider) ||
       ![e.eventId,e.paymentId,e.orderId,e.version,e.checkout,e.scope,e.customer].every(valid) ||
       !/^[0-9a-f]{64}$/.test(e.orderId) || e.result!=='captured' ||
       !['USD','HTG','DOP'].includes(e.currency) || typeof e.amountMinor!=='string' ||
       !/^[1-9][0-9]{0,17}$/.test(e.amountMinor)) throw Error('Événement invalide');
   return e;
-}
-
-function minor(total:OrderRow['total']) {
-  if (!total || !/^\d{1,16}(?:\.\d{1,2})?$/.test(total.amount)) return null;
-  const [major,fraction='']=total.amount.split('.');
-  return (BigInt(major)*100n+BigInt(fraction.padEnd(2,'0'))).toString();
 }
 
 // Only the demo runner imports this adapter. It neither delivers nor credits anything.
@@ -51,15 +48,20 @@ export async function recordFixtureProof(db:Firestore,raw:Buffer,signature:strin
         !order || order.scopeId!==e.scope || order.source!=='client' || source.get('customerId')!==e.customer ||
         order.declaredPayment!=='paid' || e.currency!==order.total?.currency || minor(order.total)!==e.amountMinor)
       throw Error('Preuve incompatible');
-    if (previous.exists && previous.get('fingerprint')===fingerprint &&
-        claimed.get('orderId')===e.orderId && issued.get('eventKey')===eventKey) return 'replay';
+    const code=receiptCode(eventKey,e.orderId,e.version);
+    if (previous.exists && source.get('proofVersion')===e.version &&
+        issued.get('code')===code && issued.get('kind')==='demo-non-fiscal' &&
+        previous.get('at')===issued.get('at') && previous.get('fingerprint')===fingerprint &&
+        previous.get('orderId')===e.orderId && claimed.get('orderId')===e.orderId &&
+        claimed.get('eventKey')===eventKey && issued.get('eventKey')===eventKey &&
+        issued.get('version')===e.version && issued.get('scope')===e.scope &&
+        issued.get('amountMinor')===e.amountMinor && issued.get('currency')===e.currency) return 'replay';
     if (previous.exists || claimed.exists || issued.exists) {
       const conflict=db.collection('demoProofConflicts').doc(fingerprint);
       if (!(await tx.get(conflict)).exists) tx.create(conflict,{eventKey,kind:'conflict',scope:e.scope,orderId:e.orderId,orderVersion:e.version,
         currency:e.currency,status:'open',priority:'critical',version:1,recordedAt:new Date()});
       return 'review';
     }
-    const code=digest(JSON.stringify([eventKey,e.orderId,e.version]));
     const at=new Date().toISOString();
     if (valid(snapshot.regionId)) {
       const notice=prepareNotification(code,{entity:snapshot.entityId,market:snapshot.marketId,
