@@ -137,9 +137,19 @@ Stripe et mobile utilisent des centièmes, PayPal et banque une chaîne décimal
 
 ### Fiche et reçu C2
 
-Rejouer admin-browser.mjs après le build Vite avec les deux variables décrites plus haut. Pour examiner les huit rendus, ETOPUP_CAPTURE_DIR peut désigner un répertoire temporaire existant hors du dépôt. Le test utilise la fiche issue du double transactionnel de proof-fixture.ts. Il attend trois étapes datées et un reçu non fiscal, puis retire le droit documentaire et enfin le droit de consulter la commande. Les règles directes et Express sont vérifiés séparément.
+Rejouer admin-browser.mjs après le build Vite avec les deux variables décrites plus haut. Pour examiner les huit rendus, ETOPUP_CAPTURE_DIR peut désigner un répertoire temporaire existant hors du dépôt. Le test utilise la fiche issue du double transactionnel de proof-fixture.ts. Il attend cinq étapes datées et un reçu non fiscal, puis retire le droit documentaire et enfin le droit de consulter la commande. Les règles directes et Express sont vérifiés séparément.
 
-Dans le lanceur develop-orders.ts sur émulateurs neufs, ajouter --receipt-demo pour préparer DEMO-02 avec une preuve et le droit documentaire du seul lecteur de démonstration. Rechercher DEMO-02, ouvrir la fiche et utiliser Actualiser la fiche. Les droits sont relus sur chaque demande. Aucun abonnement permanent. Le détail lit la politique et la projection, puis le rattachement pour une preuve et au plus un reçu. Les anciennes projections sans date de confirmation nécessitent une nouvelle simulation sur données vierges.
+Dans le lanceur develop-orders.ts sur émulateurs neufs, ajouter --receipt-demo pour préparer DEMO-02 avec une preuve et le droit documentaire du seul lecteur de démonstration. Rechercher DEMO-02, ouvrir la fiche et utiliser Actualiser la fiche. Les droits sont relus sur chaque demande. Aucun abonnement permanent. Le détail lit la politique et la projection, puis le rattachement, au plus deux étapes de suivi et au plus un reçu, soit six documents au maximum. Les anciennes projections sans date de confirmation nécessitent une nouvelle simulation sur données vierges.
+
+Le 12 décembre 2026, recette avec Node 22, Auth Emulator de firebase-tools 15.0.0 et Firestore Emulator 1.22.0 sur la base par défaut de demo-orders-lot1, règles du dépôt inchangées. Démarrer les deux émulateurs neufs sur la boucle locale avant chaque commande, avec les variables Auth et Firestore du lanceur et les chemins Chromium et Playwright pour la seconde.
+
+```sh
+node --require ./scripts/orders-lot1/loopback-only.cjs --import tsx scripts/orders-lot1/develop-orders.ts --validate
+# Arrêter puis redémarrer les émulateurs vierges.
+node --require ./scripts/orders-lot1/loopback-only.cjs --import tsx scripts/orders-lot1/smoke-admin.mjs
+```
+
+La première commande refuse une livraison sans étape de traitement, vérifie le rejeu concurrent, le retrait du droit documentaire et les refus HTTP 403 sur les deux étapes privées. La seconde prépare le reçu avec --receipt-demo et ouvre DEMO-02 dans Chromium. Attendre les cinq dates de l’historique et la date du reçu. Le suivi reste une observation interne sans route d’écriture. La saisie OCR est testée séparément par scan-browser.mjs.
 
 Les références approuvées couvrent le tableau de bord et e-Wallet. Aucune maquette spécifique de reçu. Les huit captures conservent le cadre et les cartes existantes. La référence longue se répartit sur plusieurs lignes et les cartes passent sur une colonne à 390 et 320 px. L’alignement du titre est comparé au prototype du tableau de bord. Aucune modification des couleurs, des thèmes ou de la navigation principale.
 

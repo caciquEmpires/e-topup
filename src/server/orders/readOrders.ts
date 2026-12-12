@@ -1,3 +1,4 @@
+import { deliveryLog, validAttempt } from './fixtureDelivery.ts';
 import {minor,receiptCode} from './fixtureReceipt.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { FieldPath, type Firestore, type Transaction } from 'firebase-admin/firestore';
@@ -316,7 +317,7 @@ export function createOrdersStore(db: Firestore) {
       const finance = !policy.denyFinanceScopes.includes('*') && !policy.denyFinanceScopes.includes(scopeId) &&
         (policy.finance.includes(scopeId) || policy.finance.includes('*'));
       const version = order.get('proofVersion');
-      const history: { kind: 'created' | 'published' | 'confirmed'; at: string }[] = [];
+      const history: { kind: 'created' | 'published' | 'confirmed' | 'processing' | 'delivered'; at: string }[] = [];
       const createdAt = isoDate(row.createdAt);
       const publishedAt = isoDate(order.get('publishedAt'));
       if (createdAt) history.push({ kind: 'created', at: createdAt });
@@ -335,6 +336,26 @@ export function createOrdersStore(db: Firestore) {
           order.get('confirmedMinor') === amount && order.get('confirmedCurrency') === total.currency;
         if (verified && confirmedAt) history.push({ kind: 'confirmed', at: confirmedAt });
       }
+      let deliveryEvidence = row.source === 'client' && order.get('deliveryVersion') === undefined ? 'declared' : 'unknown';
+      if (verified && confirmedAt && version === order.get('deliveryVersion') &&
+          (row.delivery === 'in-progress' || row.delivery === 'delivered')) {
+        const log = deliveryLog(db, id);
+        const [start, end] = await transaction.getAll(log.doc('in-progress'), log.doc('delivered'));
+        const started = isoDate(start.get('at'));
+        const finished = isoDate(end.get('at'));
+        const attempt = start.get('attempt');
+        const matches = (doc: typeof start, step: string) =>
+          doc.get('orderId') === id && doc.get('scope') === scopeId && doc.get('version') === version &&
+          doc.get('step') === step && doc.get('attempt') === attempt &&
+          validOrderId(doc.get('receiptHash')) && doc.get('receiptHash') === order.get('proofReceiptHash');
+        const now = new Date().toISOString();
+        if (started && started >= confirmedAt && started <= now && validAttempt(attempt) && matches(start, 'in-progress') &&
+            (row.delivery === 'delivered' ? finished && finished >= started && finished <= now && matches(end, 'delivered') : !end.exists)) {
+          deliveryEvidence = 'fixture-confirmed';
+          history.push({kind:'processing', at:started});
+          if (finished) history.push({kind:'delivered', at:finished});
+        }
+      }
       history.sort((a,b) => a.at.localeCompare(b.at));
       let receipt = null;
       if (verified && Array.isArray(policy.documents) && Array.isArray(policy.denyDocuments) &&
@@ -351,7 +372,7 @@ export function createOrdersStore(db: Firestore) {
           receipt = { code: issue.get('code'), issuedAt: issue.get('at'), kind: 'demo-non-fiscal', total };
         }
       }
-      return { ...publicRow(id, row), history, paymentEvidence: verified ? 'fixture-confirmed' : 'unverified',
+      return { ...publicRow(id, row), history, deliveryEvidence, paymentEvidence: verified ? 'fixture-confirmed' : 'unverified',
         finance: finance ? { cost: null } : undefined, receipt };
     }, { readOnly: true });
   }

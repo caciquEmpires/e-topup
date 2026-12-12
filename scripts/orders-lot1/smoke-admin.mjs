@@ -10,7 +10,7 @@ assert.ok(modulePath, 'Indiquer le module Playwright local avec ETOPUP_PLAYWRIGH
 const { chromium } = await import(pathToFileURL(resolve(modulePath)).href);
 
 const child = spawn(process.execPath, [
-  '--require', './scripts/orders-lot1/loopback-only.cjs', '--import', 'tsx', './scripts/orders-lot1/develop-orders.ts',
+  '--require', './scripts/orders-lot1/loopback-only.cjs', '--import', 'tsx', './scripts/orders-lot1/develop-orders.ts', '--receipt-demo',
 ], { stdio: ['ignore', 'pipe', 'pipe'] });
 let output = '';
 let browser;
@@ -42,6 +42,15 @@ try {
   await page.getByRole('button', { name: 'Ouvrir la session locale' }).click({ timeout: 45_000 });
   await page.getByRole('heading', { name: 'Liste des commandes' }).waitFor({ timeout: 45_000 });
   assert.equal(await page.locator('.orders-row').count(), 25);
+  const receiptRow=page.getByRole('button',{name:'DEMO-02',exact:true});
+  await receiptRow.click();
+  await page.getByText('Suivi vérifié en simulation').waitFor();
+  await page.getByText('Simulation · Reçu non fiscal').waitFor();
+  assert.equal(await page.locator('.orders-detail time').count(),6);
+  assert.match(await page.locator('.orders-detail code').innerText(),/^[a-f0-9]{64}$/);
+  await page.keyboard.press('Escape');
+  await receiptRow.waitFor();
+  console.log('PASS Auth + Firestore + Express + Chrome, DEMO-02, paiement, suivi et reçu privé');
   await page.getByRole('button', { name: 'Suivant', exact: true }).click();
   await page.waitForFunction(() => document.querySelectorAll('.orders-row').length === 5);
   await page.getByLabel('Du (UTC)', { exact: true }).fill('2026-12-01');

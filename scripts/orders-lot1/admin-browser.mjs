@@ -1,3 +1,4 @@
+import {observeFixtureDelivery} from '../../src/server/orders/fixtureDelivery.ts';
 import {fixture,event,grant} from './proof-fixture.ts';
 import { build } from 'esbuild';
 import assert from 'node:assert/strict';
@@ -53,6 +54,8 @@ try {
   const sample=fixture('demo-commerce');
   const initial=await sample.detail();
   assert.equal(await sample.send(),'confirmed');
+  for(const step of ['in-progress','delivered'])
+    await observeFixtureDelivery(sample.db,{orderId:event.orderId,version:event.version,scope:'demo-commerce',attempt:'demo-browser',step});
   let status=403;
   await ctx.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url());
@@ -182,7 +185,8 @@ try {
   await receipt.waitFor();
   assert.equal(await receipt.innerText(),(await sample.detail()).receipt.code);
   assert.equal(await page.locator('.orders-detail section').count(),5);
-  assert.equal(await page.locator('.orders-detail time').count(),4);
+  assert.equal(await page.locator('.orders-detail time').count(),6);
+  await page.getByText('Suivi vérifié en simulation').waitFor();
   assert.match(await page.locator('.orders-detail').innerText(),/Preuve vérifiée en simulation/);
   assert.equal(await page.evaluate(()=>document.activeElement.tagName),'H1');
   for(const theme of ['light','dark']){

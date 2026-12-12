@@ -1,3 +1,4 @@
+import {observeFixtureDelivery} from '../../src/server/orders/fixtureDelivery.ts';
 import {hexzChanges} from '../../src/server/catalog/hexzChanges.ts';
 import {hexzDemoBinding,hexzDemoRow} from './demo-hexz.ts';
 import { delegationRouter, effective } from '../../src/server/admin/delegation.ts';
@@ -129,7 +130,7 @@ for (let i = 1; i <= 30; i++) {
     source, scopeId, reference: code,
     createdAt: i % 5 ? (i <= 12 ? '2026-12-01T23:59:59.999Z' : '2026-12-02T00:00:00.000Z') : null,
     total: { amount: source === 'merchant' ? '450.00' : '12.00', currency: source === 'merchant' ? 'DOP' : 'USD' },
-    declaredPayment: i % 7 ? 'paid' : 'pending', delivery: i % 3 ? 'delivered' : 'pending',
+    declaredPayment: i % 7 ? 'paid' : 'pending', delivery: i !== 2 && i % 3 ? 'delivered' : 'pending',
   };
   const path = source === 'merchant' ? 'users/demo-merchant/orders/' + code : 'clientOrders/' + code;
   const customerId = source === 'client' ? (i >= 4 && i <= 26 ? 'demo-alpha' : 'demo-beta') : undefined;
@@ -148,6 +149,11 @@ if (testOnly || process.argv.includes('--receipt-demo')) {
   const signature = createHmac('sha256',key).update(raw).digest('hex');
   assert.equal(await recordFixtureProof(db,raw,signature,key),'confirmed');
   assert.equal(await recordFixtureProof(db,raw,signature,key),'replay');
+  const observation = {orderId:entry.id, version:entry.version, scope:scopeId, attempt:'demo-shipment'};
+  await assert.rejects(observeFixtureDelivery(db,{...observation,step:'delivered'}),/incompatible/);
+  assert.equal(await observeFixtureDelivery(db,{...observation,step:'in-progress'}),'recorded');
+  const outcomes=await Promise.all([1,2].map(()=>observeFixtureDelivery(db,{...observation,step:'delivered'})));
+  assert.deepEqual(outcomes.sort(),['recorded','replay']);
   if (testOnly) await db.collection('demoIncidentPolicies').doc(ids.reader).set({
     uid:ids.reader,version:1,revoked:false,grants:[{action:'incidents.manage',effect:'allow',
       scope:{entity:'demo-entity',market:'demo-market',region:'demo-global',currency:'USD'}}],
@@ -156,7 +162,8 @@ if (testOnly || process.argv.includes('--receipt-demo')) {
   await policy(ids.reader).set(withDocuments);
   const detail = await store.detail(ids.reader,scopeId,entry.id);
   assert.equal(detail?.receipt?.kind,'demo-non-fiscal');
-  assert.deepEqual(detail?.history.map(step=>step.kind),['created','published','confirmed']);
+  assert.deepEqual(detail?.history.map(step=>step.kind),['created','published','confirmed','processing','delivered']);
+  assert.equal(detail?.deliveryEvidence,'fixture-confirmed');
   if (testOnly) {
     await policy(ids.reader).set(scopePolicy);
     assert.equal((await store.detail(ids.reader,scopeId,entry.id))?.receipt,null);
@@ -284,8 +291,17 @@ if (testOnly) {
     assert.equal(Object.hasOwn(detail, 'giftCardCode'), false);
     assert.equal(Object.hasOwn(detail, 'evidenceId'), false);
     assert.equal(detail.paymentEvidence, 'unverified');
+    const tracked = await get('/' + published[1].id + path, token, 200);
+    assert.equal(tracked.deliveryEvidence, 'fixture-confirmed');
+    assert.equal(tracked.delivery, 'delivered');
+    assert.equal(tracked.receipt, null);
+    assert.equal(tracked.history.length, 5);
+    assert.doesNotMatch(JSON.stringify(tracked), /demo-shipment|receiptHash|proofReceiptHash|customerId/);
     const privateRoot = 'http://127.0.0.1:8080/v1/projects/' + projectId + '/databases/(default)/documents/';
     for (const privatePath of [
+      'demoDeliveryEvidence/' + published[1].id + '/steps/in-progress',
+      'demoDeliveryEvidence/' + published[1].id + '/steps/delivered',
+      'demoReceipts/' + published[1].id,
       'ordersOperatorPolicies/' + ids.reader, 'ordersCommercialRegistry/' + id,
       'ordersReadPartitions/' + scopeId + '/rows/' + id, 'ordersCommercialEvidence/' + firstCheckout.context,
       'ordersCheckoutContexts/' + firstCheckout.context,

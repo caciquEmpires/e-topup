@@ -70,11 +70,13 @@ emit(76); // local 1 = router
 const expected=[], labels=[];
 let principal='anonymous';
 function check(path,expect,write=false) {
-  const [collection,id]=path.split('/');
+  const parts=path.split('/');
+  const id=parts.pop(),collection=parts.pop();
+  const parent=[database,...parts].join('/');
   labels.push([principal,write?'create':'get',path].join(' '));
   expected.push(expect);
   const op=write?'createDocument':'getDocument';
-  const data=write?{parent:database,collectionId:collection,documentId:id,document:{}}:{name:database+'/'+path};
+  const data=write?{parent,collectionId:collection,documentId:id,document:{}}:{name:database+'/'+path};
   request(op,data);
 }
 function commit(writes,expect){
@@ -147,6 +149,11 @@ for(const collection of ['paymentConfig','demoReceipts','demoProofEvents','demoC
 }
 for (const collection of ['clientOrders','clientLedger','stripeTransactions','clientDeposits','clientWallets'])
   check(collection+'/demoA_USD',denied,true);
+for(const step of ['in-progress','delivered']){
+  const path='demoDeliveryEvidence/demo-a/steps/'+step;
+  check(path,denied);
+  check(path,denied,true);
+}
 check('demoCampaigns/demo-a/events/demoA',denied);
 check('demoCampaigns/demo-a/events/demoA',denied,true);
 const wallet=(uid,currency,balance=0)=>({

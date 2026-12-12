@@ -13,9 +13,15 @@ type Order = {
   delivery: keyof typeof deliveries;
 };
 type Page = { orders: Order[]; next: string | null };
-const milestones = { created: 'Création', published: 'Rattachement commercial', confirmed: 'Paiement confirmé en simulation' };
+const milestones = { created: 'Création', published: 'Rattachement commercial', confirmed: 'Paiement confirmé en simulation',
+  processing: 'Traitement simulé', delivered: 'Livraison simulée' };
+const deliverySources = {
+  unknown: 'Source indisponible', declared: 'Statut déclaré par la boutique',
+  'fixture-confirmed': 'Suivi vérifié en simulation',
+};
 type Detail = Omit<Order, 'paymentEvidence'> & {
   paymentEvidence: 'unverified' | 'fixture-confirmed';
+  deliveryEvidence: keyof typeof deliverySources;
   finance?: { cost: null };
   history: { kind: keyof typeof milestones; at: string }[];
   receipt: { kind: 'demo-non-fiscal'; code: string; issuedAt: string; total: NonNullable<Order['total']> } | null;
@@ -121,6 +127,7 @@ export default function OrdersReadView({ user, scope }: { user: User; scope: str
         <p>{moneyLabel(detail.total)} · {detail.paymentEvidence === 'fixture-confirmed'
           ? 'Preuve vérifiée en simulation' : 'Preuve serveur non vérifiable'}</p></section>
       <section className="panel"><h2>Livraison</h2><p>{deliveries[detail.delivery]}</p>
+        <p>{deliverySources[detail.deliveryEvidence]}</p>
         <p>{detail.finance ? 'Coût indisponible' : 'Coût masqué'}</p></section>
       <section className="panel"><h2>Historique</h2>
         {!detail.createdAt && <p>Création · Date inconnue</p>}

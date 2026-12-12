@@ -1,10 +1,10 @@
 # Progression E-TOPUP Development Mode 2.0
 
-**54,2 % · 13 jalons validés sur 24**
+**58,3 % · 14 jalons validés sur 24**
 
 Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point lorsque son critère est utilisable et vérifié en environnement isolé. Les travaux conçus, développés ou intégrés sans validation restent à zéro. Les simulations sont signalées. La livraison production constitue une décision ultérieure distincte.
 
-**En cours · 10 jalons**. F1–F4, C2–C3, M2–M3 et A1–A2. A4 reste planifié.
+**En cours · 9 jalons**. F1–F4, C3, M2–M3 et A1–A2. A4 reste planifié.
 
 | Phase | Jalons et critère principal | État |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point 
 | 1 · Admin Center | F3 Indicateurs et recherche administrative | Fondation consolidée. Recette générale à faire. |
 | 1 · Admin Center | F4 Continuité boutique, marchand et responsive | Régression de l’application à contrôler par parcours. |
 | 2 · Commerce | C1 Commandes en lecture, liste ciblée, fiche et RBAC+ | **Validé sur fixtures** pour une partition. Filtres de période UTC, paiement et livraison. Transfert entre deux périmètres contrôlé côté serveur. |
-| 2 · Commerce | C2 Création/OCR, preuve, suivi, reçu et historique | Contexte et finalisation idempotente sur fixtures. Historique de la version courante, preuve et reçu privé non fiscal affichés sur doubles. Saisie OCR vérifiée sur double sous Chromium. Provenance de livraison et parcours intégré sous émulateurs à poursuivre. |
+| 2 · Commerce | C2 Création/OCR, preuve, suivi, reçu et historique | **Validé sur fixtures**. Saisie et OCR sur double jusqu’au brouillon. Création idempotente, paiement simulé, suivi, reçu privé et historique vérifiés sur émulateurs locaux. |
 | 2 · Commerce | C3 Incidents, notifications, automation et remboursement approuvé | Conflits dédupliqués et transitions testées. Pas de remboursement déclenché. Traitement différé et approbation renforcée à intégrer. |
 | 2 · Commerce | C4 Catalogue commercial, variantes, catégories et marques | **Validé sur fixtures**. Produits, variantes, référentiels et offres multi-marchés avec validation et droits distincts de publication. Aperçu d’une révision immuable. |
 | 2 · Commerce | C5 Synchronisation, sources multiples, prix et disponibilité | **Validé sur fixtures**. Adaptateur du catalogue HEXZ historique, associations multi-sources, stocks versionnés et prix par marché et devise. |
@@ -194,3 +194,9 @@ Départ develop `ef08e04ecfec3bcc73c2835f8718af98f2887732`. La route historique 
 Chromium a transmis une image synthétique du composant de saisie à Express en mémoire. La première analyse annulée ne remplace pas la suivante. Les deux choix de validation produisent un brouillon en attente, sans reprendre le code ni la référence de paiement antérieurs. La saisie sans OCR reste inchangée.
 
 165 tests applicatifs, 147 contrôles indépendants des règles, TypeScript, lint et build Vite/PWA réussis. Avertissement de taille Vite suivi par D-02. Aucun appel externe d’analyse. C2 reste ouvert pour la provenance de livraison et la recette intégrée sous émulateurs. Progression inchangée à 13/24.
+
+## 12 décembre 2026 — C2, suivi de livraison simulé
+
+Base `593437c0ddb343bd0167138fc104ee69b27811f4`. La fiche distingue un statut déclaré d’un suivi simulé lié à la commande, à sa version, au périmètre et au reçu. Deux confirmations simultanées produisent une inscription et un rejeu. Une incohérence retire la mention de suivi vérifié. Les deux événements privés sont inaccessibles au client par REST.
+
+Recettes complémentaires sur données synthétiques. Chromium vérifie séparément la saisie OCR avec contrôle manuel et la fiche DEMO-02 servie par Express avec Auth et Firestore locaux. Aucun passage automatique de l’OCR au paiement, aucun envoi fournisseur. C2 porte le total à 14/24 dans ce périmètre. TypeScript, lint, 168 tests, 151 contrôles Firestore, build Vite/PWA et huit rendus réussis. L’avertissement de taille D-02 subsiste.
