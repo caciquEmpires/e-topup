@@ -6,6 +6,8 @@ import {
   doc,
   getDoc,
   getDocs,
+  getDocsFromServer,
+  documentId,
   increment,
   limit,
   onSnapshot,
@@ -2153,9 +2155,23 @@ export async function createClientOrderAtomic(params: {
   try {
     const txResult = await runTransaction(db, async (tx) => {
       const orderRef = doc(db, 'clientOrders', orderId);
-      const existingOrderSnap = await tx.get(orderRef);
+      // A direct get of a missing order is forbidden. Only probe this owner's
+      // exact key. The immutable ledger entry with the same ID prevents a second
+      // debit even if another transaction wins after the query.
+      const matches = await getDocsFromServer(query(
+        collection(db, 'clientOrders'),
+        where('ownerUid', '==', params.uid),
+        where(documentId(), '>=', orderId),
+        where(documentId(), '<=', orderId),
+        limit(1)
+      ));
       totalReads += 1;
-      if (existingOrderSnap.exists()) {
+      if (!matches.empty) {
+        const existingOrderSnap = await tx.get(orderRef);
+        totalReads += 1;
+        if (!existingOrderSnap.exists()) {
+          throw new CheckoutValidationError('ORDER_CONFLICT', 'Cette commande ne peut pas être reprise.');
+        }
         const existingData = existingOrderSnap.data();
         // Bind every retry to the original purchase before returning any receipt.
         if (existingData.paymentMethod !== 'WALLET' || existingData.paymentStatus !== 'PAYE') {
@@ -2207,9 +2223,12 @@ export async function createClientOrderAtomic(params: {
       const serverSettings = settingsSnap.exists()
         ? mapStoreSettingsDoc(settingsSnap.data() as Record<string, unknown>)
         : params.settings;
-      const serverWalletBalance = walletSnap.exists()
-        ? Number(walletSnap.data()?.balance ?? 0)
-        : 0;
+      const walletData = walletSnap.data();
+      if (walletSnap.exists() && (walletData?.ownerUid !== params.uid ||
+          walletData.currency !== params.saleCurrency || typeof walletData.balance !== 'number')) {
+        throw new CheckoutValidationError('INVALID_BALANCE', 'Portefeuille incohérent avec la commande.');
+      }
+      const serverWalletBalance = walletData?.balance ?? 0;
       const serverProfile = clientSnap.exists()
         ? mapClientProfileDoc(clientSnap.id, clientSnap.data() as Record<string, unknown>)
         : params.profile;

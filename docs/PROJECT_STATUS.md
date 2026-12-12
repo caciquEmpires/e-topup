@@ -51,3 +51,5 @@ Le 12 décembre 2026, A4 reste ouvert. Dépôts et remboursements sur données p
 Le 12 décembre 2026, D-02 est résolu en isolation et PWA-01 vérifié sous Chromium. Le JavaScript initial compressé baisse de 33 % en comptant les préchargements. L’installation sur appareil reste à vérifier. 23/24, A4 ouvert et candidate suspendue à LOY-01 et à la fin de l’audit.
 
 Le 12 décembre 2026, le contrôle de reprise sans coupon est intégré. Les essais SDK distinguent une commande préchargée, dont le reçu est récupérable, et un premier achat bloqué dès la lecture du document absent. O-07, PROF-01 et LOY-01 empêchent de déclarer la candidate prête. Les résultats de la variante temporaire ne valent pas validation des règles du dépôt.
+
+Le 12 décembre 2026, la recherche du premier achat franchit le contrôle de lecture en isolation. O-07 reste bloqué à l’écriture des documents liés. La variante fidélité seule ne résout pas le premier achat. Les refus de prix, quantité, solde et accès croisé sont vérifiés avant écriture. Candidate en attente.

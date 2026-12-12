@@ -27,6 +27,7 @@ export type CheckoutValidationErrorCode =
   | 'PRICE_CHANGED'
   | 'PROMO_INVALID'
   | 'ORDER_CONFLICT'
+  | 'INVALID_BALANCE'
   | 'INSUFFICIENT_BALANCE'
   | 'WALLET_MISSING';
 
@@ -199,10 +200,10 @@ export function validateServerOrderTransactionInputs(
     );
   }
 
-  const qty = Math.round(Number(input.quantity) || 0);
+  const qty = input.quantity;
   const minQty = Math.max(1, item.minQuantity || 1);
-  const maxQty = Math.max(minQty, item.maxQuantity || 10);
-  if (qty < minQty || qty > maxQty) {
+  const maxQty = Math.min(500, Math.max(minQty, item.maxQuantity || 10));
+  if (!Number.isSafeInteger(qty) || qty < minQty || qty > maxQty) {
     throw new CheckoutValidationError(
       'INVALID_QUANTITY',
       `Quantité invalide (autorisée : ${minQty} à ${maxQty}).`
@@ -236,7 +237,15 @@ export function validateServerOrderTransactionInputs(
     );
   }
 
+  if (!Number.isFinite(input.expectedUnitPrice) || input.expectedUnitPrice <= 0 ||
+      (input.expectedTotalAmount !== undefined &&
+       (!Number.isFinite(input.expectedTotalAmount) || input.expectedTotalAmount < 0))) {
+    throw new CheckoutValidationError('PRICE_CHANGED', 'Veuillez vérifier le montant de la commande.');
+  }
   const subtotal = roundForCurrency(serverUnitPrice * qty, input.saleCurrency);
+  if (subtotal <= 0 || !Number.isSafeInteger(Math.round(subtotal * 100))) {
+    throw new CheckoutValidationError('PRODUCT_UNAVAILABLE', 'Montant hors limites pour cette commande.');
+  }
 
   let validatedPromo: PromoCode | null = null;
   let serverDiscountAmount = 0;
@@ -310,7 +319,11 @@ export function validateServerOrderTransactionInputs(
     );
   }
 
-  const serverBalanceBefore = roundForCurrency(input.serverWalletBalance, input.saleCurrency);
+  const serverBalanceBefore = input.serverWalletBalance;
+  const cents = Math.round(serverBalanceBefore * 100);
+  if (serverBalanceBefore < 0 || !Number.isSafeInteger(cents) || cents / 100 !== serverBalanceBefore) {
+    throw new CheckoutValidationError('INVALID_BALANCE', 'Solde du portefeuille invalide.');
+  }
   const serverBalanceAfter = roundForCurrency(
     serverBalanceBefore - serverTotalAmount,
     input.saleCurrency

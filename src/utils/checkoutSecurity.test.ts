@@ -620,3 +620,27 @@ test('selectPublishedPlatformsForIndex keeps only published non-empty platforms 
   assert.equal(capped.truncated, true);
 });
 
+
+test('checkout rejects fractional quantities, unsafe balances and invalid price confirmations', () => {
+  const input = {
+    serverItem: makeItem(), serverWalletExists: true, serverWalletBalance: 50,
+    serverSettings: makeSettings(), serverPromo: null, requestedPromoCode: null,
+    saleCurrency: 'USD', quantity: 1, expectedUnitPrice: 11.5, expectedTotalAmount: 11.5,
+    accountStatus: 'ACTIF',
+  } as const;
+  for (const quantity of [1.1, 1.5, NaN, Infinity, 501]) {
+    assert.throws(() => validateServerOrderTransactionInputs({
+      ...input, quantity, serverItem: makeItem({ maxQuantity: 999 }),
+    }), { code: 'INVALID_QUANTITY' });
+  }
+  for (const serverWalletBalance of [50.005, NaN, Infinity, -1, Number.MAX_SAFE_INTEGER]) {
+    assert.throws(() => validateServerOrderTransactionInputs({ ...input, serverWalletBalance }),
+      { code: 'INVALID_BALANCE' });
+  }
+  for (const invalid of [NaN, Infinity, -1]) {
+    for (const change of [{ expectedUnitPrice: invalid }, { expectedTotalAmount: invalid }]) {
+      assert.throws(() => validateServerOrderTransactionInputs({ ...input, ...change }), { code: 'PRICE_CHANGED' });
+    }
+  }
+  assert.equal(validateServerOrderTransactionInputs({ ...input, serverWalletBalance: 11.51 }).serverBalanceAfter, 0.01);
+});

@@ -48,6 +48,12 @@ export async function couponCheckout(promo,quote){
     throw Error('Conflict');
   }
   const deps={
+    collection:(_,name)=>name,documentId:()=>'__name__',where:(field,op,value)=>[field,op,value],
+    query:(...args)=>args,limit:n=>n,getDocsFromServer:async ([name,owner,key,end,max])=>{
+      assert.deepEqual([name,owner,key.slice(0,2),max],['clientOrders',['ownerUid','==','demo'],['__name__','>='],1]);
+      assert.deepEqual(end,['__name__','<=',key[2]]);
+      return {empty:rows.get(name+'/'+key[2])?.ownerUid!==owner[2]};
+    },
     db:{},doc:(_,name,key)=>name+'/'+key,runTransaction,buildDeterministicOrderId,
     validateServerOrderTransactionInputs,CheckoutValidationError,evaluateReferralBonusEligibility,
     getClientLoyaltyPointsByCurrency,serializeTargetPayloadSafe,serverTimestamp:()=>1,

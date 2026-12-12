@@ -265,3 +265,19 @@ test('wallet replay without coupon only returns the receipt for the same purchas
     }
   } finally {f.close();}
 });
+
+test('wallet checkout rejects mismatched wallet data without staging a debit',async()=>{
+  const f=await fixture();
+  try {
+    const quote=await (await f.send()).json();
+    const {rows,buy}=await couponCheckout(f.store.get(f.sale).promo,quote);
+    const path='clientWallets/demo_USD';
+    const wallet=rows.get(path);
+    for(const change of [{ownerUid:'another'},{currency:'HTG'},{balance:'50'},{balance:50.001}]){
+      rows.set(path,{...wallet,...change});
+      const before=structuredClone(rows);
+      await assert.rejects(buy('wallet-mismatch'),{code:'INVALID_BALANCE'});
+      assert.deepEqual(rows,before);
+    }
+  } finally {f.close();}
+});

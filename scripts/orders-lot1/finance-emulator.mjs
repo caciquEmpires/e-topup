@@ -18,11 +18,11 @@ import {initializeApp as adminApp,deleteApp as deleteAdmin} from 'firebase-admin
 import {getFirestore,Timestamp} from 'firebase-admin/firestore';
 
 const [, ,java,jar,mode]=process.argv;
-const checkout=mode==='--checkout';
+const checkout=mode==='--checkout' || mode==='--checkout-trial';
 const profiles=mode==='--profiles' || mode==='--profiles-trial';
 assert.ok(checkout || profiles || mode===undefined || mode==='--loyalty' || mode==='--loyalty-trial');
 const originalAccess=!!mode;
-const trial=mode==='--loyalty-trial' || mode==='--profiles-trial';
+const trial=mode==='--checkout-trial' || mode==='--loyalty-trial' || mode==='--profiles-trial';
 let limits=0;
 assert.equal(createHash('sha256').update(readFileSync(jar)).digest('hex'),
   '9b6498b7f62714d67f48f59b3818883cd682dbcd46b9f59511de81c97bb5166c');
@@ -133,22 +133,33 @@ try{
           promo:null,discountAmount:0,totalAmount:2,currentWalletBalance:9,profile:before,
           settings:{autoFulfillHexz:false,loyaltyCashbackPercent:1},idempotencyKey:key};
         assert.equal((await seed.doc(orderPath).get()).exists,false);
-        // Probe the first transaction read separately so failures later in checkout cannot mask it.
-        try{
-          await client.probeOrder(orderPath);
-        }catch(error){
-          if(error.code!=='permission-denied')throw error;
-          await denied(client.createClientOrderAtomic(input));
-          assert.equal((await seed.doc(orderPath).get()).exists,false);
-          assert.equal((await seed.doc('clientLedger/'+id).get()).exists,false);
-          assert.equal((await seed.doc('clientNotifications/notif-'+id).get()).exists,false);
+        // The old direct read must remain denied. Nearby receipts cannot
+        // satisfy the bounded lookup, even when they belong to this buyer.
+        await denied(client.probeOrder(orderPath));
+        for(const suffix of ['0','1'])await seed.doc(orderPath+suffix).create({ownerUid:uid});
+        const unchanged=async()=>{
+          for(const path of [orderPath,'clientLedger/'+id,'clientNotifications/notif-'+id])
+            assert.equal((await seed.doc(path).get()).exists,false);
           assert.deepEqual(await client.read(wallet),funds);
           assert.deepEqual(await client.read(profile),before);
-          console.log('BLOCKED first checkout',currency,'missing order read denied, no changes');
+        };
+        await denied(other.createClientOrderAtomic(input));
+        await assert.rejects(client.createClientOrderAtomic({...input,quantity:1.1}),{code:'INVALID_QUANTITY'});
+        await assert.rejects(client.createClientOrderAtomic({...input,unitPrice:1,totalAmount:1}),{code:'PRICE_CHANGED'});
+        await assert.rejects(client.createClientOrderAtomic({...input,quantity:5,totalAmount:10}),{code:'INSUFFICIENT_BALANCE'});
+        await unchanged();
+        console.log('PASS scoped lookup, access, price and balance',currency);
+        let result;
+        try{
+          result=await client.createClientOrderAtomic(input);
+        }catch(error){
+          if(error.code!=='permission-denied' || !error.message.includes('maximum of 1000 expressions') ||
+            !error.message.includes("for 'create'"))throw error;
+          await unchanged();
+          console.log('BLOCKED first checkout',currency,'write expression limit, no changes');
           process.exitCode=2;
           continue;
         }
-        const result=await client.createClientOrderAtomic(input);
         assert.equal(result.orderId,id);
         assert.equal(result.alreadyExists,false);
         assert.equal((await client.read(wallet)).balance,7);

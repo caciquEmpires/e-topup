@@ -278,8 +278,11 @@ Sous Node 22, avec le même JAR 1.22.0 et les proxys désactivés, exécuter sé
 node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --profiles
 node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --profiles-trial
 node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --checkout
+node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --checkout-trial
 ```
 
 Les profils fictifs couvrent préférences, activation et retrait du PIN, rattachement d’un parrain, demande de suppression et reprise d’un reçu préchargé. Si le rattachement réussit, le remplacement par un autre code est testé. Le crédit du parrain reste distinct. La variante temporaire évalue d’abord les listes de champs autorisés dans cinq branches du profil. Elle ne modifie aucun fichier de règles du dépôt.
 
-Le scénario checkout sonde séparément la première lecture transactionnelle d’un identifiant absent, puis appelle le service local avec un catalogue fictif et un portefeuille à 9 unités. Un code 2 indique un blocage reproduit, jamais une validation. La sonde contrôle alors l’absence de commande, de débit et de notification ainsi que le profil et le portefeuille inchangés. Aucune exécution de livraison. Les tests sur doubles de campaign.test.ts vérifient séparément la concurrence et les conflits de panier.
+Les deux scénarios checkout comparent les règles originales et la variante fidélité. Ils confirment que la lecture directe de la commande absente reste interdite. Le service interroge le serveur sur le propriétaire et deux bornes inclusives identiques sur l’identifiant, avec une limite de un. Deux identifiants voisins sont préchargés. Une commande trouvée est relue dans la transaction avant de restituer le reçu. La requête de recherche est extérieure à l’instantané transactionnel et s’exécute à chaque tentative. Les protections contre un second débit reposent aussi sur le journal immuable, la vérification de l’absence de commande par les règles et la transaction du portefeuille.
+
+Les tests vérifient les refus pour un autre compte, une quantité fractionnaire, un prix périmé et un solde insuffisant. Le panier valide de 2 unités sur un solde de 9 atteint ensuite l’écriture. Le code 2 signale la limite des 1 000 expressions après contrôle du profil et du portefeuille inchangés et de l’absence de commande, de débit et de notification. Ce résultat ne valide pas l’achat. Aucun appel de livraison. La concurrence est couverte sur doubles dans campaign.test.ts. Les index physiques et la concurrence sur un achat abouti restent à vérifier.
