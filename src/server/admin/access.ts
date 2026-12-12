@@ -1,5 +1,6 @@
 export type Scope = { entity: string; market: string; region: string; currency: 'HTG' | 'USD' | 'DOP' };
-export type Right = 'campaigns.simulate' | 'incidents.manage' | 'notifications.simulate' | 'wallets.reconcile' | 'finance.export' | 'suppliers.monitor' | 'cms.edit' | 'cms.publish' |
+export type Right = 'refunds.request' | 'refunds.approve' | 'refunds.execute' |
+  'campaigns.simulate' | 'incidents.manage' | 'notifications.simulate' | 'wallets.reconcile' | 'finance.export' | 'suppliers.monitor' | 'cms.edit' | 'cms.publish' |
   'extensions.manage' | 'audit.read' | 'backup.restore' | 'roles.manage' | 'documents.issue' | 'documents.read';
 export type Grant = {
   action: Right; effect: 'allow' | 'deny'; scope: Partial<Scope>; until?: number;

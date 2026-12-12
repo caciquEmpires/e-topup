@@ -31,3 +31,5 @@ Le 12 décembre 2026, E2 porte la progression à 13/24 dans le périmètre des d
 Le 12 décembre 2026, la saisie OCR de C2 est vérifiée sur doubles jusqu’au brouillon dans Chromium. Appliquer un résultat demande une nouvelle vérification manuelle du paiement. Voir OCR-01 et la recette isolée.
 
 Le 12 décembre 2026, C2 porte le total à 14/24 en simulation. La fiche DEMO-02 affiche le suivi et le reçu avec Auth et Firestore locaux. La vérification OCR est distincte et conserve la validation manuelle. La recette globale, le journal de consultation et le circuit d’approbation de C3 restent ouverts.
+
+Le 12 décembre 2026, C3 porte la recette isolée à 15/24. Le rappel différé et le remboursement approuvé sont reproductibles avec les lanceurs en mémoire. Les droits, le délai de démonstration, la séparation des identités et le plafond synthétique ne constituent aucune nouvelle décision commerciale. Le remboursement historique et les règles restent inchangés.

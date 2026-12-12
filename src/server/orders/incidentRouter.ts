@@ -4,12 +4,12 @@ import { Router, json } from 'express';
 import type { Auth } from 'firebase-admin/auth';
 import type { Firestore } from 'firebase-admin/firestore';
 import { authorize, Forbidden, type Policy, type Scope } from '../admin/access.ts';
-import { transition } from './fixtureActions.ts';
+import { prepareNotification, simulateNotification, transition } from './fixtureActions.ts';
 import { verifiedOperator } from './readOrders.ts';
 
 const hash=(value:string)=>createHash('sha256').update(value).digest('hex');
 const valid=(value:unknown):value is string=>typeof value==='string' && /^[a-f0-9]{64}$/.test(value);
-type Action=Parameters<typeof transition>[2];
+type Action=Parameters<typeof transition>[2]|{type:'remind'};
 type File=Parameters<typeof transition>[0] & {
   orderId:string; orderVersion:string; scope:string; currency:Scope['currency']; priority:'critical'; kind:'conflict';
 };
@@ -27,7 +27,7 @@ export function incidentRouter(auth:Auth,db:Firestore) {
     if(!write && req.method!=='GET') return void res.sendStatus(405);
     if(!valid(id)) return void res.sendStatus(404);
     const action:Action|undefined=write?req.body?.action:undefined;
-    if(write && (!action || !['assign','investigate','resolve'].includes(action.type) ||
+    if(write && (!action || !['assign','investigate','resolve','remind'].includes(action.type) ||
         !Number.isSafeInteger(req.body?.version) ||
         (action.type==='assign' && (typeof action.uid!=='string'|| !/^[a-zA-Z0-9_-]{1,64}$/.test(action.uid))) ||
         (action.type==='resolve' && !valid(action.proof)))) return void res.sendStatus(400);
@@ -55,6 +55,24 @@ export function incidentRouter(auth:Auth,db:Firestore) {
         }
         const policy=await member(uid);
         let current:Parameters<typeof transition>[0]=file;
+        const reminder=record.collection('reminders').doc('assigned');
+        if(action?.type==='remind'){
+          const now=Date.now();
+          authorize(policy,{uid,version:policy.version},'notifications.simulate',scope,now);
+          if(file.assignee!==uid) throw new Forbidden();
+          const settings=db.collection('demoIncidentPreferences').doc(uid);
+          const [queued,prefs]=await tx.getAll(reminder,settings);
+          const notice=prepareNotification(id,scope,'demo-incident-v1');
+          if(file.status!=='assigned'||file.version!==req.body.version||queued.get('version')!==file.version||
+             queued.get('actor')!==hash(uid)||queued.get('key')!==notice.key||
+             !Number.isSafeInteger(queued.get('due'))||queued.get('due')>now) throw new Conflict();
+          if(queued.get('stage')!=='queued') return {id,stage:'replay',preview:null};
+          const result=simulateNotification(notice,prefs.data() as Parameters<typeof simulateNotification>[1],
+            {uid,version:policy.version},policy,now);
+          if(result.preview) tx.update(settings,{remaining:result.remaining});
+          tx.update(reminder,{stage:result.item.stage,processedAt:now});
+          return {id,stage:result.item.stage,preview:result.preview};
+        }
         if(action){
           if(action.type==='assign' && action.uid!==uid) await member(action.uid);
           if(action.type==='resolve'){
@@ -66,6 +84,16 @@ export function incidentRouter(auth:Auth,db:Firestore) {
             current=transition({status:file.status,version:file.version,...(file.assignee?{assignee:file.assignee}:{})},
               req.body.version,action,scope,{uid,version:policy.version},policy,Date.now());
           } catch(error) {if(error instanceof Forbidden) throw error;throw new Conflict();}
+          if(action.type==='assign'){
+            const notice=prepareNotification(id,scope,'demo-incident-v1');
+            // Demo delay only. A due reminder cannot advance a case or authorize money movement.
+            tx.create(reminder,{key:notice.key,actor:hash(action.uid),version:current.version,
+              due:Date.now()+60000,stage:notice.stage});
+          }
+          if(action.type==='investigate'){
+            const queued=await tx.get(reminder);
+            if(queued.get('stage')==='queued') tx.update(reminder,{stage:'cancelled',processedAt:Date.now()});
+          }
           tx.update(record,current);
           tx.create(record.collection('audit').doc(String(current.version)),{
             action:action.type,version:current.version,actor:hash(uid),at:new Date(),status:current.status,

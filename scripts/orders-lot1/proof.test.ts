@@ -71,6 +71,7 @@ test('review conflict on Express with explicit denials, verified resolution and 
     assert.equal((await read()).status,404);
     rows.set(grant,policy);
     assert.equal((await post(2,{type:'investigate'})).status,200);
+    assert.equal(rows.get(path+'/reminders/assigned')?.stage,'cancelled');
     const proof='b'.repeat(64);
     const resolution={type:'resolve',proof};
     assert.equal((await post(3,resolution)).status,409);
@@ -145,4 +146,46 @@ test('Express returns a private history and receipt only for the current rights 
     rows.set(grant,{...policy,denyScopes:['demo']});
     assert.equal((await read()).status,404);
   } finally {server.close(()=>{});}
+});
+
+test('Rappel différé lié à la session et à la version, quota et révocation sans effet financier',async t=>{
+  for(const consent of [true,false]){
+    const {db,rows,send}=fixture();
+    await send();
+    assert.equal(await send({paymentId:'other'}),'review');
+    const path=[...rows.keys()].find(k=>k.startsWith('demoProofConflicts/'))!;
+    const key=path+'/reminders/assigned';
+    const scope={entity:'entity',market:'market',region:'global',currency:'USD'};
+    const access={uid:'reader',version:1,revoked:false,grants:['incidents.manage','notifications.simulate']
+      .map(action=>({action,effect:'allow',scope}))};
+    const rights='demoIncidentPolicies/reader',prefs='demoIncidentPreferences/reader';
+    rows.set(rights,access);
+    rows.set(prefs,{channel:'in-app',lang:'es',remaining:1,configured:true,consent});
+    const auth={verifyIdToken:async()=>({uid:'reader',email_verified:true})} as unknown as Auth;
+    const app=express();
+    app.use(incidentRouter(auth,db));
+    const server=app.listen(0,'127.0.0.1',()=>{});
+    t.after(()=>{server.close(()=>{});});
+    const addr=server.address();assert.ok(addr&&typeof addr!=='string');
+    const url='http://127.0.0.1:'+addr.port+'/'+path.split('/')[1];
+    const post=(action:unknown,version=2)=>fetch(url,{method:'POST',headers:{
+      'content-type':'application/json',authorization:'Bearer fixture'},body:JSON.stringify({action,version})});
+    const remind=()=>post({type:'remind'});
+    assert.equal((await post({type:'assign',uid:'reader'},1)).status,200);
+    assert.equal((await remind()).status,409);
+    rows.get(key)!.due=Date.now()-1;
+    rows.set(rights,{...access,revoked:true});
+    assert.equal((await remind()).status,404);
+    rows.set(rights,{...access,grants:access.grants.slice(0,1)});
+    assert.equal((await remind()).status,404);
+    rows.set(rights,access);
+    assert.equal((await post({type:'remind'},1)).status,409);
+    const results=await Promise.all([1,2].map(async()=> (await remind()).json()));
+    assert.deepEqual(results.map(x=>x.stage).sort(),['replay',consent?'simulated':'suppressed'].sort());
+    assert.equal(results.filter(x=>x.preview?.startsWith('Incidente')).length,consent?1:0);
+    assert.equal(rows.get(prefs)?.remaining,consent?0:1);
+    assert.equal(rows.get(path)?.status,'assigned');
+    assert.equal(rows.get(orderPath)?.declaredPayment,'paid');
+    assert.ok(![...rows.keys()].some(k=>/demoRefund(Cases|Intents|Ledger)|clientWallets/.test(k)));
+  }
 });

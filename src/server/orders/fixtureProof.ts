@@ -49,7 +49,8 @@ export async function recordFixtureProof(db:Firestore,raw:Buffer,signature:strin
         order.declaredPayment!=='paid' || e.currency!==order.total?.currency || minor(order.total)!==e.amountMinor)
       throw Error('Preuve incompatible');
     const code=receiptCode(eventKey,e.orderId,e.version);
-    if (previous.exists && source.get('proofVersion')===e.version && source.get('proofReceiptHash')===digest(code) &&
+    if (previous.exists && issued.get('paymentKey')===paymentKey && claimed.get('provider')===e.provider &&
+        source.get('proofVersion')===e.version && source.get('proofReceiptHash')===digest(code) &&
         source.get('confirmedAt')===issued.get('at') && source.get('confirmedMinor')===e.amountMinor &&
         source.get('confirmedCurrency')===e.currency &&
         issued.get('code')===code && issued.get('kind')==='demo-non-fiscal' &&
@@ -60,8 +61,15 @@ export async function recordFixtureProof(db:Firestore,raw:Buffer,signature:strin
         issued.get('amountMinor')===e.amountMinor && issued.get('currency')===e.currency) return 'replay';
     if (previous.exists || claimed.exists || issued.exists) {
       const conflict=db.collection('demoProofConflicts').doc(fingerprint);
-      if (!(await tx.get(conflict)).exists) tx.create(conflict,{eventKey,kind:'conflict',scope:e.scope,orderId:e.orderId,orderVersion:e.version,
+      const existingConflict=await tx.get(conflict);
+      // Keep the original proof and receipt immutable, even on cross-order collisions.
+      const affected=[...new Set([e.orderId,claimed.get('orderId'),previous.get('orderId')])]
+        .filter(value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value));
+      const holds=affected.map(value=>db.collection('demoRefundBlocks').doc(value));
+      const blocked=await tx.getAll(...holds);
+      if (!existingConflict.exists) tx.create(conflict,{eventKey,kind:'conflict',scope:e.scope,orderId:e.orderId,orderVersion:e.version,
         currency:e.currency,status:'open',priority:'critical',version:1,recordedAt:new Date()});
+      blocked.forEach((item,i)=>{ if(!item.exists) tx.create(holds[i],{reason:'conflict'}); });
       return 'review';
     }
     const at=new Date().toISOString();
@@ -71,8 +79,8 @@ export async function recordFixtureProof(db:Firestore,raw:Buffer,signature:strin
       tx.create(db.collection('demoNoticeQueue').doc(notice.key),notice);
     }
     tx.create(event,{fingerprint,orderId:e.orderId,at});
-    tx.create(payment,{orderId:e.orderId,eventKey});
-    tx.create(receipt,{eventKey,version:e.version,scope:e.scope,code,at,
+    tx.create(payment,{orderId:e.orderId,eventKey,provider:e.provider});
+    tx.create(receipt,{eventKey,paymentKey,version:e.version,scope:e.scope,code,at,
       amountMinor:e.amountMinor,currency:e.currency,kind:'demo-non-fiscal'});
     tx.update(row,{proofVersion:e.version,proofReceiptHash:digest(code),confirmedAt:at,confirmedMinor:e.amountMinor,confirmedCurrency:e.currency});
     tx.create(db.collection('ordersCommercialAudit').doc(code),{

@@ -32,7 +32,7 @@ export async function observeFixtureDelivery(db:Firestore, observation:Observati
     const total=current.get('total');
     const amount=minor(total);
     const confirmed=current.get('confirmedAt');
-    if(binding.get('verified')!==true||binding.get('state')!=='verified'||binding.get('kind')!=='server-checkout'||
+    if(current.get('refundHold')===true||binding.get('verified')!==true||binding.get('state')!=='verified'||binding.get('kind')!=='server-checkout'||
         binding.get('source')!=='client'||binding.get('scopeId')!==scope||binding.get('version')!==version||
         !valid(binding.get('customerId'))||binding.get('customerId')!==current.get('customerId')||
         current.get('source')!=='client'||current.get('scopeId')!==scope||current.get('proofVersion')!==version||

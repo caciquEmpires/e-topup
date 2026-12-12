@@ -140,15 +140,20 @@ check('clients/demoB',denied);
 check('clientWallets/demoA_USD',missing);
 check('clientWallets/demoB_USD',denied);
 for(const collection of ['paymentConfig','demoReceipts','demoProofEvents','demoContentPolicies',
+  'demoRefundBlocks','demoRefundPolicies','demoRefundEvidence','demoRefundCases','demoRefundIntents','demoRefundLedger',
   'demoFinancePolicies','ordersOperatorPolicies','ordersCommercialRegistry','demoContent',
   'demoNoticeQueue','demoProofConflicts','demoPaymentClaims','catalogOperatorPolicies','catalogFixtureSupply',
-  'demoIncidentPolicies','demoIncidentEvidence','demoRoleManagers','demoRoleTargets',
+  'demoIncidentPreferences','demoIncidentPolicies','demoIncidentEvidence','demoRoleManagers','demoRoleTargets',
   'demoCampaigns','demoAudience','demoSupplyFeeds','adminRoles','roleAuditLogs','ordersReadPartitions','ordersCommercialAudit']){
   check(collection+'/demoA',denied);
   check(collection+'/demoA',denied,true);
 }
 for (const collection of ['clientOrders','clientLedger','stripeTransactions','clientDeposits','clientWallets'])
   check(collection+'/demoA_USD',denied,true);
+check('demoProofConflicts/demo-a/reminders/assigned',denied);
+check('demoProofConflicts/demo-a/reminders/assigned',denied,true);
+check('demoRefundCases/demo-a/audit/2',denied);
+check('demoRefundCases/demo-a/audit/2',denied,true);
 for(const step of ['in-progress','delivered']){
   const path='demoDeliveryEvidence/demo-a/steps/'+step;
   check(path,denied);

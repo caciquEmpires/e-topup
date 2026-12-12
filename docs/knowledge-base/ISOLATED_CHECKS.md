@@ -160,3 +160,18 @@ Sous Node 22, verify-local.mjs inclut scan.test.ts. Pour le parcours Chromium, d
 Après annulation, vérifier que la capture suivante attend une action explicite. Les choix de correction manuelle et de confirmation de la capture ne confirment jamais le paiement du client. Le formulaire repasse en attente et efface la référence de paiement. Un code absent ne doit pas être remplacé par le code du brouillon précédent. Aucun enregistrement de commande, aucune création de carte ou livraison pendant ce test.
 
 Le test API contrôle quatre requêtes par minute et 150 par période de 24 heures par UID avec une horloge simulée. Ces compteurs restent locaux à une instance. La signature PNG ou JPEG est contrôlée sans garantir le décodage complet de l’image. Aucun secret Gemini ou compte fournisseur nécessaire.
+
+## C3 — rappel et approbation du 12 décembre 2026
+
+Depuis la racine sous Node 22, exécuter séparément les deux scénarios. Le transport Express et les identités sont en mémoire, sans écoute HTTP ni fournisseur. Chaque invocation repart de données vierges.
+
+```sh
+node --import tsx scripts/orders-lot1/incident-local.ts
+node --import tsx scripts/orders-lot1/refund-local.ts
+```
+
+Le premier scénario crée un conflit, affecte le dossier et attend une minute. L’action remind contrôle l’affectation, la version, le périmètre, les deux permissions, le canal, la langue, le consentement et le quota. Elle conserve l’état de l’incident. La répétition ne consomme rien. Le lanceur doit rester actif. Aucun service permanent.
+
+Le second affiche l’instantané de la ligne synthétique de 12 USD et attend la saisie. Entrée laisse la demande sans décision. REJETER indique des pièces insuffisantes. APPROUVER simule un accord distinct puis une réponse incertaine et sa confirmation par le double. Les trois identités et le second facteur sont fictifs. La fenêtre de cinq minutes et le plafond intégral servent au test uniquement. Le routeur de remboursement est réservé à ce scénario et aux tests. Aucun crédit de portefeuille, aucune écriture dans le registre historique.
+
+Rejouer verify-local.mjs pour les refus et la concurrence. refund.test.ts vérifie aussi la libération après échec confirmé, la révocation, le litige, la limite, les références et l’expiration. Un conflit de preuve bloque les demandes concernées sans modifier les justificatifs initiaux. La résolution d’un incident ne libère pas ce blocage. Les lectures et créations directes des nouvelles collections sont refusées par le moteur Firestore embarqué. Le test du moteur ne prouve pas la concurrence des transactions sur TCP.

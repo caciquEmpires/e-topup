@@ -17,10 +17,10 @@ export function transition(caseFile:Incident, expected:number, action:Action, sc
 }
 
 export type Notification = {
-  key:string; scope:Scope; template:'demo-payment-v1'|'demo-offer-v1'; stage:'queued'|'simulated'|'suppressed';
+  key:string; scope:Scope; template:'demo-payment-v1'|'demo-offer-v1'|'demo-incident-v1'; stage:'queued'|'simulated'|'suppressed';
 };
 export function prepareNotification(recordId:string,scope:Scope,template:Notification['template']):Notification {
-  if (!/^[a-f0-9]{64}$/.test(recordId) || !['demo-payment-v1','demo-offer-v1'].includes(template))
+  if (!/^[a-f0-9]{64}$/.test(recordId) || !['demo-payment-v1','demo-offer-v1','demo-incident-v1'].includes(template))
     throw Error('Événement inconnu');
   return {key:createHash('sha256').update(JSON.stringify([recordId,scope.entity,scope.market,scope.region,
     scope.currency,template])).digest('hex'),scope:{...scope},template,stage:'queued'};
@@ -28,6 +28,7 @@ export function prepareNotification(recordId:string,scope:Scope,template:Notific
 
 type Settings={lang:'fr'|'es';channel:'in-app';consent:boolean;configured:boolean;remaining:number};
 const templates={
+  'demo-incident-v1':{fr:'Incident de démonstration en attente d’investigation.',es:'Incidente de demostración pendiente de investigación.'},
   'demo-payment-v1':{fr:'Paiement confirmé en démonstration.',es:'Pago confirmado en demostración.'},
   'demo-offer-v1':{fr:'Offre de démonstration disponible.',es:'Oferta de demostración disponible.'}
 };

@@ -1,10 +1,10 @@
 # Progression E-TOPUP Development Mode 2.0
 
-**58,3 % · 14 jalons validés sur 24**
+**62,5 % · 15 jalons validés sur 24**
 
 Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point lorsque son critère est utilisable et vérifié en environnement isolé. Les travaux conçus, développés ou intégrés sans validation restent à zéro. Les simulations sont signalées. La livraison production constitue une décision ultérieure distincte.
 
-**En cours · 9 jalons**. F1–F4, C3, M2–M3 et A1–A2. A4 reste planifié.
+**En cours · 8 jalons**. F1–F4, M2–M3 et A1–A2. A4 reste planifié.
 
 | Phase | Jalons et critère principal | État |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point 
 | 1 · Admin Center | F4 Continuité boutique, marchand et responsive | Régression de l’application à contrôler par parcours. |
 | 2 · Commerce | C1 Commandes en lecture, liste ciblée, fiche et RBAC+ | **Validé sur fixtures** pour une partition. Filtres de période UTC, paiement et livraison. Transfert entre deux périmètres contrôlé côté serveur. |
 | 2 · Commerce | C2 Création/OCR, preuve, suivi, reçu et historique | **Validé sur fixtures**. Saisie et OCR sur double jusqu’au brouillon. Création idempotente, paiement simulé, suivi, reçu privé et historique vérifiés sur émulateurs locaux. |
-| 2 · Commerce | C3 Incidents, notifications, automation et remboursement approuvé | Conflits dédupliqués et transitions testées. Pas de remboursement déclenché. Traitement différé et approbation renforcée à intégrer. |
+| 2 · Commerce | C3 Incidents, notifications, automation et remboursement approuvé | **Validé sur fixtures**. Incident et rappel différé sous session active. Décision explicite, réservation, réponse ambiguë et rapprochement du remboursement intégral sur double. |
 | 2 · Commerce | C4 Catalogue commercial, variantes, catégories et marques | **Validé sur fixtures**. Produits, variantes, référentiels et offres multi-marchés avec validation et droits distincts de publication. Aperçu d’une révision immuable. |
 | 2 · Commerce | C5 Synchronisation, sources multiples, prix et disponibilité | **Validé sur fixtures**. Adaptateur du catalogue HEXZ historique, associations multi-sources, stocks versionnés et prix par marché et devise. |
 | 2 · Commerce | C6 Comptes clients, historique, préférences et assistance | **Validé sur fixtures**. Profils et historique paginés, préférences de langue et thème, ouverture et clôture de dossiers d’assistance locaux. |
@@ -200,3 +200,9 @@ Chromium a transmis une image synthétique du composant de saisie à Express en 
 Base `593437c0ddb343bd0167138fc104ee69b27811f4`. La fiche distingue un statut déclaré d’un suivi simulé lié à la commande, à sa version, au périmètre et au reçu. Deux confirmations simultanées produisent une inscription et un rejeu. Une incohérence retire la mention de suivi vérifié. Les deux événements privés sont inaccessibles au client par REST.
 
 Recettes complémentaires sur données synthétiques. Chromium vérifie séparément la saisie OCR avec contrôle manuel et la fiche DEMO-02 servie par Express avec Auth et Firestore locaux. Aucun passage automatique de l’OCR au paiement, aucun envoi fournisseur. C2 porte le total à 14/24 dans ce périmètre. TypeScript, lint, 168 tests, 151 contrôles Firestore, build Vite/PWA et huit rendus réussis. L’avertissement de taille D-02 subsiste.
+
+## 12 décembre 2026 — C3, incident et remboursement sur doubles
+
+Base `7fae4571012aff80e5f932c5114a917422b2bfe2`. Le rappel après affectation a attendu une minute, revérifié la session puis produit un aperçu unique. Les tests couvrent aussi le retrait de permission, le consentement, la concurrence et l’annulation à l’ouverture de l’investigation. Aucun rappel ne déclenche un remboursement.
+
+Le lanceur interactif a été exercé sans décision, avec rejet motivé et avec confirmation explicite simulée. Le double réserve une seule fois, garde la réservation après réponse ambiguë et rapproche sur la même référence. Les essais de concurrence utilisent le stockage sérialisé en mémoire. TypeScript, lint des règles, 174 tests, 169 contrôles Firestore et build Vite/PWA réussis. D-02 reste ouvert. Total de 15/24 dans le périmètre isolé. Voir FIN-05 pour les limites.
