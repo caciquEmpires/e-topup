@@ -49,7 +49,7 @@ export function campaignRouter(auth:Auth,db:Firestore,clock={now:Date.now, wait:
         const [grant,workspace,record]=await tx.getAll(db.collection('demoContentPolicies').doc(uid),
           db.collection('demoContent').doc('studio'),root);
         const now=clock.now();
-        const policy=await effective(db,tx,grant.data() as Policy|undefined,now);
+        const policy=await effective(db,tx,grant.data() as Policy|undefined,now,res.locals.authTime);
         const work=workspace.data() as Workspace;
         if (!policy) throw new Forbidden();
         const actor={uid,version:policy.version};

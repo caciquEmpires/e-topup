@@ -101,3 +101,16 @@ test('delegation enforces MFA, scope, eligibility, policy versions, explicit den
     assert.doesNotMatch(JSON.stringify(audit),/"manager"|"target"|Bearer/);
   }finally{server.close(()=>{});}
 });
+
+test('Le verrou de récupération exige une nouvelle authentification et conserve les refus',async()=>{
+  const {db}=fixture();
+  const base={...manager,grants:[...manager.grants,{effect:'deny' as const,scope,action:'cms.edit' as const}]};
+  const resolve=(locked:boolean,after:number,authTime?:number)=>db.runTransaction(tx=>
+    effective(db,tx,{...base,recovery:{locked,after}},2000,authTime));
+  await assert.rejects(resolve(true,1000,1500));
+  for(const authTime of [undefined,NaN,999,1000,2001]) await assert.rejects(resolve(false,1000,authTime));
+  for(const cutoff of [-1,NaN,0.5]) await assert.rejects(resolve(false,cutoff,1500));
+  const restored=await resolve(false,1000,1500);
+  assert.deepEqual(restored?.grants,base.grants);
+  assert.throws(()=>authorize(restored,{uid:manager.uid,version:1},'cms.edit',scope,2000));
+});

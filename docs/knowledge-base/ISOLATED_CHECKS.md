@@ -175,3 +175,19 @@ Le premier scénario crée un conflit, affecte le dossier et attend une minute. 
 Le second affiche l’instantané de la ligne synthétique de 12 USD et attend la saisie. Entrée laisse la demande sans décision. REJETER indique des pièces insuffisantes. APPROUVER simule un accord distinct puis une réponse incertaine et sa confirmation par le double. Les trois identités et le second facteur sont fictifs. La fenêtre de cinq minutes et le plafond intégral servent au test uniquement. Le routeur de remboursement est réservé à ce scénario et aux tests. Aucun crédit de portefeuille, aucune écriture dans le registre historique.
 
 Rejouer verify-local.mjs pour les refus et la concurrence. refund.test.ts vérifie aussi la libération après échec confirmé, la révocation, le litige, la limite, les références et l’expiration. Un conflit de preuve bloque les demandes concernées sans modifier les justificatifs initiaux. La résolution d’un incident ne libère pas ce blocage. Les lectures et créations directes des nouvelles collections sont refusées par le moteur Firestore embarqué. Le test du moteur ne prouve pas la concurrence des transactions sur TCP.
+
+## A1 — contrôle intégré du 12 décembre 2026
+
+Utiliser Node 22, Java 21, Auth Emulator de firebase-tools 15.0.0 et Firestore Emulator 1.22.0 avec les règles du dépôt sur la base par défaut de demo-orders-lot1. Démarrer des émulateurs locaux vierges pour chaque scénario, sans import ni export. Les deux lanceurs créent leurs propres comptes synthétiques. Ne jamais conserver les journaux du simulateur de second facteur.
+
+```sh
+export FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080
+export GCLOUD_PROJECT=demo-orders-lot1 GOOGLE_CLOUD_PROJECT=demo-orders-lot1
+node --require ./scripts/orders-lot1/loopback-only.cjs --import tsx scripts/orders-lot1/roles-emulator.ts
+# Arrêter les deux émulateurs et les redémarrer vierges.
+node --require ./scripts/orders-lot1/loopback-only.cjs --import tsx scripts/orders-lot1/owner-emulator.ts
+```
+
+Le premier parcours utilise le second facteur téléphonique fictif d’Auth Emulator sans SMS externe. Pour editor, analyst et reviewer, attendre 200 et 409 en concurrence, accès limité à un seul module, refus de publication et d’export, perte du droit après changement de marché ou révocation et journal privé inaccessible par REST.
+
+Le second vérifie les signatures éphémères dans le premier processus puis enregistre la décision en attente. Un processus distinct réclame la décision en transaction, révoque les sessions locales et vérifie la date de révocation avant de lever le verrou. Une seconde revendication est refusée. Après une interruption au stade de révocation, le verrou reste fermé. Aucune reprise automatique dans cet état. Le jeton précédent doit échouer avec 401. La nouvelle session doit obtenir 200 sur l’aperçu et les statistiques et 403 sur la publication. La décision survit au changement de processus dans le même émulateur. Aucun redémarrage avec export de données, aucun gestionnaire de clés ni compte réel n’est testé.

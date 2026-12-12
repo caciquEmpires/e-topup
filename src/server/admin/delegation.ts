@@ -13,7 +13,7 @@ const roles = {
 } as const;
 type Role=keyof typeof roles;
 type Binding={issuer:string;version:number;scope:Scope;right:Right;until:number};
-export type Managed=Policy & {managed?:boolean;delegation?:Binding|null};
+export type Managed=Policy & {managed?:boolean;delegation?:Binding|null;recovery?:{locked:boolean;after:number}};
 const subject=(s:string)=>createHash('sha256').update(s).digest('hex');
 const identifier=(s:unknown):s is string=>typeof s==='string' && /^[a-zA-Z0-9_-]{1,128}$/.test(s);
 const deny=():never=>{throw new Forbidden('Délégation refusée');};
@@ -25,7 +25,12 @@ function assertManager(manager:Policy|undefined,grant:Binding,now:number,issue:b
 }
 
 // Read the manager in the same transaction as the protected resource. No cached authorization.
-export async function effective(db:Firestore,tx:Transaction,base:Managed|undefined,now:number):Promise<Policy|undefined> {
+export async function effective(db:Firestore,tx:Transaction,base:Managed|undefined,now:number,authTime?:number):Promise<Policy|undefined> {
+  if(base?.recovery!==undefined){
+    const gate=base.recovery;
+    if(!gate||gate.locked!==false||!Number.isSafeInteger(gate.after)||gate.after<0||
+       typeof authTime!=='number'||!Number.isSafeInteger(authTime)||authTime<=gate.after||authTime>now) return deny();
+  }
   if(!base?.managed) return base;
   const binding=base.delegation;
   if (!binding || binding.issuer===base.uid || !identifier(binding.issuer) ||

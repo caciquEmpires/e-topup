@@ -143,7 +143,7 @@ for(const collection of ['paymentConfig','demoReceipts','demoProofEvents','demoC
   'demoRefundBlocks','demoRefundPolicies','demoRefundEvidence','demoRefundCases','demoRefundIntents','demoRefundLedger',
   'demoFinancePolicies','ordersOperatorPolicies','ordersCommercialRegistry','demoContent',
   'demoNoticeQueue','demoProofConflicts','demoPaymentClaims','catalogOperatorPolicies','catalogFixtureSupply',
-  'demoIncidentPreferences','demoIncidentPolicies','demoIncidentEvidence','demoRoleManagers','demoRoleTargets',
+  'demoIncidentPreferences','demoIncidentPolicies','demoIncidentEvidence','demoRoleManagers','demoRoleTargets','demoOwnerRecovery',
   'demoCampaigns','demoAudience','demoSupplyFeeds','adminRoles','roleAuditLogs','ordersReadPartitions','ordersCommercialAudit']){
   check(collection+'/demoA',denied);
   check(collection+'/demoA',denied,true);
@@ -152,6 +152,12 @@ for (const collection of ['clientOrders','clientLedger','stripeTransactions','cl
   check(collection+'/demoA_USD',denied,true);
 check('demoProofConflicts/demo-a/reminders/assigned',denied);
 check('demoProofConflicts/demo-a/reminders/assigned',denied,true);
+for(const name of ['demoContentPolicies','demoFinancePolicies','demoIncidentPolicies']){
+  check(name+'/demo-a/audit/3',denied);
+  check(name+'/demo-a/audit/3',denied,true);
+}
+check('demoOwnerRecovery/demo-a/audit/2',denied);
+check('demoOwnerRecovery/demo-a/audit/2',denied,true);
 check('demoRefundCases/demo-a/audit/2',denied);
 check('demoRefundCases/demo-a/audit/2',denied,true);
 for(const step of ['in-progress','delivered']){

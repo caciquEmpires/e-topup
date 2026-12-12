@@ -22,7 +22,7 @@ export function contentRouter(auth:Auth,db:Firestore,assets:ReadonlySet<string>)
     try {
       const result=await db.runTransaction(async tx=>{
         const [grant,doc]=await tx.getAll(db.collection('demoContentPolicies').doc(uid),root);
-        const policy=await effective(db,tx,grant.data() as Policy|undefined,Date.now());
+        const policy=await effective(db,tx,grant.data() as Policy|undefined,Date.now(),res.locals.authTime);
         const work=doc.data() as Workspace;
         if (!policy) throw new Forbidden();
         authorize(policy,{uid,version:policy.version},view==='modules'?'extensions.manage':
@@ -43,7 +43,7 @@ export function contentRouter(auth:Auth,db:Firestore,assets:ReadonlySet<string>)
     try {
       const result=await db.runTransaction(async tx=>{
         const [grant,doc]=await tx.getAll(db.collection('demoContentPolicies').doc(uid),root);
-        const policy=await effective(db,tx,grant.data() as Policy|undefined,Date.now());
+        const policy=await effective(db,tx,grant.data() as Policy|undefined,Date.now(),res.locals.authTime);
         if (!policy) throw new Forbidden();
         const current=doc.data() as Workspace;
         const now=Date.now();

@@ -1,10 +1,10 @@
 # Progression E-TOPUP Development Mode 2.0
 
-**62,5 % · 15 jalons validés sur 24**
+**66,7 % · 16 jalons validés sur 24**
 
 Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point lorsque son critère est utilisable et vérifié en environnement isolé. Les travaux conçus, développés ou intégrés sans validation restent à zéro. Les simulations sont signalées. La livraison production constitue une décision ultérieure distincte.
 
-**En cours · 8 jalons**. F1–F4, M2–M3 et A1–A2. A4 reste planifié.
+**En cours · 7 jalons**. F1–F4, M2–M3 et A2. A4 reste planifié.
 
 | Phase | Jalons et critère principal | État |
 | --- | --- | --- |
@@ -28,7 +28,7 @@ Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point 
 | 4 · Extensions | E2 Stripe et PayPal sur doubles, autres connecteurs configurables | **Validé sur fixtures**. Quatre sources synthétiques, paramètres bornés, contrôle des preuves et du reçu. Aucun protocole marchand actif. |
 | 4 · Extensions | E3 Coupons, promotions et campagnes | **Validé sur fixtures**. Campagne, création et édition du coupon, remise fixe ou proportionnelle, commande portefeuille, rejeu et dernière utilisation concurrente. |
 | 4 · Extensions | E4 Notifications, automatisations et statistiques marketing | **Validé sur fixtures**. Notifications localisées, simulation différée sous session active, consentement, quota, déduplication et compteurs privés. |
-| 5 · Administration | A1 Rôles, permissions et périmètres multi-modules | Délégation de trois rôles bornés avec authentification récente, second facteur et réévaluation des droits. Récupération propriétaire à tester. |
+| 5 · Administration | A1 Rôles, permissions et périmètres multi-modules | **Validé sur fixtures**. Trois rôles temporaires sous Auth et Firestore locaux avec second facteur simulé, changement de périmètre et révocation. Reprise du compte synthétique après interruption avec conservation des refus. |
 | 5 · Administration | A2 Journal d’audit, incidents et surveillance | Incidents liés aux conflits de preuve, contrôle des transitions et journal transactionnel. Consolider les vues de surveillance. |
 | 5 · Administration | A3 Sauvegarde, restauration et diagnostic | **Validé sur fixtures**. Restauration Git indépendante et aller-retour chiffré des versions CMS et de trois relevés synthétiques, diagnostic comparé. |
 | 5 · Administration | A4 Recette générale et version candidate | Après intégration complète, correction et audit général. |
@@ -206,3 +206,9 @@ Recettes complémentaires sur données synthétiques. Chromium vérifie séparé
 Base `7fae4571012aff80e5f932c5114a917422b2bfe2`. Le rappel après affectation a attendu une minute, revérifié la session puis produit un aperçu unique. Les tests couvrent aussi le retrait de permission, le consentement, la concurrence et l’annulation à l’ouverture de l’investigation. Aucun rappel ne déclenche un remboursement.
 
 Le lanceur interactif a été exercé sans décision, avec rejet motivé et avec confirmation explicite simulée. Le double réserve une seule fois, garde la réservation après réponse ambiguë et rapproche sur la même référence. Les essais de concurrence utilisent le stockage sérialisé en mémoire. TypeScript, lint des règles, 174 tests, 169 contrôles Firestore et build Vite/PWA réussis. D-02 reste ouvert. Total de 15/24 dans le périmètre isolé. Voir FIN-05 pour les limites.
+
+## 12 décembre 2026 — A1, délégations et récupération en environnement isolé
+
+Base `12d7235a78c753df1438b25e0c8a7fc7dfc4edb4`. Sous Auth Emulator et Firestore Emulator, deux attributions simultanées pour chacun des trois rôles produisent une réussite et un conflit. Les accès à l’atelier, aux incidents et au rapprochement restent cloisonnés. Changement de marché, révocation et lecture REST directe des journaux vérifiés.
+
+Un second processus reprend la décision à deux signatures enregistrée dans Firestore. Une seule reprise concurrente aboutit. L’ancien jeton est rejeté et une nouvelle authentification restitue l’aperçu et les statistiques, sans lever le refus de publication. Aucune clé durable ni route de secours. Recette A1 sur fixtures, soit 16/24. TypeScript, lint des règles, 175 tests, 179 contrôles Firestore et build Vite/PWA réussis. L’avertissement D-02 subsiste. Voir IAM-01.
