@@ -17,3 +17,5 @@ C7 validé sur trois devises synthétiques. Le suivi multi-source et les exports
 Atelier CMS et contrôle de restauration disponibles en local. M1, M4 et A3 validés sur fixtures. Le tableau de progression fait foi.
 
 Le moteur Firestore fonctionne en mémoire sans socket. Voir QA-02 et SEC-01 pour les limites et la suite de la recette.
+
+Le registre des neuf modules et ses effets sur le CMS et les campagnes sont validés en environnement isolé. E1 porte la progression à 8/24. Reprendre le dernier HEAD distant vérifié de develop en suivant la [recette de reprise](knowledge-base/ISOLATED_CHECKS.md). Ne jamais déduire une progression du seul déclenchement d’une tâche.

@@ -14,5 +14,17 @@ export const demoSite:Site={
 export const demoWorkspace=()=>startWorkspace(demoScope,demoSite,assets);
 export const contentPolicy=(uid:string):Policy=>({uid,version:1,revoked:false,grants:[
   {action:'cms.edit',effect:'allow',scope:demoScope},{action:'cms.publish',effect:'allow',scope:demoScope},
+  {action:'campaigns.simulate',effect:'allow',scope:demoScope},
+  {action:'notifications.simulate',effect:'allow',scope:demoScope},{action:'audit.read',effect:'allow',scope:demoScope},
   {action:'extensions.manage',effect:'allow',scope:demoScope}
 ]});
+
+export function demoCampaign(now:number){
+  return {scope:demoScope,starts:now,simulated:0,suppressed:0,
+    promo:{id:'demo-sale',code:'DEMO',active:true,currency:demoScope.currency,discountType:'percent',
+      discountValue:10,minOrderAmount:5,maxUses:3,usedCount:0,expiresAtIso:new Date(now+86400000).toISOString()}};
+}
+export function demoAudience(consent:boolean){
+  return {scope:demoScope,subtotalMinor:1250,
+    settings:{channel:'in-app',configured:true,lang:'es',consent,remaining:1}};
+}

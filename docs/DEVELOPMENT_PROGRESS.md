@@ -1,10 +1,10 @@
 # Progression E-TOPUP Development Mode 2.0
 
-**29,2 % · 7 jalons validés sur 24**
+**33,3 % · 8 jalons validés sur 24**
 
 Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point lorsque son critère est utilisable et vérifié en environnement isolé. Les travaux conçus, développés ou intégrés sans validation restent à zéro. Les simulations sont signalées. La livraison production constitue une décision ultérieure distincte.
 
-**En cours · 16 jalons**. F1–F4, C2–C3, C5, C8, M2–M3, E1–E4 et A1–A2. A4 reste planifié.
+**En cours · 15 jalons**. F1–F4, C2–C3, C5, C8, M2–M3, E2–E4 et A1–A2. A4 reste planifié.
 
 | Phase | Jalons et critère principal | État |
 | --- | --- | --- |
@@ -24,10 +24,10 @@ Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point 
 | 3 · CMS | M2 Menus, navigation et priorisation commerciale | Ordre et liens vérifiés sur API. Navigation dans la boutique à recetter. |
 | 3 · CMS | M3 Médias, bannières et thèmes de boutique | Thèmes clair et sombre et bannière locale en liste autorisée. Bibliothèque de médias et conformité visuelle à poursuivre. |
 | 3 · CMS | M4 Aperçu, brouillon, version et publication contrôlée | **Validé sur fixtures**. Aperçu local, publication par droit distinct, historique immuable et restauration en brouillon. |
-| 4 · Extensions | E1 Gestionnaire de modules et d’extensions | Registre à neuf entrées, activation et contrôle de dépendances. Raccordement des extensions métier à poursuivre. |
+| 4 · Extensions | E1 Gestionnaire de modules et d’extensions | **Validé sur fixtures**. Registre, dépendances, activation, conservation et raccordement CMS, campagnes et statistiques vérifiés sur API. |
 | 4 · Extensions | E2 Stripe et PayPal sur doubles, autres connecteurs configurables | Stripe testé en mémoire. Preuves Stripe et PayPal simulées avec contrat interne. Les protocoles réels et les connecteurs configurables restent distincts. |
-| 4 · Extensions | E3 Coupons, promotions et campagnes | Parcours existants à recetter et compléter. |
-| 4 · Extensions | E4 Notifications, automatisations et statistiques marketing | File synthétique après confirmation et simulation interne localisée. Consentement, quota et déduplication testés. Intégrer les campagnes et les compteurs persistants. |
+| 4 · Extensions | E3 Coupons, promotions et campagnes | Calcul historique des remises intégré à une campagne simulée. Parcours de commande à vérifier. |
+| 4 · Extensions | E4 Notifications, automatisations et statistiques marketing | File synthétique après confirmation et simulation interne localisée. Consentement, quota et déduplication testés. Campagnes et compteurs transactionnels sur double. Déclenchement différé à vérifier. |
 | 5 · Administration | A1 Rôles, permissions et périmètres multi-modules | Délégation de trois rôles bornés avec authentification récente, second facteur et réévaluation des droits. Récupération propriétaire à tester. |
 | 5 · Administration | A2 Journal d’audit, incidents et surveillance | Incidents liés aux conflits de preuve, contrôle des transitions et journal transactionnel. Consolider les vues de surveillance. |
 | 5 · Administration | A3 Sauvegarde, restauration et diagnostic | **Validé sur fixtures**. Restauration Git indépendante et aller-retour chiffré des versions CMS et de trois relevés synthétiques, diagnostic comparé. |
@@ -134,3 +134,11 @@ Depuis 026e077, 140 tests applicatifs réussis en série, 83 vérifications du m
 F1–F4 et C7. Chrome confirme les huit destinations historiques à la frontière du composant, les thèmes, le clavier, les refus et la reprise, les formats français des agrégats, les cartes séparées et une devise inaccessible. Les composants historiques sont remplacés dans cet essai. Les chiffres d’affaires, bénéfices, clients actifs et soldes fournisseurs restent à raccorder. Aucun nouveau jalon crédité.
 
 Quatre déclenchements horaires enregistrés sans résultat ni nouveau SHA. La reprise interactive a retrouvé les modifications locales et relancé intégralement les tests interrompus.
+
+## 11 décembre 2026 — extensions et campagnes
+
+E1 validé sur fixtures. Les tests studio.test.ts et campaign.test.ts exercent le registre de neuf entrées, le noyau obligatoire, les huit désactivations et réactivations, les dépendances invalides, la conservation des versions, les effets sur la boutique et les routes marketing, les refus explicites, la génération périmée et une écriture d’audit par changement effectif. Portée du gestionnaire limitée à l’API et au lanceur isolé.
+
+E3 et E4. Le montant provient du profil synthétique. Le calcul historique produit une remise simulée de 125 centimes sur 1 250. Deux demandes sur le double sérialisé ne consomment qu’une unité de quota. Un refus de consentement ne consomme rien. Aucune utilisation de coupon, commande ou communication externe.
+
+141 tests Node réussis, TypeScript sans erreur, 89 contrôles des règles sur moteur embarqué (78 refus, 6 succès et 5 absences autorisées). Les événements de campagne et les audiences sont privés.

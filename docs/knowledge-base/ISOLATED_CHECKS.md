@@ -63,3 +63,18 @@ POST /api/admin/delegations/{role}/{target} est absent du serveur de production.
 Le lanceur de démonstration fournit POST /api/admin/catalog-draft/supply-sync et GET /api/admin/catalog-draft/supply-offer. Lecture et surveillance obligatoires, syncFixture supplémentaire pour enregistrer une génération. Le délai de 60 secondes est propre au double. Une observation ne constitue aucune garantie de région ou de prix d’achat. Les disponibilités synthétiques sont définies par SKU, le prix de vente par marché et devise. Aucun repli entre marchés.
 
 Après le build Vite, définir ETOPUP_PLAYWRIGHT_MODULE (chemin de index.mjs de Playwright) et ETOPUP_CHROME_PATH puis exécuter node scripts/orders-lot1/admin-browser.mjs. Le test utilise un profil temporaire, intercepte les requêtes et échoue sur une origine étrangère. Les mesures comparent le titre et la largeur des indicateurs aux références HTML sur 1440, 768, 390 et 320 px pour le tableau, 1440 et 390 px pour le portefeuille. Les réponses d’agrégation sont synthétiques. Aucune mesure de charge Firestore.
+
+## Reprise et extensions
+
+Vérifier la branche develop, son SHA distant et le travail local non publié avant toute édition. Comparer le tableau courant à son historique. Ne pas modifier main. Vérifier les différences, les secrets et les déclencheurs avant synchronisation sans forçage. Relire le SHA distant ensuite.
+
+Sous Node 22, lancer les commandes en série avec les dépendances locales disponibles, sans contacter de service externe.
+
+```sh
+node node_modules/typescript/bin/tsc --noEmit
+node -r ./scripts/orders-lot1/loopback-only.cjs -r ./scripts/orders-lot1/http-memory.cjs --import tsx --test --test-concurrency=1 'src/utils/*.test.ts' 'scripts/orders-lot1/*.test.ts' scripts/orders-lot1/finance.test.mjs
+```
+
+Compléter par le moteur embarqué décrit plus haut. Pour une reprise après interruption, rejouer la suite entière. Un journal incomplet ne permet aucune validation.
+
+Le lanceur isolé prépare demo-sale pendant 24 heures à sa création. GET /api/admin/studio?view=modules expose les dépendances. Le POST sur /api/admin/campaigns/demo-sale accepte uniquement un objet avec target égal à demo-yes ou demo-no dans le jeu initial. GET sur la même route lit les compteurs. Les simulations sont uniques par campagne et cible. Aucune relance du lanceur ne renouvelle le quota, le consentement ou la date. Les permissions campaigns.simulate et notifications.simulate sont conjointes. audit.read est requis pour les statistiques. Les tests remplacent le stockage par un double transactionnel sérialisé.

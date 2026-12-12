@@ -128,12 +128,14 @@ for(const collection of ['paymentConfig','demoReceipts','demoProofEvents','demoC
   'demoFinancePolicies','ordersOperatorPolicies','ordersCommercialRegistry','demoContent',
   'demoNoticeQueue','demoProofConflicts','demoPaymentClaims','catalogOperatorPolicies','catalogFixtureSupply',
   'demoIncidentPolicies','demoIncidentEvidence','demoRoleManagers','demoRoleTargets',
-  'demoSupplyFeeds','adminRoles','roleAuditLogs','ordersReadPartitions','ordersCommercialAudit']){
+  'demoCampaigns','demoAudience','demoSupplyFeeds','adminRoles','roleAuditLogs','ordersReadPartitions','ordersCommercialAudit']){
   check(collection+'/demoA',denied);
   check(collection+'/demoA',denied,true);
 }
 for (const collection of ['clientOrders','clientLedger','stripeTransactions','clientDeposits','clientWallets'])
   check(collection+'/demoA_USD',denied,true);
+check('demoCampaigns/demo-a/events/demoA',denied);
+check('demoCampaigns/demo-a/events/demoA',denied,true);
 const wallet=(uid,currency,balance=0)=>({
   update:{name:database+'/clientWallets/'+uid+'_'+currency,fields:{
     ownerUid:{stringValue:uid},currency:{stringValue:currency},balance:{integerValue:balance}}},

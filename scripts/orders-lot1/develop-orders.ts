@@ -3,7 +3,8 @@ import { incidentRouter } from '../../src/server/orders/incidentRouter.ts';
 import { createHmac } from 'node:crypto';
 import { recordFixtureProof } from '../../src/server/orders/fixtureProof.ts';
 import { contentRouter } from '../../src/server/admin/contentRouter.ts';
-import { assets, demoWorkspace, contentPolicy } from './demo-content.ts';
+import { campaignRouter } from '../../src/server/admin/campaignRouter.ts';
+import { assets, demoWorkspace, contentPolicy, demoAudience, demoCampaign } from './demo-content.ts';
 import { fixtureFinance } from '../../src/server/admin/fixtureRouter.ts';
 import { demoWallets, financePolicy } from './demo-wallets.ts';
 import assert from 'node:assert/strict';
@@ -56,6 +57,15 @@ await db.runTransaction(async tx=>{
   if (!(await tx.get(studio)).exists) tx.create(studio,demoWorkspace());
 });
 await db.collection('demoContentPolicies').doc(ids.reader).set(contentPolicy(ids.reader));
+const demoSale=db.collection('demoCampaigns').doc('demo-sale');
+await db.runTransaction(async tx=>{
+  const yes=db.collection('demoAudience').doc('demo-yes');
+  const no=db.collection('demoAudience').doc('demo-no');
+  const [sale,accept,decline]=await tx.getAll(demoSale,yes,no);
+  if (!sale.exists) tx.create(demoSale,demoCampaign(Date.now()));
+  if (!accept.exists) tx.create(yes,demoAudience(true));
+  if (!decline.exists) tx.create(no,demoAudience(false));
+});
 const financeGrants = db.collection('demoFinancePolicies');
 if (testOnly) await financeGrants.doc(ids.finance).set(financePolicy(ids.finance));
 const customerWriter = { ...customerGrant, writePreferences: [scopeId], support: [scopeId] };
@@ -157,6 +167,7 @@ app.get('/api/admin/session', async (req, res) => {
     res.sendStatus(identity.email_verified && identity.uid === ids.reader ? 204 : 403);
   } catch { res.sendStatus(401); }
 });
+app.use('/api/admin/campaigns',campaignRouter(auth,db));
 app.use('/api/admin/studio',contentRouter(auth,db,assets));
 app.use('/api/admin/finance', fixtureFinance(auth, uid => db.runTransaction(async tx => {
   const base=(await tx.get(financeGrants.doc(uid))).data() as ReturnType<typeof financePolicy> | undefined;
