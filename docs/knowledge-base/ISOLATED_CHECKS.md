@@ -385,3 +385,9 @@ node -r ./scripts/orders-lot1/loopback-only.cjs -r ./scripts/orders-lot1/http-me
 Comparer la session et la transaction avant le passage à VERIFIE_STRIPE. Huit écarts portefeuille et huit écarts produit doivent donner HTTP 409 sans modification du document préchargé. Une session ancienne dont les métadonnées requises manquent doit rester en revue manuelle. Ne pas compléter une preuve absente par une valeur par défaut.
 
 Pour les produits, contrôler le schéma du catalogue, les choix autorisés, les champs obligatoires et la longueur après encodage JSON. Vérifier les limites 400 et 401 caractères avec échappement. Le serveur refuse les données trop longues avant toute création de session, sur les deux parcours. Avant une livraison automatique simulée, tester une destination incomplète, absente, invalide ou incompatible avec le catalogue. Le double fournisseur doit rester à zéro appel dans les quatre cas. Conserver les tests positifs, dont la validation manuelle en simulation.
+
+### O-09 — Destinataire du portefeuille
+
+Dans `campaign.test.ts`, présenter un catalogue actualisé après le devis. Refuser les champs manquants, inattendus, trop courts ou trop longs et les choix hors liste. Comparer tous les documents avant et après refus, coupon et solde compris. Accepter 400 caractères après encodage JSON et refuser 401. Après retrait du produit, reprendre avec les mêmes valeurs dans un ordre différent puis refuser une valeur dont les 160 premiers caractères coïncident.
+
+Sur émulateur, `finance-emulator.mjs --checkout` (arguments Java et JAR avant le drapeau) vérifie aussi le refus INVALID_TARGET avant écriture dans les trois devises. Une expérience locale sans les champs facultatifs vides de livraison, destination, message et remboursement n’a pas levé O-07. Variante écartée. Aucune règle modifiée.

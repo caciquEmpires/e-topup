@@ -245,6 +245,7 @@ test('wallet replay without coupon only returns the receipt for the same purchas
   try {
     const quote=await (await f.send()).json();
     const {rows,buy}=await couponCheckout(f.store.get(f.sale).promo,quote);
+    Object.assign(rows.get('publicCatalog/demo-item'),{requiresTarget:true,targetFields:['account']});
     const input={promo:null,discountAmount:0,totalAmount:12.5,targetPayload:{account:'demo'},giftMessage:'Démo'};
     const results=await Promise.all([buy('plain',input),buy('plain',input)]);
     assert.deepEqual(results.map(r=>r.alreadyExists).sort(),[false,true]);
@@ -316,5 +317,51 @@ test('missing sponsor rolls back the purchase and below-threshold orders skip th
     assert.equal(reads.includes('referralCodes/CODE'),false);
     assert.equal(rows.get('clients/demo').referralRewarded,false);
     assert.equal(rows.get('clientWallets/demo_USD').balance,38.75);
+  } finally {f.close();}
+});
+
+test('wallet validates the live target before spending funds or consuming a coupon',async()=>{
+  const f=await fixture();
+  try {
+    const quote=await (await f.send()).json();
+    const {rows,buy}=await couponCheckout(f.store.get(f.sale).promo,quote);
+    const path='publicCatalog/demo-item';
+    rows.set(path,{...rows.get(path),requiresTarget:true,targetSchema:[
+      {key:'account',type:'text',minLength:3},
+      {key:'region',type:'select',options:[{value:'A'}]}
+    ]});
+    const before=structuredClone(rows);
+    for(const targetPayload of [undefined,{account:'abc'},{account:'ab',region:'A'},
+      {account:'abc',region:'B'},{account:'abc',region:'A',extra:'ignored'},
+      {account:'a'.repeat(161),region:'A'}]){
+      await assert.rejects(buy('target',{targetPayload}),{code:'INVALID_TARGET'});
+      assert.deepEqual(rows,before);
+    }
+    const order=await buy('target',{targetPayload:{region:'A',account:' abc '}});
+    assert.equal(rows.get('clientOrders/'+order.orderId).targetPayloadJson,'{"account":"abc","region":"A"}');
+  } finally {f.close();}
+});
+
+test('wallet never shortens a target to fit an order or match a prior receipt',async()=>{
+  const f=await fixture();
+  try {
+    const quote=await (await f.send()).json();
+    const {rows,buy}=await couponCheckout(f.store.get(f.sale).promo,quote);
+    const path='publicCatalog/demo-item';
+    rows.set(path,{...rows.get(path),requiresTarget:true,targetFields:['a','b','c']});
+    const target={a:'x'.repeat(160),b:'y'.repeat(160),c:'"'};
+    target.c+='z'.repeat(400-JSON.stringify(target).length);
+    const before=structuredClone(rows);
+    await assert.rejects(buy('size',{targetPayload:{...target,c:target.c+'z'}}),{code:'INVALID_TARGET'});
+    assert.deepEqual(rows,before);
+    const order=await buy('size',{targetPayload:target});
+    assert.equal(rows.get('clientOrders/'+order.orderId).targetPayloadJson,JSON.stringify(target));
+    rows.delete(path);
+    const paid=structuredClone(rows);
+    const retry=await buy('size',{targetPayload:{c:target.c,b:target.b,a:target.a}});
+    assert.equal(retry.alreadyExists,true);
+    assert.equal(retry.receiptNumber,order.receiptNumber);
+    await assert.rejects(buy('size',{targetPayload:{...target,a:target.a+'1'}}),{code:'PROMO_INVALID'});
+    assert.deepEqual(rows,paid);
   } finally {f.close();}
 });

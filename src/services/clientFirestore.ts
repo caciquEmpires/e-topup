@@ -58,10 +58,8 @@ import {
   type HexzOrderDetail,
   type HexzPlayerValidationResult,
 } from '../utils/hexzApi';
-import {
-  normalizePublicCatalogItem,
-  serializeTargetPayloadSafe,
-} from '../utils/catalogNormalization';
+import { normalizePublicCatalogItem } from '../utils/catalogNormalization';
+import { matchesStoredTarget, TargetError, validateTarget } from '../utils/checkoutTarget';
 import { normalizeServiceCategoryId } from '../utils/receiptCategory';
 import {
   clearAllStorefrontIdbCaches,
@@ -2182,7 +2180,7 @@ export async function createClientOrderAtomic(params: {
             existingData.saleCurrency !== params.saleCurrency || existingData.quantity !== params.quantity ||
             existingData.unitPrice !== params.unitPrice || existingData.discountAmount !== params.discountAmount ||
             existingData.totalAmount !== params.totalAmount ||
-            existingData.targetPayloadJson !== serializeTargetPayloadSafe(params.targetPayload, 400) ||
+            !matchesStoredTarget(params.targetPayload, existingData.targetPayloadJson) ||
             existingData.giftMessage !== clamp(params.giftMessage, 140)) {
           throw new CheckoutValidationError(
             existingData.promoCode || params.promo ? 'PROMO_INVALID' : 'ORDER_CONFLICT',
@@ -2255,6 +2253,13 @@ export async function createClientOrderAtomic(params: {
         throw new CheckoutValidationError('PROMO_INVALID', 'La remise a changé. Veuillez vérifier la commande.');
       }
       const liveItem = serverItem!;
+      let targetPayloadJson: string;
+      try {
+        targetPayloadJson = validateTarget(params.targetPayload, liveItem).targetPayloadJson;
+      } catch (error) {
+        if (error instanceof TargetError) throw new CheckoutValidationError('INVALID_TARGET', error.message);
+        throw error;
+      }
       const referralEval = evaluateReferralBonusEligibility({
         referredByUid: serverProfile.referredByUid,
         referralRewarded: serverProfile.referralRewarded,
@@ -2328,7 +2333,7 @@ export async function createClientOrderAtomic(params: {
         hexzReferenceCode: '',
         giftCardCode: '',
         deliveredCodes: [],
-        targetPayloadJson: serializeTargetPayloadSafe(params.targetPayload, 400),
+        targetPayloadJson,
         giftMessage: clamp(params.giftMessage, 140),
         fulfillmentError: '',
         loyaltyPointsEarned: validated.loyaltyPointsEarned,

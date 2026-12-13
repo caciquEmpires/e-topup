@@ -1,41 +1,16 @@
 import type Stripe from 'stripe';
-import type {PublicCatalogItem, StripeTransaction, TargetSchemaField} from '../types/client.ts';
+import type {StripeTransaction} from '../types/client.ts';
 import {StripeTopupValidationError} from '../utils/stripeTopup.ts';
 
-type TargetSpec = Pick<PublicCatalogItem, 'targetSchema' | 'targetFields' | 'requiresTarget'>;
+import {TargetError, validateTarget} from '../utils/checkoutTarget.ts';
 
-function invalidTarget(): never {
-  throw new StripeTopupValidationError('Informations du destinataire invalides ou trop longues.',400,'invalid_target_payload');
-}
-
-// Match the form's required fields and the 400-character order document limit.
-export function checkoutTarget(raw: unknown, item: TargetSpec) {
-  const fields: Pick<TargetSchemaField,'key'|'minLength'|'maxLength'|'type'|'options'>[] =
-    item.targetSchema?.length ? item.targetSchema :
-    item.requiresTarget ? (item.targetFields?.length ? item.targetFields : ['player_id'])
-      .map(key => ({key, type:'text' as const})) : [];
-  const input = raw ?? {};
-  if (typeof input !== 'object' || Array.isArray(input)) invalidTarget();
-  const targetPayload: Record<string,string> = {};
-  for (const field of fields) {
-    const key = field.key;
-    if (!key || key.length > 48 || key.trim() !== key || key in targetPayload) invalidTarget();
-    const value = Object.hasOwn(input,key) ? (input as Record<string,unknown>)[key] : undefined;
-    if (typeof value !== 'string' || !value.trim()) {
-      throw new StripeTopupValidationError('Veuillez renseigner le destinataire du produit.',400,'missing_target_payload');
-    }
-    const clean = value.trim();
-    if (clean.length > 160 || clean.length < (field.minLength ?? 0) ||
-        clean.length > (field.maxLength ?? 160) ||
-        (field.type === 'select' && field.options?.length && !field.options.some(o=>o.value===clean))) {
-      invalidTarget();
-    }
-    targetPayload[key] = clean;
+export function checkoutTarget(...args: Parameters<typeof validateTarget>) {
+  try {
+    return validateTarget(...args);
+  } catch (error) {
+    if (error instanceof TargetError) throw new StripeTopupValidationError(error.message,400,error.code);
+    throw error;
   }
-  if (Object.keys(input).length !== fields.length) invalidTarget();
-  const targetPayloadJson = fields.length ? JSON.stringify(targetPayload) : '';
-  if (targetPayloadJson.length > 400) invalidTarget();
-  return {targetPayload:fields.length ? targetPayload : undefined, targetPayloadJson};
 }
 
 export function validStoredTarget(raw?: string) {

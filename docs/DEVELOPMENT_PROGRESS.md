@@ -328,3 +328,9 @@ Départ GitHub develop `17c99e29c7a1e2c1d7f369df77c961c603e13eb0`, copie propre 
 Départ GitHub develop `e6888474511800a2f54b5be3e5577a57f5b98751`, copie propre et main ancêtre. STR-08 vérifié sur doubles. Seize divergences de session refusées sans changement de transaction, quatre destinations invalides bloquées avant livraison et contrôle de la longueur JSON à 400 et 401 caractères. Aucun appel réel.
 
 `node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit` sur les sources modifiées, empreinte SHA-256 `ca3cbbb2aa7b24dfc2b30e0fe5c7e29a67596c674536de0f0bf0be8b2dcd81c9`. TypeScript, lint, 208 tests, 185 contrôles originaux et 48 supplémentaires avec opérateur fictif réussis. Build Vite/PWA réussi séparément. Audit financier de référence, 24 groupes réussis et 24 bloqués (code 2). A4 en cours, 23/24.
+
+### 13 décembre 2026 — A4, destinataire du portefeuille
+
+Départ GitHub develop `473aa6e09bcf152ea74ccb08271325db7c057732`, copie propre, main ancêtre. O-09 vérifié sur doubles pour le devis, le coupon et la reprise. Le refus de champ inattendu avant débit est aussi vérifié sur émulateur en USD, DOP et HTG.
+
+`node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit` sur les sources modifiées, empreinte SHA-256 `2331ddf6cefbde40b95533eef6934101cd18514fe36a7b8a18bbf9047f068864`. TypeScript, lint des règles, 210 tests, 185 contrôles originaux et 48 supplémentaires avec opérateur fictif réussis. Build Vite/PWA réussi séparément. Audit financier de référence, 24 groupes réussis et 24 bloqués (code 2). A4 en cours, 23/24.

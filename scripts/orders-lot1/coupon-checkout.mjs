@@ -5,7 +5,7 @@ import {stripTypeScriptTypes} from 'node:module';
 import {buildDeterministicOrderId,CheckoutValidationError,validateServerOrderTransactionInputs}
   from '../../src/utils/checkoutSecurity.ts';
 import {getClientLoyaltyPointsByCurrency,evaluateReferralBonusEligibility} from '../../src/utils/clientMath.ts';
-import {serializeTargetPayloadSafe} from '../../src/utils/catalogNormalization.ts';
+import {matchesStoredTarget,TargetError,validateTarget} from '../../src/utils/checkoutTarget.ts';
 
 const source=readFileSync(new URL('../../src/services/clientFirestore.ts',import.meta.url),'utf8');
 function load(signature,deps){
@@ -67,7 +67,7 @@ export async function couponCheckout(promo,quote){
     increment:n=>(previous=0)=>previous+n,
     db:{},doc:(_,name,key)=>name+'/'+key,runTransaction,buildDeterministicOrderId,
     validateServerOrderTransactionInputs,CheckoutValidationError,evaluateReferralBonusEligibility,
-    getClientLoyaltyPointsByCurrency,serializeTargetPayloadSafe,serverTimestamp:()=>1,
+    getClientLoyaltyPointsByCurrency,matchesStoredTarget,TargetError,validateTarget,serverTimestamp:()=>1,
     mapPromoCodeDoc:load('function mapPromoCodeDoc(',{tsToIso:()=>''}),
     mapPublicCatalogDoc:(_,data)=>data,mapStoreSettingsDoc:data=>data,mapClientProfileDoc:(_,data)=>data,
     clamp:load('function clamp(',{}),sanitizeId:x=>x,recordFirestoreError:noop,

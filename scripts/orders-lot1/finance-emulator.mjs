@@ -152,6 +152,7 @@ try{
         await assert.rejects(client.createClientOrderAtomic({...input,quantity:1.1}),{code:'INVALID_QUANTITY'});
         await assert.rejects(client.createClientOrderAtomic({...input,unitPrice:1,totalAmount:1}),{code:'PRICE_CHANGED'});
         await assert.rejects(client.createClientOrderAtomic({...input,quantity:5,totalAmount:10}),{code:'INSUFFICIENT_BALANCE'});
+        await assert.rejects(client.createClientOrderAtomic({...input,targetPayload:{extra:'demo'}}),{code:'INVALID_TARGET'});
         await unchanged();
         console.log('PASS scoped lookup, access, price and balance',currency);
         let result;
