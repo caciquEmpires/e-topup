@@ -11,7 +11,7 @@ import {
   type LiveHexzFulfillResult,
   type StripeAuthenticatedRequest,
 } from '../server/stripeRouter';
-import type { StripeCheckoutStore } from '../server/stripeRestStore';
+import { StripeWriteConflict, type StripeCheckoutStore } from '../server/stripeRestStore';
 import {
   StripeFirestorePermissionError,
   type CreateGatewayDepositInput,
@@ -1516,6 +1516,21 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
       body: JSON.stringify({ txId: topupJson.txId }),
     });
     assert.equal(verifyTopupTest.status, 200);
+
+    const originalUpdate = txStore.updateStripeTransactionAdmin;
+    txStore.updateStripeTransactionAdmin = async () => { throw new StripeWriteConflict(); };
+    try {
+      for (const route of ['verify-session', 'reject', 'approve']) {
+        const conflict = await fetch(baseUrl + '/api/admin/stripe/' + route, {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({txId:topupJson.txId}),
+        });
+        assert.equal(conflict.status, 409);
+        assert.match(await conflict.text(), /Actualisez/);
+      }
+    } finally {
+      txStore.updateStripeTransactionAdmin = originalUpdate;
+    }
 
     const approveTopupTest = await fetch(`${baseUrl}/api/admin/stripe/approve`, {
       method: 'POST',

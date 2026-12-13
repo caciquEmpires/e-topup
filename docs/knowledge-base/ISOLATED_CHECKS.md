@@ -334,3 +334,11 @@ Le mode standard conserve son périmètre. Après les contrôles de base, le mod
 - Code 1 en cas d’erreur inattendue, de preuve manquante, dupliquée ou incohérente, ou de modification détectée des sources. Rejouer la phase isolément.
 
 Pour le parrainage, distinguer le contrôle SDK du droit de lecture (code lisible, profil tiers refusé) et les tests sur double transactionnel dans campaign.test.ts (seuil après réduction, rejeu concurrent, parrain absent). Aucun de ces tests ne prouve le crédit complet du parrain avec les règles originales.
+
+### STR-03 — concurrence des validations manuelles Starter
+
+Rejouer `node scripts/orders-lot1/finance-emulator.mjs java "$JAR"` sans option, ou la recette complète avec --audit. Le test charge l’adaptateur REST en mémoire, remplace son transport par une requête limitée à l’émulateur local sans redirection et utilise un opérateur fictif. Les libellés de mode sont des champs de fixtures. Aucun client Stripe ni HEXZ n’est instancié par ce scénario.
+
+Pour chaque devise, intercaler une mise à jour du solde de 9 à 13 entre la lecture et le commit du crédit de 2. Attendre un conflit sans écriture de journal, de notification ni de statut. Après nouvelle lecture et décision manuelle, le solde doit être 15 et le journal doit partir de 13. Vérifier ensuite qu’un rejet obsolète laisse la transaction approuvée et qu’une approbation obsolète après rejet ne produit aucun crédit. Une ligne PASS manual conflict par devise est obligatoire.
+
+Les tests stripe-version.test.ts contrôlent sur double la précision de la version serveur, l’absence de version, la discordance de référence et le refus de création d’une commande produit sur conflit. stripeTopup.test.ts vérifie HTTP 409 pour vérification, approbation et rejet. La protection s’arrête au commit Firestore. Ne jamais relancer automatiquement un traitement externe en cas de conflit.

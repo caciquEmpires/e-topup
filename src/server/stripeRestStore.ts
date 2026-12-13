@@ -50,7 +50,8 @@ export interface StripeCheckoutStore {
   updateStripeTransactionAdmin(
     txId: string,
     patchFields: Record<string, unknown>,
-    adminToken: string
+    adminToken: string,
+    snapshot: StripeTransaction
   ): Promise<void>;
   approveWalletTopupLiveAtomicAdmin(params: {
     tx: StripeTransaction;
@@ -79,8 +80,35 @@ function sanitizeDocId(raw: string): string {
   return clean || `doc-${Date.now()}`;
 }
 
+export class StripeWriteConflict extends Error {
+  constructor() {
+    super('Les données ont changé. Actualisez la transaction avant toute nouvelle décision.');
+  }
+}
+
+function requireVersion(version?: string): string {
+  if (typeof version !== 'string' || !version.trim()) throw new StripeWriteConflict();
+  return version;
+}
+
+function checkCommit(result: {status: number; errorText?: string}) {
+  if (result.status === 409 || result.status === 412) throw new StripeWriteConflict();
+  let status;
+  try { status = JSON.parse(result.errorText || '{}')?.error?.status; } catch { /* Non-JSON response */ }
+  if (status === 'FAILED_PRECONDITION' || status === 'ABORTED') throw new StripeWriteConflict();
+  throw new Error('Échec de validation Firestore (' + result.status + ').');
+}
+
 export class StarterTierFirestoreStripeStore implements StripeCheckoutStore {
   private target: FirestoreRestTarget;
+  // Keep the exact server version per read, even for concurrent requests for the same ID.
+  private readonly revisions = new WeakMap<StripeTransaction, {id: string; version?: string}>();
+
+  private versionOf(tx: StripeTransaction, id: string): string {
+    const revision = this.revisions.get(tx);
+    if (!revision || revision.id !== id || tx.id !== id) throw new StripeWriteConflict();
+    return requireVersion(revision.version);
+  }
 
   constructor(projectId: string, databaseId: string) {
     this.target = {
@@ -370,7 +398,9 @@ export class StarterTierFirestoreStripeStore implements StripeCheckoutStore {
       bearerToken,
     });
     if (!res.ok || !res.exists || !res.data) return null;
-    return mapFirestoreDocToStripeTransaction(cleanId, res.data);
+    const tx = mapFirestoreDocToStripeTransaction(cleanId, res.data);
+    this.revisions.set(tx, {id: cleanId, version: res.updateTime});
+    return tx;
   }
 
   async listStripeTransactionsAdmin(
@@ -431,7 +461,8 @@ export class StarterTierFirestoreStripeStore implements StripeCheckoutStore {
   async updateStripeTransactionAdmin(
     txId: string,
     patchFields: Record<string, unknown>,
-    adminToken: string
+    adminToken: string,
+    snapshot: StripeTransaction
   ): Promise<void> {
     const cleanId = sanitizeDocId(txId);
     const commitRes = await commitFirestoreWritesRest({
@@ -444,15 +475,11 @@ export class StarterTierFirestoreStripeStore implements StripeCheckoutStore {
           docId: cleanId,
           patchFields,
           serverTimestampFields: ['updatedAt'],
-          existsPrecondition: true,
+          updateTimePrecondition: this.versionOf(snapshot, cleanId),
         }),
       ],
     });
-    if (!commitRes.ok) {
-      throw new Error(
-        `Échec mise à jour stripeTransactions/${cleanId} (${commitRes.status}): ${commitRes.errorText || ''}`
-      );
-    }
+    if (!commitRes.ok) checkCommit(commitRes);
   }
 
   async approveWalletTopupLiveAtomicAdmin(params: {
@@ -493,7 +520,7 @@ export class StarterTierFirestoreStripeStore implements StripeCheckoutStore {
             lastTxId: ledgerId,
           },
           serverTimestampFields: ['updatedAt'],
-          existsPrecondition: true,
+          updateTimePrecondition: requireVersion(walletRes.updateTime),
         })
       : buildFirestoreSetWrite({
           target: this.target,
@@ -563,7 +590,7 @@ export class StarterTierFirestoreStripeStore implements StripeCheckoutStore {
         ).slice(0, 300),
       },
       serverTimestampFields: ['updatedAt'],
-      existsPrecondition: true,
+      updateTimePrecondition: this.versionOf(tx, tx.id),
     });
 
     const commitRes = await commitFirestoreWritesRest({
@@ -571,11 +598,7 @@ export class StarterTierFirestoreStripeStore implements StripeCheckoutStore {
       bearerToken: adminToken,
       writes: [walletWrite, ledgerWrite, notifWrite, txUpdateWrite],
     });
-    if (!commitRes.ok) {
-      throw new Error(
-        `Échec transaction atomique crédit portefeuille (${commitRes.status}): ${commitRes.errorText || ''}`
-      );
-    }
+    if (!commitRes.ok) checkCommit(commitRes);
 
     return { nextBalance, ledgerId };
   }
@@ -669,7 +692,7 @@ export class StarterTierFirestoreStripeStore implements StripeCheckoutStore {
           ).slice(0, 300),
         },
         serverTimestampFields: ['updatedAt'],
-        existsPrecondition: true,
+        updateTimePrecondition: this.versionOf(tx, tx.id),
       }),
     ];
 
@@ -700,11 +723,7 @@ export class StarterTierFirestoreStripeStore implements StripeCheckoutStore {
       bearerToken: adminToken,
       writes,
     });
-    if (!commitRes.ok) {
-      throw new Error(
-        `Échec validation commande produit Stripe (${commitRes.status}): ${commitRes.errorText || ''}`
-      );
-    }
+    if (!commitRes.ok) checkCommit(commitRes);
 
     return { orderId: cleanOrderId };
   }

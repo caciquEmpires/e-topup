@@ -32,7 +32,7 @@ import {
   validateAdminStripeConfigUpdate,
   validateStripeRuntimeMode,
 } from '../utils/stripeTopup.ts';
-import type { StripeCheckoutStore } from './stripeRestStore.ts';
+import { StripeWriteConflict, type StripeCheckoutStore } from './stripeRestStore.ts';
 import {
   isFirestorePermissionError,
   type StripeWalletStore,
@@ -1975,7 +1975,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
             : {}),
         };
 
-        await deps.txStore.updateStripeTransactionAdmin(tx.id, patch, req.adminToken);
+        await deps.txStore.updateStripeTransactionAdmin(tx.id, patch, req.adminToken, tx);
         const updatedTx = await deps.txStore.getStripeTransaction(tx.id, req.adminToken);
 
         res.json({
@@ -1984,6 +1984,10 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           tx: updatedTx ?? { ...tx, ...patch },
         });
       } catch (err) {
+        if (err instanceof StripeWriteConflict) {
+          res.status(409).json({error: err.message});
+          return;
+        }
         const msg = err instanceof Error ? err.message : 'Erreur vérification Stripe.';
         res.status(502).json({ error: msg });
       }
@@ -2054,7 +2058,8 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
               approvedAtIso: nowIso,
               adminNote: simNote.slice(0, 300),
             },
-            req.adminToken
+            req.adminToken,
+            tx
           );
           const updated = await deps.txStore.getStripeTransaction(tx.id, req.adminToken);
           res.json({
@@ -2154,6 +2159,10 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           tx: updated ?? tx,
         });
       } catch (err) {
+        if (err instanceof StripeWriteConflict) {
+          res.status(409).json({error: err.message});
+          return;
+        }
         const msg = err instanceof Error ? err.message : 'Erreur approbation Stripe.';
         res.status(500).json({ error: msg });
       }
@@ -2202,7 +2211,8 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
             approvedByEmail: (req.adminEmail || 'admin@e-topup.local').slice(0, 254),
             approvedAtIso: new Date().toISOString(),
           },
-          req.adminToken
+          req.adminToken,
+          tx
         );
         const updated = await deps.txStore.getStripeTransaction(tx.id, req.adminToken);
         res.json({
@@ -2211,6 +2221,10 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           tx: updated ?? tx,
         });
       } catch (err) {
+        if (err instanceof StripeWriteConflict) {
+          res.status(409).json({error: err.message});
+          return;
+        }
         const msg = err instanceof Error ? err.message : 'Erreur rejet Stripe.';
         res.status(500).json({ error: msg });
       }

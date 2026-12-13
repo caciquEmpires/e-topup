@@ -1,6 +1,6 @@
 // Only fixed labels may reach the audit log. Never echo emulator diagnostics.
 export const scenarios = {
-  simulatedOperator: ['deposit', 'refund'],
+  simulatedOperator: ['deposit', 'refund', 'manual conflict'],
   loyalty: ['original {currency} 50', 'original {currency} 100'],
   profiles: ['preferences and PIN', 'sponsor privacy', 'referral link and refusal to replace',
     'deletion request', 'existing wallet order replay'],

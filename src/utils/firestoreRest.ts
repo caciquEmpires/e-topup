@@ -36,6 +36,7 @@ export interface FirestoreRestCommitWrite {
   }>;
   currentDocument?: {
     exists?: boolean;
+    updateTime?: string;
   };
 }
 
@@ -169,7 +170,12 @@ export function buildFirestoreUpdateWrite(params: {
   patchFields: Record<string, unknown>;
   serverTimestampFields?: string[];
   existsPrecondition?: boolean;
+  updateTimePrecondition?: string;
 }): FirestoreRestCommitWrite {
+  if (params.updateTimePrecondition !== undefined &&
+      (!params.updateTimePrecondition || params.existsPrecondition !== undefined)) {
+    throw new Error('Précondition de version Firestore invalide.');
+  }
   const encoded = encodeFirestoreFields(params.patchFields);
   const tsFields = params.serverTimestampFields ?? [];
   const fieldPaths = Array.from(new Set([...Object.keys(encoded)]));
@@ -179,6 +185,9 @@ export function buildFirestoreUpdateWrite(params: {
       fields: encoded,
     },
     updateMask: { fieldPaths },
+    ...(params.updateTimePrecondition
+      ? { currentDocument: { updateTime: params.updateTimePrecondition } }
+      : {}),
     ...(tsFields.length > 0
       ? {
           updateTransforms: tsFields.map((fieldPath) => ({
@@ -221,7 +230,7 @@ export async function readFirestoreDocRest(params: {
   collection: string;
   docId: string;
   bearerToken?: string;
-}): Promise<{ ok: boolean; status: number; exists: boolean; data: Record<string, unknown> | null; errorText?: string }> {
+}): Promise<{ ok: boolean; status: number; exists: boolean; updateTime?: string; data: Record<string, unknown> | null; errorText?: string }> {
   const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
     params.target.projectId
   )}/databases/${encodeURIComponent(
@@ -241,11 +250,12 @@ export async function readFirestoreDocRest(params: {
     const errorText = await res.text().catch(() => '');
     return { ok: false, status: res.status, exists: false, data: null, errorText };
   }
-  const json = (await res.json()) as { fields?: Record<string, unknown> };
+  const json = (await res.json()) as { fields?: Record<string, unknown>; updateTime?: string };
   return {
     ok: true,
     status: 200,
     exists: true,
+    updateTime: json.updateTime,
     data: decodeFirestoreFields(json.fields ?? {}),
   };
 }

@@ -61,3 +61,5 @@ Le 12 décembre 2026, le statut du paiement invité est consultable depuis le na
 Le 12 décembre 2026, GUE-01 est vérifié en HTTPS local sur deux contextes Chromium avec données simulées. STR-02 couvre le choix de la destination et les quantités. Le domaine cible, la livraison invitée et les blocages Firestore restent à traiter.
 
 Le 12 décembre 2026, la commande avec parrainage évite la lecture du profil privé. La recette --audit distingue les contrôles avec opérateur fictif et les scénarios sous règles originales. Elle reste bloquée sur 15 écritures refusées sans mutation partielle. Crédit du parrain vérifié sur double uniquement. A4 reste ouvert.
+
+Le 12 décembre 2026, la validation manuelle Stripe sur Starter refuse désormais un solde ou une transaction modifiés après lecture. Le contrôle des écritures Firestore ne garantit pas l’unicité d’une opération fournisseur externe. Les verrous de production restent en place. A4 en cours.

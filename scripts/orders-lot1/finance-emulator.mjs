@@ -1,3 +1,4 @@
+import {stripeConcurrency} from './stripe-concurrency.mjs';
 import {prioritizeLoyalty} from './loyalty-trial.mjs';
 // Disposable Firestore instance. Only fixture setup uses the Admin SDK.
 import './loopback-only.cjs';
@@ -107,6 +108,7 @@ try{
   seed=getFirestore(admin);
   const operator=account('demoOperator'),unverified=account('demoOperator',false),other=account('other');
   const currencies=['USD','DOP','HTG'];
+  if(!mode)await stripeConcurrency(seed,projectId,port,currencies);
   for(const currency of currencies) for(const units of (profiles || checkout)?[0]:originalAccess?[50,100]:[0]){
     const uid='buyer'+currency+units,client=account(uid),email=uid+'@example.test';
     const wallet='clientWallets/'+uid+'_'+currency;
