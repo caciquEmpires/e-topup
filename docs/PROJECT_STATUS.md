@@ -79,3 +79,5 @@ Le 13 décembre 2026, O-10 protège la livraison manuelle contre une commande mo
 Le 13 décembre 2026, O-11 regroupe les contrôles de livraison automatique et de synchronisation. Une référence existante empêche une nouvelle création, même si la consultation échoue. Validation sur doubles HTTP, y compris le retour au mode manuel si les réglages manquent. La version Firestore protège la mise à jour locale. Elle ne rend pas atomiques la demande externe et le changement de statut.
 
 Le 13 décembre 2026, la variante isolée STR-06 vérifie les champs immuables, les clés et le statut avant les autres validations Stripe. Les 24 groupes avec opérateur fictif passent dans ce seul essai. La commande de référence conserve les règles du dépôt et les 24 blocages financiers. Aucun changement des critères ni des autorisations.
+
+Le 13 décembre 2026, QA-02 et STR-07 couvrent les quatre suites financières et la recherche REST de paiement sur une base nommée locale. La base témoin par défaut reste inchangée après chaque suite. Les mêmes 24 groupes restent bloqués sur les deux bases. A4 reste ouvert.

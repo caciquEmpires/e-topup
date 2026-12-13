@@ -372,7 +372,7 @@ node -r ./scripts/orders-lot1/loopback-only.cjs -r ./scripts/orders-lot1/http-me
 
 Réutiliser la même clé valide pour le portefeuille et, séparément, pour une commande produit. Une session ouverte et impayée, conforme au devis et au propriétaire, rend la même référence avec une nouvelle preuve de retour. Vérifier le refus 409 si le montant, le destinataire ou les métadonnées divergent, ainsi que pour une session terminée. Une lecture impossible doit donner 503 sans nouvelle session. En cas de conflit de création, la réponse ne doit jamais présenter comme enregistrée une session dont l’écriture a échoué.
 
-Avec --audit, la recette Stripe vérifie aussi dans chaque devise la recherche REST limitée à un résultat avec propriétaire et bornes identiques sur le nom du document. Tester document présent, absent et accès refusé. Ne pas extrapoler à la base nommée ni au parcours invité. Les formulaires connectés conservent en mémoire une clé par demande en attente. Tester la réutilisation après erreur et le renouvellement après redirection, changement de compte ou de contenu. Le rechargement de page efface cette mémoire. Deux demandes simultanées avant enregistrement dépendent aussi de l’idempotence du prestataire, non exercée ici.
+Avec --audit, la recette Stripe vérifie aussi dans chaque devise la recherche REST limitée à un résultat avec propriétaire et bornes identiques sur le nom du document. Tester document présent, absent et accès refusé. Utiliser --audit-named pour la base nommée locale. Ne pas extrapoler au parcours invité. Les formulaires connectés conservent en mémoire une clé par demande en attente. Tester la réutilisation après erreur et le renouvellement après redirection, changement de compte ou de contenu. Le rechargement de page efface cette mémoire. Deux demandes simultanées avant enregistrement dépendent aussi de l’idempotence du prestataire, non exercée ici.
 
 ### STR-08 — concordance du paiement et destinataire
 
@@ -417,3 +417,18 @@ node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --stripe-guard-trial
 Le premier contrôle reprend les 185 cas embarqués. Le second ajoute les 48 cas avec opérateur fictif. Le troisième doit afficher `PASS trial only`, puis les 24 groupes avec opérateur fictif, dont six créations produit et trois groupes de six refus de champs. Après chaque refus, vérifier le document intégral. Un dépassement de limite ne vaut jamais refus confirmé.
 
 La variante part de `--stripe-trial`. Lors d’une mise à jour, les contrôles du rôle, de l’identité et des horodatages précèdent la validation du document. Dans le validateur commun à la création et à la mise à jour, les clés et le statut conditionnent la suite. Deux expressions conditionnelles renvoient faux si ces contrôles échouent. Le test de structure annule les deux déplacements et compare le texte obtenu au premier essai. Cette réversibilité et les cas exécutés ne démontrent pas une équivalence générale. Aucun fichier de règles à publier. Ces résultats sont exclus de `--audit`.
+
+### QA-02 — Base nommée locale et contrôle de la base par défaut
+
+Rejouer successivement les deux audits sous Node 22 et Java 21 avec le JAR vérifié de Firestore Emulator 1.22.0. Comparer les résultats par groupe et par devise à empreinte de sources identique.
+
+```sh
+node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit
+node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named
+```
+
+Le second mode lance un émulateur vierge par suite financière et charge explicitement les règles locales sur `etopup-fixtures`. Seule la suite avec opérateur fictif remplace la liste administrative dans sa copie temporaire. Les clients du SDK, les données de test et les requêtes REST ciblent la même base. Les identités simulées ne prouvent pas une connexion Auth réelle.
+
+Deux portefeuilles fictifs de même chemin portent des soldes différents. Le propriétaire doit lire 23 dans la base nommée. Un autre utilisateur et une identité non vérifiée doivent être refusés. La base par défaut doit ensuite contenir uniquement le portefeuille témoin inchangé à 11. Le rapport exige une seule ligne `PASS named database isolation` par suite, sans ajouter de groupe financier. Une preuve absente, dupliquée ou issue d’une variante invalide le résultat. Le code 2 reste réservé aux blocages identifiés.
+
+Pour rejouer seulement l’expérience STR-06 sur base nommée, utiliser `node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --named --stripe-guard-trial`. Ne pas inclure ses résultats dans les audits de référence.

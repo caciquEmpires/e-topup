@@ -18,7 +18,12 @@ const {initializeFirestore,connectFirestoreEmulator,terminate,doc,runTransaction
 import {initializeApp as adminApp,deleteApp as deleteAdmin} from 'firebase-admin/app';
 import {getFirestore,Timestamp} from 'firebase-admin/firestore';
 
-const [, ,java,jar,mode]=process.argv;
+const [, ,java,jar,...options]=process.argv;
+const named=options[0]==='--named';
+if(named)options.shift();
+assert.ok(options.length<=1);
+const [mode]=options;
+const databaseId=named?'etopup-fixtures':'(default)';
 const guarded=mode==='--stripe-guard-trial';
 const stripeExperiment=guarded || mode==='--stripe-trial';
 const checkout=mode==='--checkout' || mode==='--checkout-trial';
@@ -68,11 +73,11 @@ const stop=()=>{child.kill('SIGTERM');process.exitCode=1};
 process.once('SIGTERM',stop);
 process.once('SIGINT',stop);
 const clients=[];
-let admin,seed;
+let admin,seed,control;
 setLogLevel('silent');
 function account(uid,verified=true){
   const app=initializeApp({projectId,apiKey:'demo'},uid+verified);
-  const db=initializeFirestore(app,{});
+  const db=initializeFirestore(app,{},databaseId);
   connectFirestoreEmulator(db,host,port,{mockUserToken:{sub:uid,email:uid+'@example.test',email_verified:verified}});
   clients.push({app,db});
   const api=service(require,{exports:{}},db);
@@ -108,11 +113,27 @@ try{
   });
   process.env.FIRESTORE_EMULATOR_HOST=host+':'+port;
   admin=adminApp({projectId});
-  seed=getFirestore(admin);
+  if(named){
+    const endpoint='http://'+host+':'+port+'/emulator/v1/projects/'+projectId+'/databases/'+databaseId+':securityRules';
+    const installed=await fetch(endpoint,{method:'PUT',redirect:'error',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({rules:{files:[{name:'firestore.rules',content:localRules}]}})});
+    assert.equal(installed.status,200,'Named database rules installation failed');
+    control=getFirestore(admin);
+  }
+  seed=getFirestore(admin,databaseId);
   const operator=account('demoOperator'),unverified=account('demoOperator',false),other=account('other');
+  const sentinel='clientWallets/other_USD';
+  if(named){
+    const fixture={ownerUid:'other',currency:'USD',balance:11};
+    await control.doc(sentinel).create(fixture);
+    await seed.doc(sentinel).create({...fixture,balance:23});
+    assert.equal((await other.read(sentinel)).balance,23);
+    await denied(unverified.read(sentinel));
+    await denied(account('outsider').read(sentinel));
+  }
   const currencies=['USD','DOP','HTG'];
-  if(stripeExperiment)console.log('PASS trial only');
-  if(!originalAccess)await stripeConcurrency(seed,projectId,port,currencies);
+  if(stripeExperiment || trial)console.log('PASS trial only');
+  if(!originalAccess)await stripeConcurrency(seed,projectId,port,currencies,databaseId);
   for(const currency of currencies) for(const units of (profiles || checkout)?[0]:originalAccess?[50,100]:[0]){
     const uid='buyer'+currency+units,client=account(uid),email=uid+'@example.test';
     const wallet='clientWallets/'+uid+'_'+currency;
@@ -370,10 +391,19 @@ try{
     assert.equal((await client.read(wallet)).balance,9);
     console.log('PASS manual delivery',currency);
   }
+  if(named){
+    assert.deepEqual((await control.listCollections()).map(c=>c.id),['clientWallets']);
+    const docs=await control.collection('clientWallets').get();
+    assert.equal(docs.size,1);
+    assert.equal(docs.docs[0].ref.path,sentinel);
+    assert.deepEqual(docs.docs[0].data(),{ownerUid:'other',currency:'USD',balance:11});
+    console.log('PASS named database isolation');
+  }
 } finally {
   try {
     await Promise.all(clients.map(async({db,app})=>{await terminate(db);await deleteApp(app)}));
     if(seed)await seed.terminate();
+    if(control)await control.terminate();
     if(admin)await deleteAdmin(admin);
   } finally {
     child.kill('SIGTERM');

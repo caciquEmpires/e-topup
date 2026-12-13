@@ -7,7 +7,7 @@ export const scenarios = {
   checkout: ['scoped lookup, access, price and balance', 'first checkout'],
 };
 
-export function financeEvidence(name, {status, stdout, error, signal}) {
+export function financeEvidence(name, {status, stdout, error, signal}, named=false) {
   const expected = new Map();
   for (const currency of ['USD', 'DOP', 'HTG']) {
     for (const operation of scenarios[name]) {
@@ -23,6 +23,8 @@ export function financeEvidence(name, {status, stdout, error, signal}) {
       }
     }
   }
+  // Require exactly one proof of isolation without counting it as a financial group.
+  if(named)expected.set('PASS named database isolation','named database isolation');
   const required = new Set(expected.values());
   const blocked = [];
   const invalid = {outcome:'error', exit:status};

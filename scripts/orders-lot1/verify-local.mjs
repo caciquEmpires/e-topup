@@ -7,9 +7,10 @@ import assert from 'node:assert/strict';
 import {financeEvidence,scenarios} from './finance-evidence.mjs';
 
 const [, ,java,jar,mode]=process.argv;
-assert.ok(process.argv.length===4 || (process.argv.length===5 && mode==='--audit'));
+const named=mode==='--audit-named';
+assert.ok(process.argv.length===4 || (process.argv.length===5 && (mode==='--audit' || named)));
 assert.equal(process.versions.node.split('.')[0],'22');
-assert.ok(java&&jar,'Usage: node scripts/orders-lot1/verify-local.mjs java emulator.jar [--audit]');
+assert.ok(java&&jar,'Usage: node scripts/orders-lot1/verify-local.mjs java emulator.jar [--audit|--audit-named]');
 const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim();
 function snapshot(){
   assert.equal(git('branch','--show-current'),'develop');
@@ -55,17 +56,18 @@ const additional=Number(operator.match(/^PASS OPERATOR (\d+)/m)?.[1]);
 assert.ok(additional>=48);
 report('syntheticOperator',{additional});
 assert.deepEqual(snapshot(),start,'Source changed during verification');
-if(mode==='--audit'){
+if(mode==='--audit' || named){
   const outcomes=[];
   for(const name of Object.keys(scenarios)){
     const flags=name==='simulatedOperator'?[]:['--'+name];
+    if(named)flags.unshift('--named');
     const result=execute(['scripts/orders-lot1/finance-emulator.mjs',java,jar,...flags]);
-    const evidence=financeEvidence(name,result);
-    report('finance',{name,...evidence});
+    const evidence=financeEvidence(name,result,named);
+    report('finance',{name,database:named?'etopup-fixtures':'(default)',...evidence});
     outcomes.push(evidence.outcome);
     assert.deepEqual(snapshot(),start,'Source changed during audit');
   }
   const exit=outcomes.includes('error')?1:outcomes.includes('blocked')?2:0;
-  report('complete',{...start,scope:'local-audit',exit});
+  report('complete',{...start,scope:named?'local-audit-named':'local-audit',exit});
   process.exitCode=exit;
 }else report('complete',start);

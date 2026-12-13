@@ -352,3 +352,9 @@ Départ GitHub develop `127862bb20c300f4fd22681009972c016128c7a9`, copie propre,
 Départ GitHub develop `2d3de7b2409f60ca56688d3b3dcb4da395325310`, copie propre, main ancêtre. STR-06 sur variante temporaire uniquement, 185 contrôles embarqués, 48 supplémentaires avec opérateur fictif et 24 groupes financiers de ce même opérateur réussis (code 0). Les 18 refus de champs et six créations produit passent en USD, DOP et HTG. L’essai distinct sur la première commande portefeuille reste bloqué, y compris avec un taux de fidélité fictif nul. Règles du dépôt inchangées.
 
 `node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit` sur les sources modifiées, empreinte SHA-256 `1a76d7d964ec5248fee0ccde204d61f13755b12e3a85d7006aa00cc948106076`. TypeScript, lint des règles, 217 tests, 185 contrôles originaux et 48 supplémentaires avec opérateur fictif réussis. Build Vite/PWA réussi séparément. Audit financier de référence, 27 groupes réussis sur 51 et 24 bloqués (code 2). A4 en cours, 23/24.
+
+### 13 décembre 2026 — A4, isolement des transactions sur base nommée
+
+Départ GitHub develop `bdbd934844d18b2b26b11f6e028060bacf728c4d`, copie propre, main ancêtre. QA-02 et STR-07 contrôlés sur Firestore Emulator. Les quatre suites confirment le ciblage de la base nommée et la conservation du portefeuille témoin sur la base par défaut. La variante STR-06 sur base nommée réussit les 24 groupes opérateur (code 0), hors critères officiels.
+
+`node scripts/orders-lot1/verify-local.mjs java "$JAR"` avec --audit-named puis --audit, empreinte SHA-256 `63a7e3d5bc37c38eac6447c3501635e5f94647d567f1778e2a6092b710864bef`. Résultats identiques sur les deux bases, TypeScript, lint des règles, 218 tests, 185 contrôles originaux et 48 supplémentaires avec opérateur fictif réussis. Build Vite/PWA réussi séparément. Les mêmes 27 groupes financiers sur 51 réussissent et 24 restent bloqués (code 2). Aucun double comptage, A4 en cours, 23/24.

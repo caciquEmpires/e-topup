@@ -39,3 +39,18 @@ test('operator audit requires separate guest and customer outcomes even when cre
   assert.equal(operator(lines.slice(0,-1)).outcome,'error');
   assert.equal(operator([...lines,'PASS guest_product HTG']).outcome,'error');
 });
+
+test('named audit requires one isolation proof, excludes trials and retains the same group count',()=>{
+  const proof='PASS named database isolation';
+  const named=(lines:string[],status=0)=>financeEvidence('checkout',{
+    stdout:lines.join('\n'),status,error:undefined,signal:null,
+  },true);
+  assert.deepEqual(named([...rows,proof]),result(rows));
+  const mixed=[rows[0],denial,...rows.slice(2)];
+  assert.deepEqual(named([...mixed,proof],2),result(mixed,2));
+  assert.equal(result([...rows,proof]).outcome,'error');
+  for(const lines of [rows,[...rows,proof,proof],['PASS trial only',...rows,proof],
+    [...rows.slice(1),proof],[...rows,'BLOCKED named database isolation']]){
+    assert.equal(named(lines).outcome,'error');
+  }
+});

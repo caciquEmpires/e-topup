@@ -4,7 +4,7 @@ import {build} from 'esbuild';
 import {createMockUserToken} from '@firebase/util';
 import {Timestamp} from 'firebase-admin/firestore';
 
-export async function stripeConcurrency(seed,projectId,port,currencies) {
+export async function stripeConcurrency(seed,projectId,port,currencies,databaseId='(default)') {
   assert.equal(projectId,'demo-finance-audit');
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST,'127.0.0.1:'+port);
   const token=createMockUserToken({sub:'demoOperator',email:'demoOperator@example.test',email_verified:true},projectId);
@@ -13,7 +13,7 @@ export async function stripeConcurrency(seed,projectId,port,currencies) {
   const localFetch=async (url,init)=>{
     const target=new URL(url);
     assert.equal(target.hostname,'firestore.googleapis.com');
-    assert.ok(target.pathname.startsWith('/v1/projects/'+projectId+'/databases/'));
+    assert.ok(target.pathname.startsWith('/v1/projects/'+projectId+'/databases/'+databaseId+'/'));
     if(init.method==='POST' && beforeCommit){
       const pending=beforeCommit;
       beforeCommit=undefined;
@@ -30,7 +30,7 @@ export async function stripeConcurrency(seed,projectId,port,currencies) {
     platform:'node',bundle:true,write:false});
   const {StarterTierFirestoreStripeStore,StripeWriteConflict,StripeRuleLimit}=new Function('module','fetch',
     bundle.outputFiles[0].text+'\nreturn module.exports;')({exports:{}},localFetch);
-  const store=new StarterTierFirestoreStripeStore(projectId,'(default)');
+  const store=new StarterTierFirestoreStripeStore(projectId,databaseId);
   for(const currency of currencies){
     const uid='rest'+currency,id='manual'+currency,now=Timestamp.now();
     const wallet=seed.doc('clientWallets/'+uid+'_'+currency);
