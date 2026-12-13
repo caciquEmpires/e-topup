@@ -340,3 +340,9 @@ Départ GitHub develop `473aa6e09bcf152ea74ccb08271325db7c057732`, copie propre,
 Départ GitHub develop `cf6672107da3fd77e284b178f09cebcb722f9a6c`, copie propre, main ancêtre. O-10 vérifié sur émulateur en USD, DOP et HTG. Les trois nouveaux groupes couvrent la commande remboursée, le formulaire obsolète, la double validation et la conservation des codes. Aucun changement des 24 critères.
 
 `node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit` sur les sources modifiées, empreinte SHA-256 `6570b0de5290c660e2ac3bb9ec15ccf6368b695d07bbf0cf36127e2ede97e021`. TypeScript, lint des règles, 210 tests, 185 contrôles originaux et 48 supplémentaires avec opérateur fictif réussis. Build Vite/PWA réussi séparément. Audit financier de référence, 27 groupes réussis sur 51 et 24 bloqués (code 2). A4 en cours, 23/24.
+
+### 13 décembre 2026 — A4, reprise de livraison sans seconde création sur erreur de lecture
+
+Départ GitHub develop `127862bb20c300f4fd22681009972c016128c7a9`, copie propre, main ancêtre. O-11 vérifié par six tests HTTP sur doubles. Démarrage de server.ts sous Node 22 en mémoire, sans secrets. Les deux routes refusent une requête sans authentification (401). Aucun appel fournisseur réel.
+
+`node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit` sur les sources modifiées, empreinte SHA-256 `21737d52c649b9c3bc7fb507ced3d735ca6dbf57fb97fb9bb907a0c675fce549`. TypeScript, lint des règles, 216 tests, 185 contrôles originaux et 48 supplémentaires avec opérateur fictif réussis. Build Vite/PWA réussi séparément. Audit financier de référence, 27 groupes réussis sur 51 et 24 bloqués (code 2). A4 en cours, 23/24.
