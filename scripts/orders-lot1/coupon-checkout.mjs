@@ -1,3 +1,4 @@
+import {DEFAULT_STORE_SETTINGS} from '../../src/data/clientDefaults.ts';
 // Exercise the historical wallet transaction without importing a Firebase client.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -20,7 +21,7 @@ export async function couponCheckout(promo,quote){
     priceUsd:12.5,published:true,inStock:true,availableStock:5,isPromo:false,hexzRemoved:false};
   /** @type {Map<string, any>} Heterogeneous Firestore documents in the transaction double. */
   const rows=new Map([
-    ['publicCatalog/demo-item',item],['clients/demo',{accountStatus:'ACTIF',loyaltyPointsUsd:0,referredByUid:'',referralRewarded:false}],
+    ['publicCatalog/demo-item',item],['clients/demo',{uid:'demo',email:'demo@example.test',displayName:'Demo',accountStatus:'ACTIF',loyaltyPointsUsd:0,referredByUid:'',referralRewarded:false}],
     ['clientWallets/demo_USD',{ownerUid:'demo',currency:'USD',balance:50}],
     ['storeSettings/public',{loyaltyCashbackPercent:1,autoFulfillHexz:false}],
   ]);
@@ -65,7 +66,7 @@ export async function couponCheckout(promo,quote){
       return {empty:rows.get(name+'/'+key[2])?.ownerUid!==owner[2]};
     },
     increment:n=>(previous=0)=>previous+n,
-    db:{},doc:(_,name,key)=>name+'/'+key,runTransaction,buildDeterministicOrderId,
+    DEFAULT_STORE_SETTINGS,db:{},doc:(_,name,key)=>name+'/'+key,runTransaction,buildDeterministicOrderId,
     validateServerOrderTransactionInputs,CheckoutValidationError,evaluateReferralBonusEligibility,
     getClientLoyaltyPointsByCurrency,matchesStoredTarget,TargetError,validateTarget,serverTimestamp:()=>1,
     mapPromoCodeDoc:load('function mapPromoCodeDoc(',{tsToIso:()=>''}),

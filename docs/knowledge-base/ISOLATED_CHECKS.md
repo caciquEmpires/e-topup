@@ -458,3 +458,9 @@ node -r ./scripts/orders-lot1/loopback-only.cjs -r ./scripts/orders-lot1/http-me
 Injecter un marqueur fictif dans les erreurs de création de session des quatre parcours et dans les erreurs de liste, configuration, vérification, rejet et approbation. Le marqueur doit rester absent des réponses et du dépôt historique en échec. Les refus métier, les conflits de version et le dépassement de limite Firestore restent distincts. Aucun webhook externe à activer.
 
 Avec deux clés actives, refuser mille nouvelles clés sans évincer les premières. Pour une nouvelle clé, calculer le délai avant libération de la première place à partir de la dernière requête acceptée de chaque clé. Pour une clé à son quota, attendre la sortie de sa plus ancienne requête. Vérifier aussi l’expiration exacte, la capacité encore disponible pour une clé connue et le recul de l’horloge. Ces contrôles restent locaux à une instance.
+
+### O-12 — Données du nouvel achat par portefeuille
+
+Dans `--audit-named`, le groupe de vérification du prix et du solde teste aussi, pour USD, DOP et HTG, un profil absent, un UID différent, un statut inconnu et un compte suspendu malgré un profil actif en mémoire. Exiger le code de refus, vérifier le profil puis restaurer la fixture et contrôler le solde et l’absence de commande, écriture comptable et notification. Ces refus précèdent le blocage O-07.
+
+Dans `campaign.test.ts`, vérifier sur double que le coupon reste intact lors des refus. Retirer les paramètres publics, proposer 10 % et la livraison automatique depuis l’appelant, puis vérifier les 11 points sur 11,25 USD, la livraison en attente et l’identité du profil sur le reçu. Ce contrôle du client ne remplace pas les règles Firestore.

@@ -365,3 +365,40 @@ test('wallet never shortens a target to fit an order or match a prior receipt',a
     assert.deepEqual(rows,paid);
   } finally {f.close();}
 });
+
+test('checkout rejects absent, foreign, malformed and suspended profiles despite cached active data',async()=>{
+  const f=await fixture();
+  try {
+    const quote=await (await f.send()).json();
+    const {rows,buy}=await couponCheckout(f.store.get(f.sale).promo,quote);
+    const path='clients/demo';
+    const profile=rows.get(path);
+    for(const change of [null,{uid:'other'},{accountStatus:'UNKNOWN'},{accountStatus:'SUSPENDU'}]){
+      if(change) rows.set(path,{...profile,...change});
+      else rows.delete(path);
+      const before=structuredClone(rows);
+      const code=change?.accountStatus==='SUSPENDU'?'ACCOUNT_SUSPENDED':'INVALID_PROFILE';
+      await assert.rejects(buy('profile-check',{profile}),{code});
+      assert.deepEqual(rows,before);
+    }
+  } finally {f.close();}
+});
+
+test('missing public settings keep manual fulfillment, default rewards and persisted receipt identity',async()=>{
+  const f=await fixture();
+  try {
+    const quote=await (await f.send()).json();
+    const {rows,buy}=await couponCheckout(f.store.get(f.sale).promo,quote);
+    rows.delete('storeSettings/public');
+    rows.get('publicCatalog/demo-item').hexzProductId='demo-product';
+    const {orderId}=await buy('manual-defaults',{
+      settings:{autoFulfillHexz:true,loyaltyCashbackPercent:10},
+      clientEmail:'other@example.test',clientName:'Other'
+    });
+    const order=rows.get('clientOrders/'+orderId);
+    assert.equal(order.fulfillmentStatus,'EN_ATTENTE');
+    assert.equal(order.loyaltyPointsEarned,11);
+    assert.equal(order.clientEmail,'demo@example.test');
+    assert.equal(order.clientName,'Demo');
+  } finally {f.close();}
+});

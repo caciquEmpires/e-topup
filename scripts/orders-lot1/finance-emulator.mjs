@@ -176,6 +176,16 @@ try{
           assert.deepEqual(await client.read(profile),before);
         };
         await denied(other.createClientOrderAtomic(input));
+        const originalProfile=(await seed.doc(profile).get()).data();
+        for(const change of [null,{uid:'other'},{accountStatus:'UNKNOWN'},{accountStatus:'SUSPENDU'}]){
+          if(change)await seed.doc(profile).set({...originalProfile,...change});
+          else await seed.doc(profile).delete();
+          const code=change?.accountStatus==='SUSPENDU'?'ACCOUNT_SUSPENDED':'INVALID_PROFILE';
+          await assert.rejects(client.createClientOrderAtomic(input),{code});
+          assert.deepEqual((await seed.doc(profile).get()).data(),change?{...originalProfile,...change}:undefined);
+          await seed.doc(profile).set(originalProfile);
+          await unchanged();
+        }
         await assert.rejects(client.createClientOrderAtomic({...input,quantity:1.1}),{code:'INVALID_QUANTITY'});
         await assert.rejects(client.createClientOrderAtomic({...input,unitPrice:1,totalAmount:1}),{code:'PRICE_CHANGED'});
         await assert.rejects(client.createClientOrderAtomic({...input,quantity:5,totalAmount:10}),{code:'INSUFFICIENT_BALANCE'});

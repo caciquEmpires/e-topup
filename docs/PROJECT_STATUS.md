@@ -85,3 +85,5 @@ Le 13 décembre 2026, QA-02 et STR-07 couvrent les quatre suites financières et
 Le 13 décembre 2026, QA-02 et O-11 couvrent la livraison et la synchronisation sur base nommée avec sessions Auth Emulator. Le contrôle d’identité partagé refuse aussi un identifiant utilisateur absent ou vide. Le conflit entre synchronisation et remboursement est reproduit avec le transport REST local. A4 reste ouvert.
 
 Le 13 décembre 2026, STR-09 évite la diffusion des messages techniques inattendus pendant les paiements Stripe et les décisions manuelles. INF-02 borne le nombre de clés des limiteurs Stripe et OCR. À saturation, une nouvelle clé doit attendre une expiration. La coordination des quotas entre instances et les blocages A4 restent ouverts.
+
+Le 13 décembre 2026, O-12 couvre les refus de profil sur émulateur dans les trois devises. Le repli manuel et l’identité du reçu sont vérifiés sur double. O-07 empêche toujours la validation du premier achat sous règles. La candidate reste en attente.

@@ -24,6 +24,7 @@ export type CheckoutValidationErrorCode =
   | 'STOCK_INSUFFICIENT'
   | 'INVALID_TARGET'
   | 'INVALID_QUANTITY'
+  | 'INVALID_PROFILE'
   | 'ACCOUNT_SUSPENDED'
   | 'PRICE_CHANGED'
   | 'PROMO_INVALID'

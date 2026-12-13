@@ -2220,16 +2220,20 @@ export async function createClientOrderAtomic(params: {
         : null;
       const serverSettings = settingsSnap.exists()
         ? mapStoreSettingsDoc(settingsSnap.data() as Record<string, unknown>)
-        : params.settings;
+        : { ...DEFAULT_STORE_SETTINGS, autoFulfillHexz: false };
       const walletData = walletSnap.data();
       if (walletSnap.exists() && (walletData?.ownerUid !== params.uid ||
           walletData.currency !== params.saleCurrency || typeof walletData.balance !== 'number')) {
         throw new CheckoutValidationError('INVALID_BALANCE', 'Portefeuille incohérent avec la commande.');
       }
       const serverWalletBalance = walletData?.balance ?? 0;
-      const serverProfile = clientSnap.exists()
-        ? mapClientProfileDoc(clientSnap.id, clientSnap.data() as Record<string, unknown>)
-        : params.profile;
+      const profileData = clientSnap.data();
+      // Check the persisted status before the display mapper can default it to ACTIF.
+      if (!profileData || profileData.uid !== params.uid ||
+          !['ACTIF', 'SUSPENDU', 'SUPPRESSION_DEMANDEE'].includes(profileData.accountStatus)) {
+        throw new CheckoutValidationError('INVALID_PROFILE', 'Profil client absent ou incohérent.');
+      }
+      const serverProfile = mapClientProfileDoc(clientSnap.id, profileData);
       const serverPromo =
         promoSnap && promoSnap.exists()
           ? mapPromoCodeDoc(promoSnap.id, promoSnap.data() as Record<string, unknown>)
@@ -2312,8 +2316,8 @@ export async function createClientOrderAtomic(params: {
       tx.set(orderRef, {
         ownerUid: params.uid,
         receiptNumber,
-        clientEmail: clamp(params.clientEmail, 254),
-        clientName: clamp(params.clientName, 120) || 'Client E-TOPUP',
+        clientEmail: clamp(serverProfile.email, 254),
+        clientName: clamp(serverProfile.displayName, 120) || 'Client E-TOPUP',
         catalogItemId: liveItem.id,
         category: liveItem.category,
         brand: clamp(liveItem.brand, 80),

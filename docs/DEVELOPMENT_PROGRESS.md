@@ -370,3 +370,9 @@ Départ GitHub develop `41801870bc099b400311e270bd990789279f8782`, copie propre 
 Départ GitHub develop `48103c0bc3e1939b6363dbc2f28f1b4f536f4128`, copie propre et main ancêtre. STR-09 et INF-02, 16 tests ciblés réussis dans stripeTopup.test.ts et rateLimit.test.ts. Neuf parcours vérifiés avec erreurs fictives et 1 000 clés refusées à saturation. Aucun appel réel.
 
 `node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named`, empreinte SHA-256 `1186b70977ceadae5476fa35e301ae16e9c8c2391f41cd860da459af06680783`. TypeScript, lint des règles, 222 tests, 185 contrôles originaux et 48 supplémentaires avec opérateur fictif réussis. Build Vite/PWA réussi séparément. 27 groupes financiers réussis sur 51 et 24 bloqués (code 2). A4 en cours, 23/24.
+
+### 13 décembre 2026 — O-12, profil et paramètres au paiement
+
+Départ GitHub `665a0db0115000da3db209f7d06a5271305e912e`. Pour un nouvel achat par portefeuille, la transaction contrôle le profil enregistré et utilise son nom et son courriel. Sans paramètres publics, elle utilise les valeurs par défaut avec livraison manuelle. Les 17 tests de campagne passent, dont les contrôles du reçu et de la fidélité sur double.
+
+`node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named` sur empreinte SHA-256 `3a095e4d97d8b253cd526c578b2fecf8d5f36fc0694636a806b825d16e0a6888`. TypeScript, lint, 224 tests, 185 contrôles des règles et 48 supplémentaires avec opérateur fictif réussis. Compilation Vite/PWA réussie. Sur base nommée, 27/51 groupes financiers passent, 24 restent bloqués (code 2), dont les trois premiers achats. A4 reste ouvert à 23/24.
