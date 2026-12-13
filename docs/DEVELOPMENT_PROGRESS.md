@@ -286,3 +286,9 @@ Neuf tests Stripe sur doubles réussis. verify-local réussit TypeScript, lint, 
 Départ develop ef6d70f26967aeb19e9ed84ced2edacf5a24e67d. GUE-01 avance sur le retour de paiement. Les trois parcours Checkout qui utilisent return-status reçoivent une preuve temporaire propre à la session. Le retour invité ne transporte plus l’identifiant interne de transaction dans son URL. Sans preuve valable, aucun détail de paiement n’est demandé au prestataire. Le bandeau FR/ES distingue le statut indisponible du paiement en attente de validation manuelle. Le suivi ultérieur de la livraison reste ouvert.
 
 Dix tests Stripe sur doubles réussis, dont l’expiration de la preuve. legacy-browser vérifie le bandeau à 320 px et les parcours client et marchand de 320 à 1440 px. Build Vite/PWA réussi. verify-local sous Node 22.24.0 réussit TypeScript, lint, 194 tests, 185 contrôles des règles originales et 48 contrôles avec opérateur fictif. A4 reste à 23/24. Aucun appel fournisseur réel.
+
+### 12 décembre 2026 — A4, destinations de retour et cookies HTTPS
+
+Départ develop aadcf31a4a3425e6e64683492c69dc5b89b78b41. Les parcours portefeuille, produit et invité contrôlent l’origine avant création. Les quantités de produits ne sont plus tronquées, et les sessions découvertes avec une quantité invalide sont ignorées. Le test HTTPS local avec le routeur Express et Chromium couvre deux retours distincts, un autre contexte, une référence mélangée et la suppression des cookies. Seules les deux lectures légitimes atteignent le double Stripe.
+
+Onze tests Stripe réussis sur doubles. verify-local sous Node 22.24.0 réussit TypeScript, lint, 195 tests, 185 contrôles sur les règles originales et 48 contrôles avec opérateur fictif. Build Vite/PWA réussi. Le scénario SDK --checkout a de nouveau renvoyé 2 sur les trois devises sans mutation partielle. A4 reste ouvert à 23/24. Aucun déploiement ni appel fournisseur réel.

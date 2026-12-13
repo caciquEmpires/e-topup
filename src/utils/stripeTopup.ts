@@ -590,10 +590,10 @@ export function computeStripeProductQuote(params: {
     );
   }
 
-  const quantity = Math.trunc(Number(params.quantity));
+  const quantity = params.quantity;
   const minQty = Math.max(1, item.minQuantity || 1);
-  const maxQty = Math.max(minQty, item.maxQuantity || 100);
-  if (!Number.isInteger(quantity) || quantity < minQty || quantity > maxQty) {
+  const maxQty = Math.min(500, Math.max(minQty, item.maxQuantity || 100));
+  if (!Number.isSafeInteger(quantity) || quantity < minQty || quantity > maxQty) {
     throw new StripeTopupValidationError(
       `La quantité doit être comprise entre ${minQty} et ${maxQty}.`,
       400,

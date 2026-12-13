@@ -57,3 +57,5 @@ Le 12 décembre 2026, la recherche du premier achat franchit le contrôle de lec
 Le 12 décembre 2026, STR-01 est vérifié sur données fictives. Le parcours manuel reste obligatoire. La découverte parcourt une fenêtre bornée et conserve les résultats déjà enregistrés en cas de panne d’une page suivante. Les blocages Firestore O-07, PROF-01 et LOY-01 restent ouverts.
 
 Le 12 décembre 2026, le statut du paiement invité est consultable depuis le navigateur de départ pendant une heure si le cookie sécurisé est disponible. Un ancien retour sans preuve affiche un statut indisponible. La vérification administrative reste manuelle. Les blocages Firestore et le suivi de livraison invité restent ouverts.
+
+Le 12 décembre 2026, GUE-01 est vérifié en HTTPS local sur deux contextes Chromium avec données simulées. STR-02 couvre le choix de la destination et les quantités. Le domaine cible, la livraison invitée et les blocages Firestore restent à traiter.

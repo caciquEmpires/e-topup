@@ -984,6 +984,13 @@ test('computeStripeProductQuote computes Card vs USDC 1.5% estimated fees and pr
     maxFeeUsd: 100,
   };
 
+  for (const quantity of [1.5, 501, Infinity]) {
+    assert.throws(() => computeStripeProductQuote({
+      item: { ...item, maxQuantity: 1000 }, quantity, saleCurrency: 'USD', promo: null,
+      paymentMethodChoice: 'card', settings, config: cfg,
+    }), { code: 'invalid_quantity' });
+  }
+
   const cardQuote = computeStripeProductQuote({
     item,
     quantity: 1,
@@ -1277,6 +1284,26 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
   const baseUrl = `http://127.0.0.1:${port}`;
 
   try {
+    for (const path of ['guest/checkout-session','product-checkout-session','checkout-session']) {
+      for (const origin of ['https://other.test','https://e-topup.test.other.test','null']) {
+        const blocked = await fetch(baseUrl+'/api/stripe/'+path, {
+          method:'POST', headers:{origin,'content-type':'application/json'}, body:'{}',
+        });
+        assert.equal(blocked.status,403);
+      }
+    }
+    for (const path of ['guest/checkout-session','product-checkout-session']) {
+      const invalid = await fetch(baseUrl+'/api/stripe/'+path, {
+        method:'POST',headers:{origin:'https://e-topup.test','content-type':'application/json'},
+        body:JSON.stringify({guestEmail:'fixture@example.test',catalogItemId:'ff-520',quantity:1.5,
+          saleCurrency:'USD',paymentMethodChoice:'card',targetPayload:{playerId:'987654321'}}),
+      });
+      assert.equal(invalid.status,400);
+      assert.equal(((await invalid.json()) as {code:string}).code,'invalid_quantity');
+    }
+    assert.equal(sessionCounter,0);
+    assert.equal(txStore.transactions.size,0);
+
     // 1. Guest checkout validates email & targetPayload before creating Stripe session
     const badGuestRes = await fetch(`${baseUrl}/api/stripe/guest/checkout-session`, {
       method: 'POST',
@@ -1629,6 +1656,11 @@ test('admin discovery bounds pages and writes, deduplicates guests and rejects u
         guest('bad', 'invalid/path'), guest('distinct')],
       [guest('last')], [guest('outside')],
     ];
+    const invalidQuantity = guest('fractional');
+    Object.assign(invalidQuantity.metadata, { etpQty: '1.5' });
+    const secondPage = pages[1];
+    assert.ok(Array.isArray(secondPage));
+    secondPage.unshift(invalidQuantity);
     const imported = await refresh();
     assert.deepEqual(calls.map(c => c.starting_after), [undefined, 'foreign38', 'distinct']);
     assert.ok(calls.every(c => c.limit === 40));
@@ -1692,4 +1724,36 @@ test('checkout return proof expires server-side and is scoped to mode, key and s
   assert.equal(readCheckoutReturn(req,'fixture','test',session+'2',ref),null);
   t.mock.timers.tick(3600000);
   assert.equal(readCheckoutReturn(req,'fixture','test',session,ref),null);
+});
+
+test('checkout origin rejects malformed configuration and only accepts a matching local fallback', async () => {
+  let appUrl = 'MY_APP_URL';
+  const app = express();
+  app.use(createStripeApiRouter({
+    getEnv: () => ({appUrl}),
+    requireVerifiedAdmin: (_req,res) => { res.sendStatus(403); },
+    requireVerifiedUser: (_req,res) => { res.sendStatus(403); },
+    stripeClientFactory: () => { throw Error('Unexpected provider'); },
+  }));
+  const server = http.createServer(app);
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+  const submit = async (origin?: string) => (await fetch(base+'/stripe/guest/checkout-session', {
+    method: 'POST', headers: {'x-forwarded-host':'other.test', ...(origin ? {origin} : {})},
+  })).status;
+  try {
+    // A valid origin reaches the absent store. No checkout can be created.
+    assert.equal(await submit(base),503);
+    assert.equal(await submit(),403);
+    assert.equal(await submit('https://other.test'),403);
+    for (const invalid of ['invalid','http://store.test','https://user@store.test','https://store.test/?next=1']) {
+      appUrl = invalid;
+      assert.equal(await submit('https://store.test'),403);
+    }
+    appUrl = 'https://store.test/';
+    assert.equal(await submit('https://store.test'),503);
+    assert.equal(await submit('https://other.test'),403);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
 });

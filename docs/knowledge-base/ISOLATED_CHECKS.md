@@ -306,3 +306,15 @@ Rejouer la commande Stripe de STR-01 puis legacy-browser.mjs après le build. Le
 Le cookie HttpOnly, Secure et SameSite=Lax est limité à /api/stripe/return-status et valable une heure. La signature est liée à la session, à la référence, au parcours, au mode et à l’échéance. Une clé dérivée en mémoire par HKDF sépare cet usage de la clé Stripe existante. Sa rotation invalide les preuves en cours. Aucune nouvelle variable de configuration. Les anciennes sessions, les cookies supprimés ou bloqués et les liens ouverts ailleurs peuvent afficher un statut indisponible.
 
 Les essais couvrent les preuves absentes, modifiées, dupliquées, expirées et associées à une autre session ou un autre mode. Vérifier aussi le statut non payé, expiré et payé en attente de contrôle, les réponses non mises en cache et l’absence d’écriture, de crédit ou de livraison. Le test du bandeau vérifie que le texte de la référence présent dans l’URL ne suffit pas pour l’afficher, puis exerce l’actualisation et la fermeture. Le retour ne fournit aucun historique de commandes.
+
+### GUE-01 et STR-02 — test HTTPS local
+
+Avec Node 22, OpenSSL et les variables ETOPUP_PLAYWRIGHT_MODULE et ETOPUP_CHROME_PATH des autres tests navigateur, exécuter depuis la racine sans identifiants réels.
+
+```sh
+node scripts/orders-lot1/checkout-https.mjs
+```
+
+Le serveur écoute sur 127.0.0.1 avec un certificat éphémère créé en mémoire. Seuls les contextes de test acceptent ce certificat et le navigateur bloque les requêtes hors de cette origine. Le routeur Express utilise un catalogue synthétique et un double de session. Deux commandes du même invité doivent produire deux cookies Secure, HttpOnly, SameSite=Lax limités à la lecture du statut. Contrôler que le lien copié dans un autre contexte, la référence mélangée et le cookie supprimé n’entraînent aucune lecture supplémentaire. Aucun paiement externe ni retour depuis un prestataire réel.
+
+Rejouer aussi les tests de STR-01. APP_URL attend une origine HTTPS sans chemin, paramètres ni identifiants. En son absence ou avec MY_APP_URL, le navigateur doit présenter une origine correspondant à l’hôte et au protocole de la requête. HTTP est réservé à la boucle locale. Un proxy doit préserver l’hôte attendu et le protocole HTTPS. Le comportement du domaine cible reste à vérifier.

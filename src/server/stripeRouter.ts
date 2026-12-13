@@ -99,26 +99,25 @@ function readEnvDefault(): StripeEnvConfig {
   };
 }
 
-function resolvePublicBaseUrl(req: Request, configuredAppUrl?: string): string {
-  const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
-  if (originHeader && /^https?:\/\//i.test(originHeader)) {
-    return originHeader.replace(/\/+$/, '');
+// Cookies for the return check belong to the checkout origin. Never take a
+// redirect destination from Origin, Referer or X-Forwarded-Host.
+function checkoutOrigin(req: Request, configuredAppUrl?: string): string | null {
+  const configured = configuredAppUrl?.trim();
+  const pinned = configured && configured !== 'MY_APP_URL';
+  const host = req.get('host');
+  const origin = req.get('origin');
+  if (!pinned && (!host || !origin || /[\\/?#@\s]/.test(host))) return null;
+  try {
+    const scheme = req.secure || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
+    const target = new URL(pinned ? configured : `${scheme}://${host}`);
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname);
+    if ((target.protocol !== 'https:' && !(local && target.protocol === 'http:')) ||
+        target.username || target.password || target.pathname !== '/' || target.search || target.hash ||
+        (origin !== undefined && origin !== target.origin)) return null;
+    return target.origin;
+  } catch {
+    return null;
   }
-  const cleanConfigured = (configuredAppUrl || '').trim();
-  if (
-    cleanConfigured &&
-    cleanConfigured !== 'MY_APP_URL' &&
-    /^https?:\/\//i.test(cleanConfigured)
-  ) {
-    return cleanConfigured.replace(/\/+$/, '');
-  }
-  const host = typeof req.get('host') === 'string' ? req.get('host') : '';
-  const proto =
-    req.protocol === 'https' || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
-  if (host) {
-    return `${proto}://${host}`;
-  }
-  return 'http://localhost:3000';
 }
 
 function sanitizePaymentMethodChoice(raw: unknown): StripeCheckoutMethodChoice {
@@ -239,6 +238,10 @@ function reconstructTxFromStripeSession(
   }
 
   const flow = rawFlow as StripeTransactionFlow;
+  const quantity = meta.etpQty === undefined ? undefined : Number(meta.etpQty);
+  if (quantity !== undefined && (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 500)) {
+    return null;
+  }
   const txId = meta.etpTxId || session.client_reference_id || `stses-${session.id}`;
   // Do not let storage normalization merge unrelated transaction identifiers.
   if (!/^[a-zA-Z0-9_-]{1,120}$/.test(txId) || !session.id ||
@@ -295,7 +298,7 @@ function reconstructTxFromStripeSession(
       ...(meta.etpProdName ? { productName: meta.etpProdName.slice(0, 140) } : {}),
       ...(meta.etpRegion ? { region: meta.etpRegion.slice(0, 80) } : {}),
       ...(meta.etpHexzId ? { hexzProductId: meta.etpHexzId.slice(0, 128) } : {}),
-      ...(meta.etpQty ? { quantity: Math.max(1, Math.trunc(Number(meta.etpQty) || 1)) } : {}),
+      ...(quantity !== undefined ? { quantity } : {}),
       ...(meta.etpUnitP ? { unitPrice: Math.max(0, Number(meta.etpUnitP) || 0) } : {}),
       ...(meta.etpPromo ? { promoCode: meta.etpPromo.slice(0, 40) } : {}),
       ...(meta.etpDisc ? { discountAmount: Math.max(0, Number(meta.etpDisc) || 0) } : {}),
@@ -565,6 +568,16 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
   const checkoutRateLimiter = createRateLimiter({ windowMs: 60_000, max: 10 });
   const guestRateLimiter = createRateLimiter({ windowMs: 60_000, max: 8 });
 
+  const bindCheckoutOrigin: RequestHandler = (req, res, next) => {
+    const base = checkoutOrigin(req, getEnv().appUrl);
+    if (!base) {
+      res.status(403).json({ error: 'Origine de paiement non autorisée.' });
+      return;
+    }
+    res.locals.checkoutOrigin = base;
+    next();
+  };
+
   async function buildPublicStatus(adminToken?: string): Promise<{
     status: StripePublicStatus;
     runtime: ReturnType<typeof validateStripeRuntimeMode>;
@@ -693,6 +706,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
   router.post(
     '/stripe/checkout-session',
     deps.requireVerifiedUser,
+    bindCheckoutOrigin,
     async (req: StripeAuthenticatedRequest, res: Response) => {
       const uid = req.userUid || '';
       const email = req.userEmail || '';
@@ -804,7 +818,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
             }
           }
 
-          const baseUrl = resolvePublicBaseUrl(req, env.appUrl);
+          const baseUrl: string = res.locals.checkoutOrigin;
           const successUrl = `${baseUrl}/?stripe_checkout=success&flow=wallet_topup&tx_ref=${encodeURIComponent(
             internalRef
           )}&tx_id=${encodeURIComponent(txId)}&session_id={CHECKOUT_SESSION_ID}`;
@@ -994,7 +1008,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           });
         }
 
-        const baseUrl = resolvePublicBaseUrl(req, env.appUrl);
+        const baseUrl: string = res.locals.checkoutOrigin;
         const successUrl = `${baseUrl}/?stripe_topup=success&topup_id=${encodeURIComponent(depositId)}`;
         const cancelUrl = `${baseUrl}/?stripe_topup=cancel&topup_id=${encodeURIComponent(depositId)}`;
 
@@ -1081,6 +1095,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
   router.post(
     '/stripe/product-checkout-session',
     deps.requireVerifiedUser,
+    bindCheckoutOrigin,
     async (req: StripeAuthenticatedRequest, res: Response) => {
       const uid = req.userUid || '';
       const email = req.userEmail || '';
@@ -1138,7 +1153,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
         WALLET_CURRENCIES.includes(body.saleCurrency.trim().toUpperCase() as WalletCurrency)
           ? (body.saleCurrency.trim().toUpperCase() as WalletCurrency)
           : ('' as WalletCurrency);
-      const quantity = Number(body.quantity ?? 1);
+      const quantity = body.quantity === undefined ? 1 : typeof body.quantity === 'number' ? body.quantity : NaN;
       const promoRaw =
         typeof body.promoCode === 'string' ? body.promoCode.trim().toUpperCase() : '';
       const paymentMethodChoice = sanitizePaymentMethodChoice(body.paymentMethodChoice);
@@ -1187,7 +1202,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
             ? body.clientName.trim().slice(0, 120)
             : req.userName || email.split('@')[0] || 'Client E-TOPUP';
 
-        const baseUrl = resolvePublicBaseUrl(req, env.appUrl);
+        const baseUrl: string = res.locals.checkoutOrigin;
         const successUrl = `${baseUrl}/?stripe_checkout=success&flow=client_product&tx_ref=${encodeURIComponent(
           internalRef
         )}&tx_id=${encodeURIComponent(txId)}&session_id={CHECKOUT_SESSION_ID}`;
@@ -1321,7 +1336,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
   );
 
   // 3) Unauthenticated Guest Direct Product Purchase via Stripe Checkout
-  router.post('/stripe/guest/checkout-session', async (req: Request, res: Response) => {
+  router.post('/stripe/guest/checkout-session', bindCheckoutOrigin, async (req: Request, res: Response) => {
     const ipKey = req.ip || 'guest';
     if (!guestRateLimiter.consume(ipKey)) {
       res.setHeader('Retry-After', String(guestRateLimiter.retryAfterSeconds(ipKey)));
@@ -1388,7 +1403,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
       WALLET_CURRENCIES.includes(body.saleCurrency.trim().toUpperCase() as WalletCurrency)
         ? (body.saleCurrency.trim().toUpperCase() as WalletCurrency)
         : ('' as WalletCurrency);
-    const quantity = Number(body.quantity ?? 1);
+    const quantity = body.quantity === undefined ? 1 : typeof body.quantity === 'number' ? body.quantity : NaN;
     const paymentMethodChoice = sanitizePaymentMethodChoice(body.paymentMethodChoice);
     const giftMessage =
       typeof body.giftMessage === 'string' ? body.giftMessage.trim().slice(0, 140) : '';
@@ -1430,7 +1445,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
       const txId = buildDeterministicStripeTxId('guest_product', guestEmail, idempotencyKey);
       const internalRef = buildInternalStripeRef('guest_product', txId);
 
-      const baseUrl = resolvePublicBaseUrl(req, env.appUrl);
+      const baseUrl: string = res.locals.checkoutOrigin;
       const successUrl = `${baseUrl}/?stripe_checkout=success&flow=guest_product&tx_ref=${encodeURIComponent(
         internalRef
       )}&session_id={CHECKOUT_SESSION_ID}`;
