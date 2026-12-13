@@ -481,14 +481,27 @@ node scripts/orders-lot1/verify-combined.mjs java "$JAR" --named
 node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named
 ```
 
-Les deux premières commandes exigent le SHA-256 source `1809d230a714a0e579f9e48a9795b252dea6ee85383dd8609692e4a4c1225e34`. La variante avant substitution de l’opérateur fictif donne `199da433d436795e1a75e1941beec72e32a26214c74c875e03a465867a94c2dd`. Aucune écriture dans les règles du dépôt. La dernière commande est la référence pour A4.
+Les deux premières commandes exigent le SHA-256 source `1809d230a714a0e579f9e48a9795b252dea6ee85383dd8609692e4a4c1225e34`. La variante avant substitution de l’opérateur fictif donne `d3b116fc07156e762364c9aee112c8bb4eaf1dac00e6d80b9d2226e87f870519`. Aucune écriture dans les règles du dépôt. La dernière commande est la référence pour A4.
 
-La variante réunit les essais fidélité et Stripe. Elle conserve le contrôle explicite des clés du profil. Sur quatre autres schémas, chaque champ obligatoire est lu directement dans une condition nécessaire. La liste des champs autorisés reste contrôlée. Les chaînes facultatives absentes utilisent la chaîne vide pour le contrôle de type et de taille. Les lectures répétées sont regroupées dans leur branche. Après la branche administrateur, la branche achat précède les autres modifications du profil. Celles-ci ne permettent pas de changer lastOrderId. Le contrôle du coupon distingue explicitement l’absence de code.
+La variante réunit les essais fidélité et Stripe. Elle conserve le contrôle explicite des clés du profil. Sur quatre autres schémas, chaque champ obligatoire est lu directement dans une condition nécessaire. La liste des champs autorisés reste contrôlée. Les chaînes facultatives absentes utilisent la chaîne vide pour le contrôle de type et de taille. Les lectures répétées sont regroupées dans leur branche. La branche achat précède les autres modifications du profil. Celles-ci ne permettent pas de changer lastOrderId. Le contrôle du coupon distingue explicitement l’absence de code. Les opérations profil, portefeuille, coupon, journal et notification testent les conditions utilisateur avant l’alternative administrateur. La borne de longueur des identifiants ASCII est intégrée à leur expression régulière. Les textes internationaux non vides gardent leur contrôle de taille. Les champs numériques non négatifs utilisent le type number.
 
 Exiger sur chaque base les 185 contrôles, les 48 supplémentaires avec opérateur fictif et les 51 groupes financiers. Pour le premier achat en USD, DOP et HTG, contrôler le passage de 9 à 7, les 102 points, la notification, la livraison en attente, le reçu identique au rejeu et une seule écriture comptable. Les 68 mutations négatives en USD retirent tour à tour 59 clés obligatoires, ajoutent un champ imprévu aux cinq documents, altèrent trois fois le message cadeau et appliquent une remise sans code. Chaque refus exige une erreur de permission sans dépassement du plafond et un état inchangé.
 
-Ces preuves sur données synthétiques ne démontrent pas l’équivalence de toutes les autorisations. Avant toute décision sur les règles, compléter les contrôles des coupons, du parrainage qualifié et des documents historiques. Aucun résultat expérimental ne valide A4.
+Ces preuves sur données synthétiques ne démontrent pas l’équivalence de toutes les autorisations. Avant toute décision sur les règles, compléter les contrôles des coupons en pourcentage, du parrainage qualifié et des documents historiques. Aucun résultat expérimental ne valide A4.
 
 ### SEC-02 — Confidentialité des erreurs Firestore
 
 Exécuter `node --import tsx --test src/utils/firestoreErrors.test.ts`. Vérifier que le gestionnaire partagé ne journalise pas le contexte du compte, ne relaie ni chemin ni message brut et conserve les signaux de quota. Les essais financiers utilisent un gestionnaire transparent pour lire les diagnostics locaux et ne couvrent pas ce comportement d’interface.
+
+### MKT-03 — Dernier coupon et concurrence
+
+Les deux commandes verify-combined exécutent aussi trois scénarios hors des 51 groupes. Pour isoler ces contrôles sur base nommée, comparer les commandes suivantes.
+
+```sh
+node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --named --combined-trial --coupons
+node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --named --coupons
+```
+
+Dans chaque devise, refuser huit documents invalides, expirés ou épuisés avant écriture. Sur un coupon à usage unique et remise fixe, lancer deux commandes distinctes. Exiger une seule commande payée, un solde de 8 après un débit de 1, une notification, 101 points et un compteur de 1 rattaché à la commande gagnante. Une écriture concurrente peut être refusée par les règles ou par le contrôle du quota du coupon. Tout dépassement de la limite d’expressions invalide cette preuve. Le rejeu gagnant conserve le reçu et la nouvelle tentative perdante doit être refusée avec PROMO_INVALID. Vérifier l’absence de commande, mouvement et notification pour le perdant.
+
+Le scénario de référence signale le code 2 si les deux achats atteignent le plafond sans mutation. Conserver le résultat séparé du score A4. Les tests de campagne couvrent aussi les identifiants incorrects avant toute lecture et les types invalides avant conversion.

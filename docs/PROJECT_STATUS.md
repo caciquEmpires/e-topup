@@ -91,3 +91,5 @@ Le 13 décembre 2026, O-12 couvre les refus de profil sur émulateur dans les tr
 Le 13 décembre 2026, O-13 aligne la confirmation du paiement sur le statut enregistré. Les reprises admissibles relisent le paramètre de livraison et refusent les reçus invalides. Contrôles réussis sur base nommée pour les reprises. A4 dépend toujours des écritures initiales sous règles.
 
 Le 13 décembre 2026, les 51 groupes financiers et 68 refus de mutations passent sur les bases locale par défaut et nommée avec une variante expérimentale unique. Les règles du dépôt restent inchangées. O-07 et A4 demeurent ouverts. SEC-02 protège les messages du gestionnaire Firestore partagé.
+
+Le 13 décembre 2026, MKT-03 refuse les coupons incohérents avant le débit. Dernière utilisation concurrente vérifiée avec la variante expérimentale en USD, DOP et HTG sur les deux bases locales. Le scénario positif reste bloqué sous règles de référence.

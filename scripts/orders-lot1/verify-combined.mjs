@@ -43,4 +43,11 @@ for(const [name,checks] of Object.entries(scenarios)){
   verify('finance-emulator',args,expected);
 }
 assert.equal(total,51);
-console.log('EXPERIMENT ONLY',total,'financial groups, 68 rejected checkout mutations');
+const couponFlags=flag?[flag]:[];
+const couponChecks=['PASS combined trial only'];
+if(flag)couponChecks.push('PASS named database isolation');
+for(const currency of ['USD','DOP','HTG']){
+  couponChecks.push('PASS coupon refusals '+currency,'PASS last coupon race '+currency);
+}
+verify('finance-emulator',[...couponFlags,'--combined-trial','--coupons'],couponChecks);
+console.log('EXPERIMENT ONLY',total,'financial groups, 68 rejected checkout mutations, 3 last coupon races');

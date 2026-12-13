@@ -73,6 +73,15 @@ function bindDocuments(source,operations,checkout=false) {
         assert.equal(expression.split(branch).length,2);
         expression=expression.replace(branch,noCode+' ? next.discountAmount == 0 :');
       }
+      // Try the owner branch first. The common guards still precede
+      // both alternatives, including the operator fallback.
+      if(['profileUpdate','walletUpdate','ledgerCreate','couponUpdate','noticeCreate'].includes(fn)){
+        const admin=/isAdmin\(\)\s*\|\|/;
+        assert.ok(admin.test(expression));
+        const stop=expression.lastIndexOf('\n        )');
+        assert.ok(stop>expression.search(admin));
+        expression=expression.slice(0,stop).replace(admin,'')+' || isAdmin()'+expression.slice(stop);
+      }
       expression='next is map ? ('+expression+') : false';
     }
     const params=operation==='update'?'next, prev':'next';
@@ -129,13 +138,21 @@ export function combinedTrial(original) {
     assert.ok(fn.includes('data.keys().hasOnly('));
     return (fn.startsWith('function isValidClientProfile(')?fn:fn.replace(required,''))
       .replace(/isOptionalString\(data, '(\w+)', (\d+)\)/g,
-        "(data.get('$1','') is string && data.get('$1','').size() <= $2)")
+        "(data.get('$1','') == '' || (data.$1 is string && data.$1.size() <= $2))")
       .replace(/data\.(\w+) is string && isValidId\(data\.\1\)/g,'isValidId(data.$1)');
   });
   assert.equal(schemas,5);
-  return bindDocuments(compact,[
+  // Only the ASCII identifier expression encodes length in its pattern.
+  // Preserve size() for international text and the numeric lower bound.
+  const trimmed=compact.replace(/function isValidId\(id\) \{[^;]+;/,body=>
+    body.replace('id.size() >= 1 && id.size() <= 128 && id.matches','id.matches')
+      .replace("]+$');",()=>"]{1,128}$');"))
+    .replace('return (val is int || val is float) && val >= 0;', 'return val is number && val >= 0;');
+  assert.ok(trimmed.includes("]{1,128}$');") && trimmed.includes('return val is number && val >= 0;'));
+  return bindDocuments(trimmed,[
     ['clients/{uid}','update','profileUpdate'],
     ['clientWallets/{walletId}','update','walletUpdate'],
+    ['promoCodes/{codeId}','update','couponUpdate'],
     ['clientOrders/{orderId}','create','orderCreate'],
     ['clientOrders/{orderId}','update','orderUpdate'],
     ['clientNotifications/{notifId}','create','noticeCreate'],
@@ -147,6 +164,7 @@ export function combinedTrial(original) {
 // In particular, no lookup of an order on the loyalty conversion path.
 function cacheReads(expression,fn){
   const paths={
+    couponUpdate:'getAfter(/databases/$(database)/documents/clientOrders/$(next.lastOrderId)).data',
     profileUpdate:'getAfter(/databases/$(database)/documents/clientOrders/$(next.lastOrderId)).data',
     walletUpdate:'getAfter(/databases/$(database)/documents/clientOrders/$(next.lastTxId)).data',
     orderCreate:'get(/databases/$(database)/documents/publicCatalog/$(next.catalogItemId)).data',
@@ -159,10 +177,20 @@ function cacheReads(expression,fn){
   const start=expression.lastIndexOf(prefix,pos)+prefix.length;
   const end=expression.indexOf(fn==='ledgerCreate'?'\n              )':'\n          )',pos);
   assert.ok(start>=prefix.length && pos>=start && end>pos);
-  const code=expression.slice(start,end).replaceAll(path,'row');
+  let code=expression.slice(start,end).replaceAll(path,'row');
+  let coupon='';
+  if(fn==='orderCreate'){
+    const lookup='get(/databases/$(database)/documents/promoCodes/$(next.promoCode)).data';
+    const first=code.indexOf(lookup);
+    const last=code.indexOf('\n              )',first);
+    assert.ok(first>0 && last>first);
+    coupon='function couponTerms(next) { let promo = '+lookup+'; return '+
+      code.slice(first,last).replaceAll(lookup,'promo')+'; }\n      ';
+    code=code.slice(0,first)+'couponTerms(next)'+code.slice(last);
+  }
   const params=fn==='orderCreate'||fn==='ledgerCreate'?'next':'next, prev';
   const aux='function cached'+fn+'('+params+') { let row = '+path+'; return '+code+'; }\n      ';
-  return [aux,expression.slice(0,start)+'cached'+fn+'('+params+')'+expression.slice(end)];
+  return [coupon+aux,expression.slice(0,start)+'cached'+fn+'('+params+')'+expression.slice(end)];
 }
 
 // Only the purchase and administrator alternatives may change lastOrderId.

@@ -431,3 +431,25 @@ test('wallet delivery uses the persisted switch and product on creation and repl
     }
   } finally {f.close();}
 });
+
+test('wallet rejects malformed coupon data before pricing and never reads an invalid coupon path',async()=>{
+  const f=await fixture();
+  try {
+    const quote=await (await f.send()).json();
+    const {rows,buy,reads}=await couponCheckout(f.store.get(f.sale).promo,quote);
+    const path='promoCodes/DEMO';
+    const original=rows.get(path);
+    for(const code of ['DE/MO','DEMO/doc/leaf',' ','A','X'.repeat(41),null,5]){
+      const count=reads.length;
+      await assert.rejects(buy('invalid-path',{promo:{code}}),{code:'PROMO_INVALID'});
+      assert.equal(reads.length,count);
+    }
+    for(const change of [{active:'false'},{code:null},{discountType:'unknown'},{minOrderAmount:-1},
+      {currency:''},{discountValue:'10'},{maxUses:1000001},{usedCount:'0'},{expiresAtIso:null}]){
+      rows.set(path,{...original,...change});
+      const before=structuredClone(rows);
+      await assert.rejects(buy('invalid-data'),{code:'PROMO_INVALID'});
+      assert.deepEqual(rows,before);
+    }
+  } finally {f.close();}
+});

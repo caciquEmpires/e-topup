@@ -2141,6 +2141,10 @@ export async function createClientOrderAtomic(params: {
   existingRefundStatus?: string;
   existingHexzProductId?: string;
 }> {
+  const promoCode = typeof params.promo?.code === 'string' ? params.promo.code.trim().toUpperCase() : '';
+  if (params.promo && !/^[A-Z0-9_-]{2,40}$/.test(promoCode)) {
+    throw new CheckoutValidationError('PROMO_INVALID', 'Code promotionnel invalide.');
+  }
   const attemptKey = params.idempotencyKey || generateCheckoutIdempotencyKey();
   const orderId = buildDeterministicOrderId(params.uid, attemptKey);
   const receiptNumber = `ETP-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${Math.floor(
@@ -2179,7 +2183,7 @@ export async function createClientOrderAtomic(params: {
           throw new CheckoutValidationError('ORDER_CONFLICT', 'Cette commande ne peut pas être reprise.');
         }
         if (existingData.ownerUid !== params.uid || existingData.catalogItemId !== params.item.id ||
-            existingData.promoCode !== (params.promo?.code.trim().toUpperCase() ?? '') ||
+            existingData.promoCode !== promoCode ||
             existingData.saleCurrency !== params.saleCurrency || existingData.quantity !== params.quantity ||
             existingData.unitPrice !== params.unitPrice || existingData.discountAmount !== params.discountAmount ||
             existingData.totalAmount !== params.totalAmount ||
@@ -2213,9 +2217,7 @@ export async function createClientOrderAtomic(params: {
       const settingsRef = doc(db, 'storeSettings', 'public');
       const walletRef = doc(db, 'clientWallets', walletId);
       const clientRef = doc(db, 'clients', params.uid);
-      const promoRef = params.promo?.code
-        ? doc(db, 'promoCodes', params.promo.code.trim().toUpperCase())
-        : null;
+      const promoRef = promoCode ? doc(db, 'promoCodes', promoCode) : null;
 
       const [catalogSnap, settingsSnap, walletSnap, clientSnap, promoSnap] = await Promise.all([
         tx.get(catalogRef),
@@ -2245,10 +2247,19 @@ export async function createClientOrderAtomic(params: {
         throw new CheckoutValidationError('INVALID_PROFILE', 'Profil client absent ou incohérent.');
       }
       const serverProfile = mapClientProfileDoc(clientSnap.id, profileData);
-      const serverPromo =
-        promoSnap && promoSnap.exists()
-          ? mapPromoCodeDoc(promoSnap.id, promoSnap.data() as Record<string, unknown>)
-          : null;
+      // Display defaults and type coercion must never authorize a redemption.
+      const stored = promoSnap?.data();
+      if (promoCode && (!stored || stored.code !== promoCode || stored.active !== true ||
+          !['fixed', 'percent'].includes(stored.discountType) ||
+          !Number.isFinite(stored.discountValue) || stored.discountValue <= 0 ||
+          !Number.isFinite(stored.minOrderAmount) || stored.minOrderAmount < 0 ||
+          (stored.currency !== 'ALL' && stored.currency !== params.saleCurrency) ||
+          !Number.isSafeInteger(stored.usedCount) || !Number.isSafeInteger(stored.maxUses) ||
+          stored.maxUses > 1000000 ||
+          ('expiresAtIso' in stored && (typeof stored.expiresAtIso !== 'string' || stored.expiresAtIso.length > 64)))) {
+        throw new CheckoutValidationError('PROMO_INVALID', 'Ce code promotionnel est indisponible.');
+      }
+      const serverPromo = promoSnap && stored ? mapPromoCodeDoc(promoSnap.id, stored) : null;
 
       const validated = validateServerOrderTransactionInputs({
         serverItem,
@@ -2256,7 +2267,7 @@ export async function createClientOrderAtomic(params: {
         serverWalletBalance,
         serverSettings,
         serverPromo,
-        requestedPromoCode: params.promo?.code ?? null,
+        requestedPromoCode: promoCode || null,
         saleCurrency: params.saleCurrency,
         quantity: params.quantity,
         expectedUnitPrice: params.unitPrice,
