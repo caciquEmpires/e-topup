@@ -493,8 +493,6 @@ export function createStripeWebhookHandler(deps: {
       return;
     }
 
-    console.info(`[stripe-webhook] received event=${event.id} type=${event.type}`);
-
     try {
       const enriched = await enrichWebhookEventData(secretKey ? stripeClient : null, event);
 
@@ -529,11 +527,15 @@ export function createStripeWebhookHandler(deps: {
         });
         return;
       }
-      console.error(`[stripe-webhook] processing failed for event=${event.id}:`, err);
+      console.error('[stripe-webhook] processing failed');
       res.status(500).json({ error: 'Erreur interne lors du traitement du webhook Stripe.' });
     }
   };
 }
+
+// Provider and storage exceptions can include private identifiers. Use a
+// fixed response for unexpected failures, including the legacy deposit record.
+const checkoutFailure = 'Impossible d’initialiser le paiement Stripe. Vérifiez son état avant de réessayer.';
 
 function respondToWriteRefusal(err: unknown, res: Response): boolean {
   if (err instanceof StripeWriteConflict) {
@@ -897,8 +899,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
             res.status(err.status).json({ error: err.message, code: err.code });
             return;
           }
-          const msg = err instanceof Error ? err.message : 'Erreur préparation paiement Stripe.';
-          res.status(502).json({ error: `Impossible d'initialiser Stripe Checkout : ${msg}` });
+          res.status(502).json({ error: checkoutFailure });
           return;
         }
       }
@@ -1037,13 +1038,9 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
             url: session.url,
             quote,
           });
-        } catch (stripeErr) {
-          const reason =
-            stripeErr instanceof Error ? stripeErr.message : 'Erreur création session Stripe.';
-          await deps.store.markGatewayDepositFailedCreation(depositId, reason);
-          res.status(502).json({
-            error: `Impossible d'initialiser Stripe Checkout : ${reason}`,
-          });
+        } catch {
+          await deps.store.markGatewayDepositFailedCreation(depositId, checkoutFailure);
+          res.status(502).json({ error: checkoutFailure });
         }
       } catch (err) {
         if (err instanceof StripeTopupValidationError) {
@@ -1305,8 +1302,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           res.status(err.status).json({ error: err.message, code: err.code });
           return;
         }
-        const msg = err instanceof Error ? err.message : 'Erreur paiement produit Stripe.';
-        res.status(502).json({ error: `Impossible d'initialiser Stripe Checkout : ${msg}` });
+        res.status(502).json({ error: checkoutFailure });
       }
     }
   );
@@ -1491,8 +1487,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
         res.status(err.status).json({ error: err.message, code: err.code });
         return;
       }
-      const msg = err instanceof Error ? err.message : 'Erreur paiement invité Stripe.';
-      res.status(502).json({ error: `Impossible d'initialiser Stripe Checkout : ${msg}` });
+      res.status(502).json({ error: checkoutFailure });
     }
   });
 
@@ -1758,8 +1753,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
         );
         res.json({ transactions, mode: runtime.mode });
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Erreur chargement transactions Stripe.';
-        res.status(500).json({ error: msg });
+        res.status(500).json({ error: 'Erreur chargement transactions Stripe.' });
       }
     }
   );
@@ -1801,12 +1795,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           });
           return;
         }
-        res.status(500).json({
-          error:
-            err instanceof Error
-              ? err.message
-              : 'Erreur enregistrement configuration Stripe.',
-        });
+        res.status(500).json({ error: 'Erreur enregistrement configuration Stripe.' });
       }
     }
   );
@@ -1966,8 +1955,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
         });
       } catch (err) {
         if (respondToWriteRefusal(err, res)) return;
-        const msg = err instanceof Error ? err.message : 'Erreur vérification Stripe.';
-        res.status(502).json({ error: msg });
+        res.status(502).json({ error: 'Erreur vérification Stripe.' });
       }
     }
   );
@@ -2157,8 +2145,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
         });
       } catch (err) {
         if (respondToWriteRefusal(err, res)) return;
-        const msg = err instanceof Error ? err.message : 'Erreur approbation Stripe.';
-        res.status(500).json({ error: msg });
+        res.status(500).json({ error: 'Erreur approbation Stripe.' });
       }
     }
   );
@@ -2209,8 +2196,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
         });
       } catch (err) {
         if (respondToWriteRefusal(err, res)) return;
-        const msg = err instanceof Error ? err.message : 'Erreur rejet Stripe.';
-        res.status(500).json({ error: msg });
+        res.status(500).json({ error: 'Erreur rejet Stripe.' });
       }
     }
   );

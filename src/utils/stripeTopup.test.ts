@@ -555,6 +555,7 @@ test('Stripe Express endpoints + Webhook cryptographically handle USD/HTG/DOP wa
   const capturedCreateParams: Array<Record<string, unknown>> = [];
   const mockedSessionsById = new Map<string, Record<string, unknown>>();
   let sessionCounter = 0;
+  let failCreation = false;
 
   const fakeStripeClientFactory = () =>
     ({
@@ -562,6 +563,7 @@ test('Stripe Express endpoints + Webhook cryptographically handle USD/HTG/DOP wa
       checkout: {
         sessions: {
           create: async (params: Record<string, unknown>) => {
+            if(failCreation)throw Error('private-fixture-detail');
             sessionCounter += 1;
             const id = `cs_test_mock_${sessionCounter}`;
             capturedCreateParams.push(params);
@@ -872,6 +874,18 @@ test('Stripe Express endpoints + Webhook cryptographically handle USD/HTG/DOP wa
       data: { object: { id: 'ch_htg_1', payment_intent: 'pi_htg_1', balance_transaction: 'txn_ref_1' } },
     });
     assert.equal(store.deposits.get(csHtg.depositId)?.status, 'REMBOURSE');
+
+    failCreation=true;
+    const failedCheckout=await fetch(baseUrl+'/api/stripe/checkout-session',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({currency:'USD',creditAmount:10,idempotencyKey:'legacy_error_1'}),
+    });
+    assert.equal(failedCheckout.status,502);
+    const failedDeposit=Array.from(store.deposits.values()).at(-1);
+    assert.equal(failedDeposit?.status,'ECHEC');
+    assert.doesNotMatch(JSON.stringify(failedDeposit),/private-fixture-detail/);
+    assert.doesNotMatch(await failedCheckout.text(),/private-fixture-detail/);
+    failCreation=false;
 
     // 10. PERMISSION_DENIED fails closed with HTTP 503 for checkout and webhook
     store.permissionDenied = true;
@@ -1198,6 +1212,7 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
   let cryptoAccountEnabled = true;
   let hexzCalls = 0;
   let sessionCounter = 0;
+  let failCreation = false;
   let returnReads = 0;
   const sessionsById = new Map<string, Record<string, unknown>>();
 
@@ -1211,6 +1226,7 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
             if (pmt?.includes('crypto') && !cryptoAccountEnabled) {
               throw new Error('crypto payment method is not activated on this Stripe account');
             }
+            if(failCreation)throw Error('private-fixture-detail');
             sessionCounter += 1;
             const prefix = activeMode === 'live' ? 'cs_live_mock_' : 'cs_test_mock_';
             const id = `${prefix}${sessionCounter}`;
@@ -1595,6 +1611,15 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
         assert.equal(conflict.status, 409);
         assert.match(await conflict.text(), /Actualisez/);
       }
+      txStore.updateStripeTransactionAdmin=async()=>{throw Error('private-fixture-detail');};
+      for(const route of ['verify-session','reject','approve']){
+        const response=await fetch(baseUrl+'/api/admin/stripe/'+route,{
+          method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({txId:topupJson.txId}),
+        });
+        assert.equal(response.status,route==='verify-session'?502:500);
+        assert.doesNotMatch(await response.text(),/private-fixture-detail/);
+      }
       let attempts=0;
       txStore.updateStripeTransactionAdmin = async () => {
         attempts++;
@@ -1754,6 +1779,32 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
     });
     assert.equal(doubleApproveRes.status, 409);
     assert.equal(hexzCalls, 1);
+
+    failCreation=true;
+    const count=txStore.transactions.size;
+    for(const path of ['guest/checkout-session','checkout-session','product-checkout-session']){
+      const payload=path==='checkout-session'?{currency:'HTG',creditAmount:1489.9}:{
+        guestEmail:'demo@example.test',catalogItemId:'ff-520',quantity:1,saleCurrency:'USD',
+        targetPayload:{playerId:'777888999'},
+      };
+      const response=await fetch(baseUrl+'/api/stripe/'+path,{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({...payload,paymentMethodChoice:'card',idempotencyKey:'failure_case_01'}),
+      });
+      assert.equal(response.status,502,path);
+      assert.doesNotMatch(await response.text(),/private-fixture-detail/);
+      assert.equal(response.headers.get('set-cookie'),null);
+    }
+    assert.equal(txStore.transactions.size,count);
+    txStore.listStripeTransactionsAdmin=async()=>{throw Error('private-fixture-detail');};
+    txStore.saveAdminPaymentConfig=async()=>{throw Error('private-fixture-detail');};
+    for(const route of ['transactions','config']){
+      const response=await fetch(baseUrl+'/api/admin/stripe/'+route,route==='config'?{
+        method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(txStore.config),
+      }:{});
+      assert.equal(response.status,500,route);
+      assert.doesNotMatch(await response.text(),/private-fixture-detail/);
+    }
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

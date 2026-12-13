@@ -364,3 +364,9 @@ Départ GitHub develop `bdbd934844d18b2b26b11f6e028060bacf728c4d`, copie propre,
 Départ GitHub develop `41801870bc099b400311e270bd990789279f8782`, copie propre et main ancêtre. QA-02 et O-11, cinq contrôles réussis avec `finance-emulator.mjs java "$JAR" --named --auth-delivery` (code 0), dont huit refus HTTP, refus REST directs et conflit de version sans divulgation du code fictif. Démarrage Node 22 de server.ts en mémoire, HTTP 401 sans jeton sur les deux routes.
 
 `node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named`, empreinte SHA-256 `e0e499fc652a0a698327386ed3c0304a4f9f3716a70e3e5aa035dce82add6f6b`. TypeScript, lint des règles, 219 tests, 185 contrôles originaux et 48 supplémentaires avec opérateur fictif réussis. Build Vite/PWA réussi séparément. 27 groupes financiers réussis sur 51 et 24 bloqués (code 2). A4 en cours, 23/24.
+
+### 13 décembre 2026 — A4, confidentialité des erreurs Stripe et quotas
+
+Départ GitHub develop `48103c0bc3e1939b6363dbc2f28f1b4f536f4128`, copie propre et main ancêtre. STR-09 et INF-02, 16 tests ciblés réussis dans stripeTopup.test.ts et rateLimit.test.ts. Neuf parcours vérifiés avec erreurs fictives et 1 000 clés refusées à saturation. Aucun appel réel.
+
+`node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named`, empreinte SHA-256 `1186b70977ceadae5476fa35e301ae16e9c8c2391f41cd860da459af06680783`. TypeScript, lint des règles, 222 tests, 185 contrôles originaux et 48 supplémentaires avec opérateur fictif réussis. Build Vite/PWA réussi séparément. 27 groupes financiers réussis sur 51 et 24 bloqués (code 2). A4 en cours, 23/24.

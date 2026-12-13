@@ -446,3 +446,15 @@ Le lanceur démarre Auth Emulator et Firestore Emulator sur la boucle locale ave
 Attendre cinq lignes PASS et un code 0. Vérifier les lectures REST du propriétaire, d’un autre compte et du compte non vérifié. Les deux routes refusent les sessions absentes ou invalides (401) et les comptes non vérifiés ou étrangers (403). Le mode manuel laisse la commande en attente. La synchronisation enregistre un code fictif. Une demande de remboursement intercalée avant le commit entraîne FAILED_PRECONDITION et HTTP 409, sans restitution ni écriture du code. Le portefeuille témoin de la base par défaut reste intact.
 
 Ce contrôle distinct ne modifie pas le décompte financier. Il ne prouve ni une connexion Google réelle, ni un appel fournisseur, ni la coordination de plusieurs instances.
+
+### STR-09 et INF-02 — Erreurs et quotas locaux
+
+Sous Node 22, lancer les tests HTTP en mémoire sans clé réelle et sans accès réseau externe.
+
+```sh
+node -r ./scripts/orders-lot1/loopback-only.cjs -r ./scripts/orders-lot1/http-memory.cjs --import tsx --test src/utils/stripeTopup.test.ts src/utils/rateLimit.test.ts
+```
+
+Injecter un marqueur fictif dans les erreurs de création de session des quatre parcours et dans les erreurs de liste, configuration, vérification, rejet et approbation. Le marqueur doit rester absent des réponses et du dépôt historique en échec. Les refus métier, les conflits de version et le dépassement de limite Firestore restent distincts. Aucun webhook externe à activer.
+
+Avec deux clés actives, refuser mille nouvelles clés sans évincer les premières. Pour une nouvelle clé, calculer le délai avant libération de la première place à partir de la dernière requête acceptée de chaque clé. Pour une clé à son quota, attendre la sortie de sa plus ancienne requête. Vérifier aussi l’expiration exacte, la capacité encore disponible pour une clé connue et le recul de l’horloge. Ces contrôles restent locaux à une instance.
