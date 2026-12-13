@@ -11,6 +11,7 @@ import {
   evaluateDailyCatalogMaintenanceGuard,
   findOrdersEligibleForAutoRecovery,
   findStaleUndeliveredPaidOrders,
+  createCheckoutAttempt,
   generateCheckoutIdempotencyKey,
   getFirestoreQuotaHealth,
   getPacificDateKey,
@@ -643,4 +644,22 @@ test('checkout rejects fractional quantities, unsafe balances and invalid price 
     }
   }
   assert.equal(validateServerOrderTransactionInputs({ ...input, serverWalletBalance: 11.51 }).serverBalanceAfter, 0.01);
+});
+
+test('a pending checkout key stays local to the form, account and exact order',()=>{
+  const attempt=createCheckoutAttempt();
+  const input={currency:'USD',amount:10,target:{player:'demo'}};
+  const first=attempt.keyFor('buyer',input);
+  assert.equal(attempt.keyFor('buyer',structuredClone(input)),first);
+  assert.notEqual(createCheckoutAttempt().keyFor('buyer',input),first);
+  const second=attempt.keyFor('other',input);
+  assert.notEqual(second,first);
+  input.target.player='changed';
+  const third=attempt.keyFor('other',input);
+  assert.notEqual(third,second);
+  input.amount=12;
+  const fourth=attempt.keyFor('other',input);
+  assert.notEqual(fourth,third);
+  attempt.clear();
+  assert.notEqual(attempt.keyFor('other',input),fourth);
 });

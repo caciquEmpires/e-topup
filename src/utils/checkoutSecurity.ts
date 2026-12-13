@@ -142,6 +142,21 @@ export function generateCheckoutIdempotencyKey(): string {
   return `${Date.now().toString(36)}_${rand}`;
 }
 
+// One pending authenticated request per mounted form. Never persist the target or account.
+export function createCheckoutAttempt() {
+  let pending: {signature: string; key: string} | undefined;
+  return {
+    keyFor(uid: string, request: object) {
+      const signature = JSON.stringify([uid, request]);
+      if (pending?.signature !== signature) {
+        pending = {signature, key: generateCheckoutIdempotencyKey()};
+      }
+      return pending.key;
+    },
+    clear() { pending = undefined; },
+  };
+}
+
 export function buildDeterministicOrderId(uid: string, idempotencyKey: string): string {
   const uidPart = sanitizeOrderIdSegment(uid.slice(0, 8), 'u').slice(0, 8);
   const keyPart = sanitizeOrderIdSegment(idempotencyKey, `${Date.now()}`).slice(0, 48);

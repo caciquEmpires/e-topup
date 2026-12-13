@@ -1,3 +1,4 @@
+import { resumeCheckout } from './checkoutReplay.ts';
 import { issueCheckoutReturn, readCheckoutReturn } from './checkoutReturn.ts';
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import Stripe from 'stripe';
@@ -811,29 +812,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
               ? body.clientName.trim().slice(0, 120)
               : req.userName || email.split('@')[0] || 'Client E-TOPUP';
 
-          const existing = await deps.txStore.getStripeTransaction(txId, req.userToken);
           const stripe = factory((env.secretKey || '').trim());
-          if (existing?.stripeSessionId) {
-            try {
-              const existingSession = await stripe.checkout.sessions.retrieve(
-                existing.stripeSessionId
-              );
-              if (existingSession.url && existingSession.status === 'open') {
-                res.json({
-                  txId: existing.id,
-                  internalRef: existing.internalRef,
-                  depositId: existing.id,
-                  sessionId: existingSession.id,
-                  url: existingSession.url,
-                  quote,
-                });
-                return;
-              }
-            } catch {
-              // Create a fresh session below if unreachable
-            }
-          }
-
           const baseUrl: string = res.locals.checkoutOrigin;
           const successUrl = `${baseUrl}/?stripe_checkout=success&flow=wallet_topup&tx_ref=${encodeURIComponent(
             internalRef
@@ -860,6 +839,10 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
             etpHtgRate: String(quote.appliedHtgPerUsd),
           };
 
+          if (idempotencyKey && await resumeCheckout({
+            store: deps.txStore, stripe, res, token: req.userToken, secret: (env.secretKey || '').trim(),
+            mode: runtime.mode, flow: 'wallet_topup', metadata, quote,
+          })) return;
           const session = await createCheckoutSessionSafe({
             stripe,
             paymentMethodChoice: quote.paymentMethodChoice,
@@ -881,51 +864,49 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
               : undefined,
           });
 
-          if (!existing) {
-            await deps.txStore.createStripeTransaction(
-              txId,
-              {
-                internalRef,
-                flow: 'wallet_topup',
-                stripeMode: runtime.mode,
-                livemode: Boolean(session.livemode),
-                ownerUid: uid,
-                isGuest: false,
-                customerEmail: email,
-                customerName: clientName,
-                requestedCurrency: quote.requestedCurrency,
-                requestedAmount: quote.requestedCreditAmount,
-                usdReferenceAmount: quote.usdReferenceAmount,
-                appliedDopPerUsd: quote.appliedDopPerUsd,
-                appliedHtgPerUsd: quote.appliedHtgPerUsd,
-                paymentMethodChoice: quote.paymentMethodChoice,
-                estimatedFeeUsd: quote.clientFeeUsd,
-                totalChargeUsd: quote.totalChargeUsd,
-                stripeSessionId: session.id,
-                stripePaymentIntentId: '',
-                stripeChargeId: '',
-                stripePaymentStatus: String(session.payment_status || 'unpaid'),
-                stripeSessionStatus: String(session.status || 'open'),
-                paymentMethodUsed: '',
-                paidCurrency: '',
-                paidAmount: null,
-                presentmentCurrency: '',
-                presentmentAmount: null,
-                settlementCurrency: 'USD',
-                realStripeFeeUsd: null,
-                conversionFeeUsd: null,
-                netMerchantUsd: null,
-                exchangeRate: null,
-                status: 'EN_ATTENTE_VERIF',
-                verificationMessage: 'Session créée. Validation administrative requise après paiement.',
-                adminNote: '',
-                testModeSimulated: false,
-                walletCredited: false,
-                hexzTriggered: false,
-              },
-              req.userToken
-            );
-          }
+          await deps.txStore.createStripeTransaction(
+            txId,
+            {
+              internalRef,
+              flow: 'wallet_topup',
+              stripeMode: runtime.mode,
+              livemode: Boolean(session.livemode),
+              ownerUid: uid,
+              isGuest: false,
+              customerEmail: email,
+              customerName: clientName,
+              requestedCurrency: quote.requestedCurrency,
+              requestedAmount: quote.requestedCreditAmount,
+              usdReferenceAmount: quote.usdReferenceAmount,
+              appliedDopPerUsd: quote.appliedDopPerUsd,
+              appliedHtgPerUsd: quote.appliedHtgPerUsd,
+              paymentMethodChoice: quote.paymentMethodChoice,
+              estimatedFeeUsd: quote.clientFeeUsd,
+              totalChargeUsd: quote.totalChargeUsd,
+              stripeSessionId: session.id,
+              stripePaymentIntentId: '',
+              stripeChargeId: '',
+              stripePaymentStatus: String(session.payment_status || 'unpaid'),
+              stripeSessionStatus: String(session.status || 'open'),
+              paymentMethodUsed: '',
+              paidCurrency: '',
+              paidAmount: null,
+              presentmentCurrency: '',
+              presentmentAmount: null,
+              settlementCurrency: 'USD',
+              realStripeFeeUsd: null,
+              conversionFeeUsd: null,
+              netMerchantUsd: null,
+              exchangeRate: null,
+              status: 'EN_ATTENTE_VERIF',
+              verificationMessage: 'Session créée. Validation administrative requise après paiement.',
+              adminNote: '',
+              testModeSimulated: false,
+              walletCredited: false,
+              hexzTriggered: false,
+            },
+            req.userToken
+          );
 
           issueCheckoutReturn(res, (env.secretKey || '').trim(), runtime.mode, session.id, internalRef, 'wallet_topup');
           res.status(201).json({
@@ -938,6 +919,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           });
           return;
         } catch (err) {
+          if (respondToWriteRefusal(err, res)) return;
           if (err instanceof StripeTopupValidationError) {
             res.status(err.status).json({ error: err.message, code: err.code });
             return;
@@ -1256,6 +1238,10 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
         };
 
         const stripe = factory((env.secretKey || '').trim());
+        if (idempotencyKey && await resumeCheckout({
+          store: deps.txStore, stripe, res, token: req.userToken, secret: (env.secretKey || '').trim(),
+          mode: runtime.mode, flow: 'client_product', metadata, quote,
+        })) return;
         const session = await createCheckoutSessionSafe({
           stripe,
           paymentMethodChoice: quote.paymentMethodChoice,
@@ -1341,6 +1327,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           quote,
         });
       } catch (err) {
+        if (respondToWriteRefusal(err, res)) return;
         if (err instanceof StripeTopupValidationError) {
           res.status(err.status).json({ error: err.message, code: err.code });
           return;

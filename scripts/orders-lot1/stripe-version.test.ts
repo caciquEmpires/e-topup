@@ -53,3 +53,37 @@ test('Stripe emulator variant is reversible and confined to its update predicate
     ';\n      }\n      allow update: if stripeUpdate(incoming(), existing())';
   assert.ok(start>0 && end>start && variant===original.slice(0,start)+bound+original.slice(end));
 });
+
+test('checkout lookup is owner scoped and cannot confuse a malformed response with absence',async t=>{
+  const path='projects/demo-version/databases/(default)/documents/stripeTransactions/fixture';
+  const readTime='2026-01-01T00:00:00Z';
+  let response: unknown=[{readTime}];
+  t.mock.method(globalThis,'fetch',async (_url:string,init:RequestInit)=>{
+    const {structuredQuery:q}=JSON.parse(String(init.body));
+    assert.equal(q.limit,1);
+    assert.deepEqual(q.where.compositeFilter.filters.map(({fieldFilter:f}:any)=>[f.field.fieldPath,f.op,f.value]),[
+      ['ownerUid','EQUAL',{stringValue:'demo'}],
+      ['__name__','GREATER_THAN_OR_EQUAL',{referenceValue:path}],
+      ['__name__','LESS_THAN_OR_EQUAL',{referenceValue:path}],
+    ]);
+    return Response.json(response);
+  });
+  const find=()=>store().findCheckoutTransaction('fixture','demo','local');
+  assert.equal(await find(),null);
+  for (response of [[],{},[{}],[{readTime,document:{}}],[{document:{name:path+'1'}}],
+    [{document:{name:path,fields:{ownerUid:{stringValue:'other'}}}}]]) {
+    await assert.rejects(find());
+  }
+});
+
+test('a competing create never returns a fabricated successful checkout',async t=>{
+  const adapter=store();
+  t.mock.method(globalThis,'fetch',async (_url:string,init:RequestInit)=>{
+    if(init.method==='GET')return Response.json({fields:{internalRef:{stringValue:'demo'}}});
+    assert.deepEqual(JSON.parse(String(init.body)).writes[0].currentDocument,{exists:false});
+    return Response.json({error:{status:'ALREADY_EXISTS'}},{status:409});
+  });
+  const tx=await adapter.getStripeTransaction('fixture','demo');
+  assert.ok(tx);
+  await assert.rejects(adapter.createStripeTransaction('fixture',tx,'demo'),StripeWriteConflict);
+});

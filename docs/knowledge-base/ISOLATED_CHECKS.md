@@ -361,3 +361,15 @@ node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --stripe-trial
 La seconde commande lie une fois les documents avant et après dans la seule condition de mise à jour de stripeTransactions, sur une copie temporaire. Le test de structure vérifie que toutes les comparaisons restent présentes. La variante ne modifie ni la création des commandes ni la règle du dépôt. Elle n’est pas admissible dans --audit. Une réussite locale ne prouve ni l’équivalence générale ni la livraison.
 
 Par devise, vérifier deux refus d’accès sans dépassement (propriétaire et opérateur non vérifié). Puis tester six modifications invalides par opérateur fictif (propriétaire, flux, mode, indicateur de mode réel, statut et champ inconnu). Relire le document complet après chaque refus. Un dépassement de limite rend le groupe Stripe fields non concluant et entraîne le code 2. Pour une écriture refusée avec le diagnostic précis des 1 000 expressions, le routeur manuel répond HTTP 422 avec FIRESTORE_RULE_LIMIT sans exposer le message interne. Contrôler le paiement et la livraison avant toute autre décision. Un conflit de version conserve HTTP 409.
+
+### STR-07 — reprise d’un paiement connecté
+
+Avec Node 22, lancer depuis la racine la recette sur doubles HTTP locaux.
+
+```sh
+node -r ./scripts/orders-lot1/loopback-only.cjs -r ./scripts/orders-lot1/http-memory.cjs --import tsx --test src/utils/stripeTopup.test.ts scripts/orders-lot1/stripe-version.test.ts
+```
+
+Réutiliser la même clé valide pour le portefeuille et, séparément, pour une commande produit. Une session ouverte et impayée, conforme au devis et au propriétaire, rend la même référence avec une nouvelle preuve de retour. Vérifier le refus 409 si le montant, le destinataire ou les métadonnées divergent, ainsi que pour une session terminée. Une lecture impossible doit donner 503 sans nouvelle session. En cas de conflit de création, la réponse ne doit jamais présenter comme enregistrée une session dont l’écriture a échoué.
+
+Avec --audit, la recette Stripe vérifie aussi dans chaque devise la recherche REST limitée à un résultat avec propriétaire et bornes identiques sur le nom du document. Tester document présent, absent et accès refusé. Ne pas extrapoler à la base nommée ni au parcours invité. Les formulaires connectés conservent en mémoire une clé par demande en attente. Tester la réutilisation après erreur et le renouvellement après redirection, changement de compte ou de contenu. Le rechargement de page efface cette mémoire. Deux demandes simultanées avant enregistrement dépendent aussi de l’idempotence du prestataire, non exercée ici.

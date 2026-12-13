@@ -40,6 +40,7 @@ export interface StripeCheckoutStore {
     tx: Omit<StripeTransaction, 'id' | 'createdAtIso' | 'updatedAtIso'>,
     bearerToken: string
   ): Promise<StripeTransaction>;
+  findCheckoutTransaction(txId: string, ownerUid: string, token: string): Promise<StripeTransaction | null>;
   getStripeTransaction(txId: string, bearerToken: string): Promise<StripeTransaction | null>;
   listStripeTransactionsAdmin(adminToken: string, limit?: number): Promise<StripeTransaction[]>;
   upsertDiscoveredSessionAdmin(
@@ -385,10 +386,8 @@ export class StarterTierFirestoreStripeStore implements StripeCheckoutStore {
         }),
       ],
     });
-    if (!commitRes.ok && commitRes.status !== 409) {
-      throw new Error(
-        `Échec enregistrement stripeTransactions/${cleanId} (${commitRes.status}): ${commitRes.errorText || ''}`
-      );
+    if (!commitRes.ok) {
+      checkCommit(commitRes);
     }
     const nowIso = new Date().toISOString();
     return {
@@ -397,6 +396,18 @@ export class StarterTierFirestoreStripeStore implements StripeCheckoutStore {
       createdAtIso: nowIso,
       updatedAtIso: nowIso,
     };
+  }
+
+  async findCheckoutTransaction(txId: string, ownerUid: string, token: string): Promise<StripeTransaction | null> {
+    const result = await queryFirestoreCollectionRest({
+      target: this.target, collection: 'stripeTransactions', bearerToken: token,
+      whereEqual: [{field: 'ownerUid', value: ownerUid}], exactDocId: txId, limit: 1,
+    });
+    if (!result.ok) throw new Error('Lecture de la transaction indisponible.');
+    const [doc] = result.docs;
+    if (!doc) return null;
+    if (doc.id !== txId || doc.data.ownerUid !== ownerUid) throw new StripeWriteConflict();
+    return mapFirestoreDocToStripeTransaction(txId, doc.data);
   }
 
   async getStripeTransaction(txId: string, bearerToken: string): Promise<StripeTransaction | null> {

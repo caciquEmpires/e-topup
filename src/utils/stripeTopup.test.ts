@@ -1069,6 +1069,10 @@ class InMemoryStripeCheckoutStore implements StripeCheckoutStore {
     this.transactions.set(txId, full);
     return full;
   }
+  async findCheckoutTransaction(txId: string, ownerUid: string) {
+    const tx = this.transactions.get(txId);
+    return tx?.ownerUid === ownerUid ? tx : null;
+  }
   async getStripeTransaction(txId: string): Promise<StripeTransaction | null> {
     return this.transactions.get(txId) ?? null;
   }
@@ -1254,7 +1258,7 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
         appUrl: 'https://e-topup.test',
       }),
       requireVerifiedUser: (req: StripeAuthenticatedRequest, _res, next) => {
-        req.userUid = 'uid-client-1';
+        req.userUid = activeMode === 'live' ? 'demo-product' : 'uid-client-1';
         req.userEmail = 'client@e-topup.test';
         req.userName = 'Client Test';
         req.userToken = 'tok-user-1';
@@ -1413,6 +1417,35 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
     assert.equal(topupRes.status, 201);
     const topupJson = (await topupRes.json()) as { txId: string; internalRef: string; sessionId: string };
 
+    const retryTopup = (creditAmount=1489.9) => fetch(baseUrl+'/api/stripe/checkout-session', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({currency:'HTG',creditAmount,paymentMethodChoice:'card',idempotencyKey:'test_topup_1'}),
+    });
+    const created=sessionCounter;
+    const reads=returnReads;
+    const savedTx=structuredClone(txStore.transactions.get(topupJson.txId));
+    assert.equal((await retryTopup(2979.8)).status,409);
+    assert.equal(returnReads,reads);
+    const retried=await retryTopup();
+    assert.equal(retried.status,200);
+    assert.ok(retried.headers.get('set-cookie')?.includes('HttpOnly'));
+    assert.equal((await retried.json() as {sessionId:string}).sessionId,topupJson.sessionId);
+    const lookup=txStore.findCheckoutTransaction;
+    txStore.findCheckoutTransaction=async()=>{throw Error('local read failed');};
+    try {
+      assert.equal((await retryTopup()).status,503);
+    } finally {
+      txStore.findCheckoutTransaction=lookup;
+    }
+    const openTopup=sessionsById.get(topupJson.sessionId)!;
+    sessionsById.delete(topupJson.sessionId);
+    const missingTopup=await retryTopup();
+    assert.equal(missingTopup.status,503);
+    assert.equal(missingTopup.headers.get('set-cookie'),null);
+    sessionsById.set(topupJson.sessionId,{...openTopup,amount_total:1});
+    assert.equal((await retryTopup()).status,409);
+    sessionsById.set(topupJson.sessionId,openTopup);
+
     // Simulate user paid on Stripe Checkout in TEST mode
     const existingTopupSess = sessionsById.get(topupJson.sessionId)!;
     sessionsById.set(topupJson.sessionId, {
@@ -1420,6 +1453,10 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
       status: 'complete',
       payment_status: 'paid',
     });
+
+    assert.equal((await retryTopup()).status,409);
+    assert.equal(sessionCounter,created);
+    assert.deepEqual(txStore.transactions.get(topupJson.txId),savedTx);
 
     const retRes = await fetch(
       `${baseUrl}/api/stripe/return-status?session_id=${encodeURIComponent(
@@ -1587,6 +1624,26 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
     });
     assert.equal(liveProdRes.status, 201);
     const liveProdJson = (await liveProdRes.json()) as { txId: string; sessionId: string };
+    const retryProduct=(playerId:string)=>fetch(baseUrl+'/api/stripe/product-checkout-session',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({catalogItemId:'ff-520',quantity:1,saleCurrency:'USD',paymentMethodChoice:'card',
+        targetPayload:{playerId},idempotencyKey:'live_prod_1'}),
+    });
+    const countBefore=sessionCounter;
+    const replayProduct=await retryProduct('777888999');
+    assert.equal(replayProduct.status,200);
+    assert.equal((await replayProduct.json() as {sessionId:string}).sessionId,liveProdJson.sessionId);
+    assert.ok(replayProduct.headers.get('set-cookie'));
+    assert.equal((await retryProduct('123456789')).status,409);
+    const originalProduct=sessionsById.get(liveProdJson.sessionId)!;
+    sessionsById.set(liveProdJson.sessionId,{...originalProduct,
+      metadata:{...(originalProduct.metadata as Record<string,string>),etpUid:'another'}});
+    const mismatched=await retryProduct('777888999');
+    assert.equal(mismatched.status,409);
+    assert.equal(mismatched.headers.get('set-cookie'),null);
+    sessionsById.set(liveProdJson.sessionId,originalProduct);
+    assert.equal(sessionCounter,countBefore);
+
     const liveSess = sessionsById.get(liveProdJson.sessionId)!;
     sessionsById.set(liveProdJson.sessionId, {
       ...liveSess,

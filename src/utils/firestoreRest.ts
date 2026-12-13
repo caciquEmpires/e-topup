@@ -264,6 +264,7 @@ export async function queryFirestoreCollectionRest(params: {
   target: FirestoreRestTarget;
   collection: string;
   bearerToken?: string;
+  exactDocId?: string;
   whereEqual?: Array<{ field: string; value: string | boolean | number }>;
   orderByDesc?: string;
   limit?: number;
@@ -282,14 +283,19 @@ export async function queryFirestoreCollectionRest(params: {
     limit: Math.min(200, Math.max(1, params.limit ?? 50)),
   };
 
-  if (params.whereEqual && params.whereEqual.length > 0) {
-    const filters = params.whereEqual.map((w) => ({
-      fieldFilter: {
-        field: { fieldPath: w.field },
-        op: 'EQUAL',
-        value: encodeFirestoreValue(w.value),
-      },
-    }));
+  const exactName = params.exactDocId === undefined ? undefined
+    : buildFirestoreDocName(params.target, params.collection, params.exactDocId);
+  if (params.whereEqual?.length || params.exactDocId !== undefined) {
+    const filters: Array<{fieldFilter:{field:{fieldPath:string};op:string;value:unknown}}> =
+      (params.whereEqual ?? []).map(w => ({
+        fieldFilter: {field:{fieldPath:w.field},op:'EQUAL',value:encodeFirestoreValue(w.value)},
+      }));
+    if (params.exactDocId !== undefined) {
+      if (!/^[a-zA-Z0-9_-]{1,120}$/.test(params.exactDocId)) throw new Error('Référence invalide.');
+      for(const op of ['GREATER_THAN_OR_EQUAL','LESS_THAN_OR_EQUAL']) {
+        filters.push({fieldFilter:{field:{fieldPath:'__name__'},op,value:{referenceValue:exactName}}});
+      }
+    }
     structuredQuery.where =
       filters.length === 1
         ? filters[0]
@@ -330,9 +336,16 @@ export async function queryFirestoreCollectionRest(params: {
   }
 
   const rows = (await res.json()) as Array<{
+    readTime?: string;
     document?: { name?: string; fields?: Record<string, unknown> };
   }>;
   const docs: Array<{ id: string; data: Record<string, unknown> }> = [];
+  if (params.exactDocId !== undefined && (!Array.isArray(rows) || !rows.length ||
+      rows.some(row => row?.document !== undefined
+        ? row.document?.name !== exactName
+        : !row?.readTime || !Number.isFinite(Date.parse(row.readTime))))) {
+    return {ok:false,status:502,docs:[]};
+  }
   if (Array.isArray(rows)) {
     for (const row of rows) {
       if (row?.document?.name) {

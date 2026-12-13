@@ -51,6 +51,9 @@ export async function stripeConcurrency(seed,projectId,port,currencies) {
     // emulator actually denied access rather than hitting its expression cap.
     const owner=createMockUserToken({sub:uid,email:'buyer@example.test',email_verified:true},projectId);
     const unverified=createMockUserToken({sub:'demoOperator',email:'demoOperator@example.test',email_verified:false},projectId);
+    assert.equal(await store.findCheckoutTransaction(id+'Missing',uid,owner),null);
+    assert.equal((await store.findCheckoutTransaction(id,uid,owner))?.id,id);
+    await assert.rejects(store.findCheckoutTransaction(id,uid,unverified));
     for(const actor of [owner,unverified]){
       await assert.rejects(store.updateStripeTransactionAdmin(id,{status:'APPROUVE'},actor,first),
         /Échec de validation Firestore \(403\)/);

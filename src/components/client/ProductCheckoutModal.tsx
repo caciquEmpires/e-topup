@@ -41,6 +41,7 @@ import type {
 import type { GiftCardOrderForm } from '../../types/receipt';
 import {
   CheckoutValidationError,
+  createCheckoutAttempt,
   generateCheckoutIdempotencyKey,
   isCatalogPriceUnconfirmed,
   shouldRetryCheckoutFulfillment,
@@ -142,6 +143,8 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
   } | null>(null);
 
   const submitLockRef = useRef(false);
+  const [stripeAttempt] = useState(createCheckoutAttempt);
+  useEffect(() => { stripeAttempt.clear(); }, [user?.uid, item?.id, stripeAttempt]);
   const idempotencyKeyRef = useRef<string>(generateCheckoutIdempotencyKey());
   const onVerifiedCatalogItemRef = useRef(onVerifiedCatalogItem);
   onVerifiedCatalogItemRef.current = onVerifiedCatalogItem;
@@ -491,16 +494,19 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
     setIsSubmitting(true);
     try {
       const targetPayload = targetKeys.length > 0 ? targetFieldsMap : undefined;
+      const request = {
+        catalogItemId: effectiveItem.id,
+        quantity,
+        saleCurrency,
+        promoCode: promoEval.valid && appliedPromo ? appliedPromo.code : undefined,
+        targetPayload,
+        giftMessage: giftMessage.trim() || undefined,
+        paymentMethodChoice: methodChoice,
+      };
       const result = user
         ? await createStripeProductCheckoutSession(user, {
-            catalogItemId: effectiveItem.id,
-            quantity,
-            saleCurrency,
-            promoCode: promoEval.valid && appliedPromo ? appliedPromo.code : undefined,
-            targetPayload,
-            giftMessage: giftMessage.trim() || undefined,
-            paymentMethodChoice: methodChoice,
-            idempotencyKey: idempotencyKeyRef.current,
+            ...request,
+            idempotencyKey: stripeAttempt.keyFor(user.uid, request),
             clientName: profile?.displayName || user.displayName || undefined,
           })
         : await createGuestStripeCheckoutSession({
@@ -520,8 +526,9 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
       }
       setStripeRedirectUrl(result.url);
       window.location.assign(result.url);
+      if (user) stripeAttempt.clear();
     } catch (err) {
-      idempotencyKeyRef.current = generateCheckoutIdempotencyKey();
+      if (!user) idempotencyKeyRef.current = generateCheckoutIdempotencyKey();
       setErrorMsg(err instanceof Error ? err.message : t(lang, 'stripeUnavailableFallback'));
     } finally {
       submitLockRef.current = false;

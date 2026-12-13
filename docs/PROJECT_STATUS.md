@@ -67,3 +67,5 @@ Le 12 décembre 2026, la validation manuelle Stripe sur Starter refuse désormai
 Le 12 décembre 2026, les décisions manuelles Stripe contrôlent la référence et le mode actif. Six scénarios produit ajoutés à la recette révèlent un blocage de création sur Firestore Emulator pour les invités et les clients connectés. La livraison reste à vérifier. A4 reste ouvert.
 
 Le 13 décembre 2026, les six commandes produit réussissent sur une variante locale de la mise à jour Stripe. Le contrôle des champs interdits reste non concluant. Le routeur signale la limite Firestore sans relance. STR-05 reste bloqué avec les règles de référence et A4 reste ouvert.
+
+Le 13 décembre 2026, le serveur Starter contrôle la reprise des paiements connectés par clé, propriétaire, devis et session. Les contrôles HTTP utilisent des doubles et la lecture REST est vérifiée sur émulateur local. Les blocages financiers A4 subsistent.
