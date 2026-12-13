@@ -87,3 +87,25 @@ test('a competing create never returns a fabricated successful checkout',async t
   assert.ok(tx);
   await assert.rejects(adapter.createStripeTransaction('fixture',tx,'demo'),StripeWriteConflict);
 });
+
+test('guarded trial preserves the Stripe predicates and fails closed on schema drift',async()=>{
+  const {readFileSync}=await import('node:fs');
+  const {stripeTrial,stripeGuardTrial}=await import('./loyalty-trial.mjs');
+  const original=readFileSync('firestore.rules','utf8');
+  const bound=stripeTrial(original);
+  const guarded=stripeGuardTrial(original);
+  // Reverse both moves independently, including the false branch of each guard.
+  const schema=guarded.match(/function isValidStripeTransaction\(data\) \{[^;]+;/)?.[0];
+  const update=guarded.match(/function stripeUpdate\(next, prev\) \{[^;]+;/)?.[0];
+  assert.ok(schema && update);
+  const status=schema.match(/\n        && data\.status in \[[^\]]+\](?=\n        \? )/)?.[0];
+  assert.ok(status);
+  const restored=schema.replace(status+'\n        ? ','\n        && ')
+    .replace("\n        && isOptionalString(data, 'verificationMessage'",status+"\n        && isOptionalString(data, 'verificationMessage'")
+    .replace(/ : false;$/,';');
+  const predicate=update.replace(/ \? isValidStripeTransaction\(next\) : false;$/,';')
+    .replace('&& isAdmin()', '&& isAdmin()\n        && isValidStripeTransaction(next)');
+  assert.equal(guarded.replace(schema,restored).replace(update,predicate)===bound,true);
+  assert.throws(()=>stripeGuardTrial(original.replace('function isValidStripeTransaction(data)', 'function changed(data)')));
+  assert.throws(()=>stripeGuardTrial(original.replace('&& isValidStripeTransaction(incoming())\n        && incoming().ownerUid == existing().ownerUid','&& false')));
+});

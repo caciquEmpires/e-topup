@@ -346,3 +346,9 @@ Départ GitHub develop `cf6672107da3fd77e284b178f09cebcb722f9a6c`, copie propre,
 Départ GitHub develop `127862bb20c300f4fd22681009972c016128c7a9`, copie propre, main ancêtre. O-11 vérifié par six tests HTTP sur doubles. Démarrage de server.ts sous Node 22 en mémoire, sans secrets. Les deux routes refusent une requête sans authentification (401). Aucun appel fournisseur réel.
 
 `node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit` sur les sources modifiées, empreinte SHA-256 `21737d52c649b9c3bc7fb507ced3d735ca6dbf57fb97fb9bb907a0c675fce549`. TypeScript, lint des règles, 216 tests, 185 contrôles originaux et 48 supplémentaires avec opérateur fictif réussis. Build Vite/PWA réussi séparément. Audit financier de référence, 27 groupes réussis sur 51 et 24 bloqués (code 2). A4 en cours, 23/24.
+
+### 13 décembre 2026 — A4, refus de champs Stripe sur émulateur
+
+Départ GitHub develop `2d3de7b2409f60ca56688d3b3dcb4da395325310`, copie propre, main ancêtre. STR-06 sur variante temporaire uniquement, 185 contrôles embarqués, 48 supplémentaires avec opérateur fictif et 24 groupes financiers de ce même opérateur réussis (code 0). Les 18 refus de champs et six créations produit passent en USD, DOP et HTG. L’essai distinct sur la première commande portefeuille reste bloqué, y compris avec un taux de fidélité fictif nul. Règles du dépôt inchangées.
+
+`node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit` sur les sources modifiées, empreinte SHA-256 `1a76d7d964ec5248fee0ccde204d61f13755b12e3a85d7006aa00cc948106076`. TypeScript, lint des règles, 217 tests, 185 contrôles originaux et 48 supplémentaires avec opérateur fictif réussis. Build Vite/PWA réussi séparément. Audit financier de référence, 27 groupes réussis sur 51 et 24 bloqués (code 2). A4 en cours, 23/24.

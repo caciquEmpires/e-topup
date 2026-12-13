@@ -15,9 +15,11 @@ const require=createRequire(import.meta.url);
 const proto=require('../../node_modules/@google-cloud/firestore/build/protos/firestore_v1_proto_api.js').google.firestore.v1;
 
 const [java,jar,mode]=process.argv.slice(2);
-const trial=mode==='--loyalty-trial';
+const guardedOperator=mode==='--stripe-guard-operator-trial';
+const guarded=mode==='--stripe-guard-trial' || guardedOperator;
+const trial=mode==='--loyalty-trial' || guarded;
 assert.ok(mode===undefined || mode==='--synthetic-operator' || trial);
-const operator=mode==='--synthetic-operator';
+const operator=mode==='--synthetic-operator' || guardedOperator;
 assert.ok(java && jar && jar.endsWith('cloud-firestore-emulator-v1.22.0.jar'));
 assert.equal(createHash('sha256').update(readFileSync(jar)).digest('hex'),'9b6498b7f62714d67f48f59b3818883cd682dbcd46b9f59511de81c97bb5166c','Unexpected emulator artifact');
 const u2=n=>[n>>8&255,n&255],u4=n=>[...u2(n>>>16),...u2(n)];
@@ -268,16 +270,19 @@ const bytes=Buffer.from([202,254,186,190,0,0,0,49,...u2(pool.length+1),...pool.f
 const dir=mkdtempSync(join(tmpdir(),'et-rules-')),output=join(dir,'RuleChecks.class');
 const tempRules=join(dir,'firestore.rules');
 try {
-  if(trial){
-    const {prioritizeLoyalty}=await import('./loyalty-trial.mjs');
-    writeFileSync(tempRules,prioritizeLoyalty(readFileSync('firestore.rules','utf8')),{flag:'wx',mode:0o600});
-  }
-  if(operator){
-    const original=readFileSync('firestore.rules','utf8');
-    const simulated=original.replace(/function isAdmin\(\) \{[^}]+\}/,block=>
-      block.replace(/'[^'\s]+@[^'\s]+'/g,"'demoOperator@example.test'"));
-    assert.ok(simulated!==original);
-    writeFileSync(tempRules,simulated,{flag:'wx',mode:0o600});
+  if(trial || operator){
+    let local=readFileSync('firestore.rules','utf8');
+    if(operator){
+      const simulated=local.replace(/function isAdmin\(\) \{[^}]+\}/,block=>
+        block.replace(/'[^'\s]+@[^'\s]+'/g,"'demoOperator@example.test'"));
+      assert.ok(simulated!==local);
+      local=simulated;
+    }
+    if(trial){
+      const {prioritizeLoyalty,stripeGuardTrial}=await import('./loyalty-trial.mjs');
+      local=guarded?stripeGuardTrial(local):prioritizeLoyalty(local);
+    }
+    writeFileSync(tempRules,local,{flag:'wx',mode:0o600});
   }
   writeFileSync(output,bytes,{flag:'wx'});
   const result=spawnSync(java,['-Xms32m','-Xmx320m','-XX:ActiveProcessorCount=2','-Duser.language=en','-Duser.country=US','-cp',dir+delimiter+resolve(jar),'RuleChecks'],{cwd:operator||trial?dir:process.cwd(),encoding:'utf8',timeout:90000});
@@ -288,7 +293,7 @@ try {
   console.log('Results',Object.fromEntries([...new Set(actual)].map(x=>[x,actual.filter(y=>x===y).length])));
   assert.equal(actual.length,expected.length);
   actual.forEach((result,i)=>assert.equal(result,expected[i],labels[i]));
-  console.log(operator?'PASS OPERATOR':trial?'PASS TRIAL':'PASS',operator?expected.length-baseline:expected.length);
+  console.log(guardedOperator?'PASS TRIAL OPERATOR':operator?'PASS OPERATOR':trial?'PASS TRIAL':'PASS',operator?expected.length-baseline:expected.length);
 } finally {
   for(const path of [output,tempRules]){
     try{unlinkSync(path)}catch(error){if(error.code!=='ENOENT')throw error}

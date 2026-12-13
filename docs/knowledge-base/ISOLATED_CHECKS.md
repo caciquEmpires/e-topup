@@ -403,3 +403,17 @@ Sur une seconde commande avec demande rejetée, refuser un autre utilisateur, un
 Sous Node 22, exécuter `node -r ./scripts/orders-lot1/loopback-only.cjs -r ./scripts/orders-lot1/http-memory.cjs --import tsx --test scripts/orders-lot1/order-delivery.test.ts`. Les routes utilisent des doubles REST et fournisseur. Vérifier les deux formes de référence, les réponses étrangères, la quantité et la destination, le produit du catalogue, la version relue avant création et la précondition de version au commit. Vérifier aussi la livraison manuelle, la clé stable sans troncature et le refus des requêtes simultanées dans une même instance.
 
 Une réponse incertaine ne prouve ni un échec ni une livraison. Vérifier la référence avant toute reprise. Le contrôle en mémoire ne coordonne pas des instances distinctes. Ne pas déduire du test une garantie fournisseur ou une protection contre un remboursement entre la dernière lecture et la demande externe.
+
+### STR-06 — Évaluation conditionnelle dans la copie temporaire
+
+Depuis la racine, sous Node 22 avec le JAR vérifié de Firestore Emulator 1.22.0 et Java 21, comparer ces trois commandes à la recette de référence.
+
+```sh
+node scripts/orders-lot1/embedded-rules.mjs java "$JAR" --stripe-guard-trial
+node scripts/orders-lot1/embedded-rules.mjs java "$JAR" --stripe-guard-operator-trial
+node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --stripe-guard-trial
+```
+
+Le premier contrôle reprend les 185 cas embarqués. Le second ajoute les 48 cas avec opérateur fictif. Le troisième doit afficher `PASS trial only`, puis les 24 groupes avec opérateur fictif, dont six créations produit et trois groupes de six refus de champs. Après chaque refus, vérifier le document intégral. Un dépassement de limite ne vaut jamais refus confirmé.
+
+La variante part de `--stripe-trial`. Lors d’une mise à jour, les contrôles du rôle, de l’identité et des horodatages précèdent la validation du document. Dans le validateur commun à la création et à la mise à jour, les clés et le statut conditionnent la suite. Deux expressions conditionnelles renvoient faux si ces contrôles échouent. Le test de structure annule les deux déplacements et compare le texte obtenu au premier essai. Cette réversibilité et les cas exécutés ne démontrent pas une équivalence générale. Aucun fichier de règles à publier. Ces résultats sont exclus de `--audit`.

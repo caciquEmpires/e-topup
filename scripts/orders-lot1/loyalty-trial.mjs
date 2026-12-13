@@ -71,3 +71,29 @@ function bindDocuments(source,operations) {
   }
   return source;
 }
+
+// Emulator only. Keep all checks but short-circuit the expensive schema body
+// when identity, required/allowed keys or status already disqualify a write.
+export function stripeGuardTrial(original) {
+  const source=stripeTrial(original);
+  const validator='function isValidStripeTransaction(data) {';
+  const start=source.indexOf(validator);
+  const end=source.indexOf(';',start);
+  const update=source.indexOf('function stripeUpdate(next, prev) {');
+  const stop=source.indexOf(';',update);
+  assert.ok(start>=0 && end>start && update>end && stop>update);
+  const schema=source.slice(start,end);
+  const checks=source.slice(update,stop);
+  const keysEnd=schema.indexOf('\n        && data.internalRef is string');
+  const status=schema.match(/\n        && data\.status in \[[^\]]+\]/g);
+  assert.ok(keysEnd>0 && schema.slice(0,keysEnd).includes('data.keys().hasOnly(['));
+  assert.equal(status?.length,1);
+  assert.ok(schema.indexOf(status[0])>keysEnd);
+  const validation='\n        && isValidStripeTransaction(next)';
+  assert.equal(checks.split(validation).length,2);
+  assert.ok(checks.endsWith('&& next.updatedAt == request.time'));
+  const guardedSchema=schema.slice(0,keysEnd)+status[0]+'\n        ? '+
+    schema.slice(keysEnd+'\n        && '.length).replace(status[0],'')+' : false';
+  const guardedUpdate=checks.replace(validation,'')+' ? isValidStripeTransaction(next) : false';
+  return source.slice(0,start)+guardedSchema+source.slice(end,update)+guardedUpdate+source.slice(stop);
+}

@@ -1,5 +1,5 @@
 import {stripeConcurrency} from './stripe-concurrency.mjs';
-import {prioritizeLoyalty,stripeTrial} from './loyalty-trial.mjs';
+import {prioritizeLoyalty,stripeTrial,stripeGuardTrial} from './loyalty-trial.mjs';
 // Disposable Firestore instance. Only fixture setup uses the Admin SDK.
 import './loopback-only.cjs';
 import assert from 'node:assert/strict';
@@ -19,7 +19,8 @@ import {initializeApp as adminApp,deleteApp as deleteAdmin} from 'firebase-admin
 import {getFirestore,Timestamp} from 'firebase-admin/firestore';
 
 const [, ,java,jar,mode]=process.argv;
-const stripeExperiment=mode==='--stripe-trial';
+const guarded=mode==='--stripe-guard-trial';
+const stripeExperiment=guarded || mode==='--stripe-trial';
 const checkout=mode==='--checkout' || mode==='--checkout-trial';
 const profiles=mode==='--profiles' || mode==='--profiles-trial';
 assert.ok(stripeExperiment || checkout || profiles || mode===undefined || mode==='--loyalty' || mode==='--loyalty-trial');
@@ -57,7 +58,7 @@ await once(reservation,'listening');
 const {port}=reservation.address();
 await new Promise(done=>reservation.close(done));
 const dir=mkdtempSync(join(tmpdir(),'et-finance-'));
-const localRules=stripeExperiment?stripeTrial(simulated):trial?prioritizeLoyalty(original):originalAccess?original:simulated;
+const localRules=guarded?stripeGuardTrial(simulated):stripeExperiment?stripeTrial(simulated):trial?prioritizeLoyalty(original):originalAccess?original:simulated;
 writeFileSync(join(dir,'firestore.rules'),localRules,{mode:0o600,flag:'wx'});
 const child=spawn(java,['-Xmx384m','-XX:ActiveProcessorCount=2','-jar',resolve(jar),'--host',host,
   '--port',String(port),'--project_id',projectId,'--rules','firestore.rules'],{cwd:dir,stdio:['ignore','pipe','pipe']});
