@@ -464,3 +464,9 @@ Avec deux clés actives, refuser mille nouvelles clés sans évincer les premiè
 Dans `--audit-named`, le groupe de vérification du prix et du solde teste aussi, pour USD, DOP et HTG, un profil absent, un UID différent, un statut inconnu et un compte suspendu malgré un profil actif en mémoire. Exiger le code de refus, vérifier le profil puis restaurer la fixture et contrôler le solde et l’absence de commande, écriture comptable et notification. Ces refus précèdent le blocage O-07.
 
 Dans `campaign.test.ts`, vérifier sur double que le coupon reste intact lors des refus. Retirer les paramètres publics, proposer 10 % et la livraison automatique depuis l’appelant, puis vérifier les 11 points sur 11,25 USD, la livraison en attente et l’identité du profil sur le reçu. Ce contrôle du client ne remplace pas les règles Firestore.
+
+### O-13 — Livraison après achat ou reprise
+
+Exécuter les suites `campaign.test.ts` et `checkoutSecurity.test.ts` avec les transports isolés. Sur double, vérifier le statut initial, le produit enregistré et le refus d’une substitution de produit. Sur reprise, modifier le paramètre public puis le supprimer. Contrôler le reçu et l’absence de nouvelle écriture. Une valeur texte « true » ne vaut pas le booléen vrai.
+
+Dans `--audit-named`, le scénario de reprise de commande existante sous USD, DOP et HTG vérifie le paramètre absent, vrai, faux et mal typé, puis le refus d’un reçu nul. Contrôler la commande et l’absence de mouvement comptable. Aucun appel de livraison. La première création réussie reste à vérifier sous règles avec O-07.

@@ -606,6 +606,7 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
         orderId,
         receiptNumber,
         alreadyExists,
+        autoFulfillAllowed,
         existingHexzOrderId,
         existingFulfillmentStatus,
         existingRefundStatus,
@@ -629,12 +630,7 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
         giftMessage: giftMessage.trim() || undefined,
       });
 
-      let fulfillmentStatus =
-        alreadyExists && existingFulfillmentStatus
-          ? existingFulfillmentStatus
-          : effectiveItem.hexzProductId && settings.autoFulfillHexz
-          ? 'EN_COURS'
-          : 'EN_ATTENTE';
+      let fulfillmentStatus = existingFulfillmentStatus || 'EN_ATTENTE';
       let codes: string[] = [];
 
       if (
@@ -645,7 +641,7 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
           existingRefundStatus,
           existingHexzProductId,
           hexzProductId: effectiveItem.hexzProductId,
-          autoFulfillHexz: settings.autoFulfillHexz,
+          autoFulfillHexz: autoFulfillAllowed && settings.autoFulfillHexz,
         })
       ) {
         try {

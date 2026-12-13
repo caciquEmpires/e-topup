@@ -258,6 +258,7 @@ try{
         const key='retry'+currency;
         const id='ord-'+uid.slice(0,8)+'-'+key;
         const order={ownerUid:uid,catalogItemId:'demo',saleCurrency:currency,quantity:1,unitPrice:2,
+          hexzProductId:'demo-product',hexzOrderId:'',refundStatus:'AUCUN',
           totalAmount:2,promoCode:'',discountAmount:0,targetPayloadJson:'',giftMessage:'',receiptNumber:'REC-'+currency,
           paymentMethod:'WALLET',paymentStatus:'PAYE',fulfillmentStatus:'EN_ATTENTE',createdAt:now,updatedAt:now};
         await seed.doc('clientOrders/'+id).create(order);
@@ -266,6 +267,19 @@ try{
         const retry=await client.createClientOrderAtomic(input);
         assert.equal(retry.alreadyExists,true);
         assert.equal(retry.receiptNumber,order.receiptNumber);
+        assert.equal(retry.autoFulfillAllowed,false);
+        const settings=seed.doc('storeSettings/public');
+        for(const flag of [true,false,'true']){
+          await settings.set({isPublic:true,autoFulfillHexz:flag});
+          const replay=await client.createClientOrderAtomic(input);
+          assert.equal(replay.autoFulfillAllowed,flag===true);
+          assert.equal(replay.receiptNumber,order.receiptNumber);
+        }
+        await settings.delete();
+        assert.deepEqual((await seed.doc('clientOrders/'+id).get()).data(),order);
+        await seed.doc('clientOrders/'+id).update({receiptNumber:null});
+        await assert.rejects(client.createClientOrderAtomic(input),{code:'ORDER_CONFLICT'});
+        await seed.doc('clientOrders/'+id).set(order);
         await assert.rejects(client.createClientOrderAtomic({...input,quantity:2}),{code:'ORDER_CONFLICT'});
         await denied(other.createClientOrderAtomic(input));
         assert.deepEqual((await seed.doc('clientOrders/'+id).get()).data(),order);

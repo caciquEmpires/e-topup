@@ -1,3 +1,4 @@
+import {shouldRetryCheckoutFulfillment} from '../../src/utils/checkoutSecurity.ts';
 import {couponCheckout} from './coupon-checkout.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -258,7 +259,7 @@ test('wallet replay without coupon only returns the receipt for the same purchas
     await assert.rejects(buy('plain',{...input,promo:{code:'DEMO'}}),{code:'PROMO_INVALID'});
     assert.deepEqual(rows,before);
     const path='clientOrders/'+results[0].orderId;
-    for(const change of [{paymentMethod:'STRIPE'},{paymentStatus:'REMBOURSE'},{paymentStatus:'EN_ATTENTE'}]){
+    for(const change of [{receiptNumber:null},{receiptNumber:'   '},{receiptNumber:456},{receiptNumber:'a'.repeat(65)},{paymentMethod:'STRIPE'},{paymentStatus:'REMBOURSE'},{paymentStatus:'EN_ATTENTE'}]){
       rows.set(path,{...before.get(path),...change});
       const snapshot=structuredClone(rows);
       await assert.rejects(buy('plain',input),{code:'ORDER_CONFLICT'});
@@ -400,5 +401,33 @@ test('missing public settings keep manual fulfillment, default rewards and persi
     assert.equal(order.loyaltyPointsEarned,11);
     assert.equal(order.clientEmail,'demo@example.test');
     assert.equal(order.clientName,'Demo');
+  } finally {f.close();}
+});
+
+test('wallet delivery uses the persisted switch and product on creation and replay without another debit',async()=>{
+  const f=await fixture();
+  try {
+    const quote=await (await f.send()).json();
+    for(const flag of [undefined,false,'true',true]){
+      const {rows,buy}=await couponCheckout(f.store.get(f.sale).promo,quote);
+      const path='storeSettings/public';
+      rows.get(path).autoFulfillHexz=flag;
+      rows.get('publicCatalog/demo-item').hexzProductId='demo-product';
+      const decision=(result:Awaited<ReturnType<typeof buy>>,product='demo-product')=>
+        shouldRetryCheckoutFulfillment({...result,hexzProductId:product,autoFulfillHexz:result.autoFulfillAllowed});
+      const first=await buy('guard');
+      assert.equal(first.existingFulfillmentStatus,flag===true?'EN_COURS':'EN_ATTENTE');
+      assert.equal(decision(first),flag===true);
+      assert.equal(decision(first,'replacement'),false);
+      for(const enabled of [true,false,undefined]){
+        if(enabled===undefined) rows.delete(path);
+        else rows.get(path).autoFulfillHexz=enabled;
+        const before=structuredClone(rows);
+        const retry=await buy('guard');
+        assert.equal(retry.receiptNumber,first.receiptNumber);
+        assert.equal(decision(retry),enabled===true);
+        assert.deepEqual(rows,before);
+      }
+    }
   } finally {f.close();}
 });

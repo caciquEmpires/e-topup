@@ -431,7 +431,7 @@ export function shouldRetryCheckoutFulfillment(params: {
 }): boolean {
   const hasAutoProduct = Boolean(params.hexzProductId?.trim()) && params.autoFulfillHexz;
   if (!hasAutoProduct) return false;
-  if (!params.alreadyExists) return true;
+  if (!params.alreadyExists && params.existingFulfillmentStatus !== 'EN_COURS') return false;
   return !(params.existingHexzOrderId ?? '').trim() &&
     params.existingRefundStatus === 'AUCUN' &&
     (params.existingFulfillmentStatus === 'EN_COURS' || params.existingFulfillmentStatus === 'EN_ATTENTE') &&

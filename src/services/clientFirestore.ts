@@ -2135,6 +2135,7 @@ export async function createClientOrderAtomic(params: {
   orderId: string;
   receiptNumber: string;
   alreadyExists?: boolean;
+  autoFulfillAllowed: boolean;
   existingHexzOrderId?: string;
   existingFulfillmentStatus?: string;
   existingRefundStatus?: string;
@@ -2172,7 +2173,9 @@ export async function createClientOrderAtomic(params: {
         }
         const existingData = existingOrderSnap.data();
         // Bind every retry to the original purchase before returning any receipt.
-        if (existingData.paymentMethod !== 'WALLET' || existingData.paymentStatus !== 'PAYE') {
+        if (existingData.paymentMethod !== 'WALLET' || existingData.paymentStatus !== 'PAYE' ||
+            typeof existingData.receiptNumber !== 'string' || existingData.receiptNumber.trim().length < 3 ||
+            existingData.receiptNumber.length > 64) {
           throw new CheckoutValidationError('ORDER_CONFLICT', 'Cette commande ne peut pas être reprise.');
         }
         if (existingData.ownerUid !== params.uid || existingData.catalogItemId !== params.item.id ||
@@ -2187,9 +2190,17 @@ export async function createClientOrderAtomic(params: {
             'Cette référence correspond à une autre commande.'
           );
         }
+        let autoFulfillAllowed = false;
+        if (existingData.hexzProductId && !existingData.hexzOrderId && existingData.refundStatus === 'AUCUN' &&
+            ['EN_ATTENTE', 'EN_COURS'].includes(existingData.fulfillmentStatus)) {
+          const publicSettings = await tx.get(doc(db, 'storeSettings', 'public'));
+          totalReads += 1;
+          autoFulfillAllowed = publicSettings.data()?.autoFulfillHexz === true;
+        }
         return {
           orderId,
-          receiptNumber: String(existingData?.receiptNumber ?? receiptNumber),
+          receiptNumber: existingData.receiptNumber,
+          autoFulfillAllowed,
           alreadyExists: true,
           existingHexzOrderId: String(existingData?.hexzOrderId ?? ''),
           existingFulfillmentStatus: String(existingData.fulfillmentStatus ?? ''),
@@ -2285,7 +2296,10 @@ export async function createClientOrderAtomic(params: {
         }
       }
 
-      const hasHexzAuto = Boolean(liveItem.hexzProductId && serverSettings.autoFulfillHexz);
+      const productId = clamp(liveItem.hexzProductId, 128);
+      // Match the delivery route. Display defaults cannot authorize fulfillment.
+      const hasHexzAuto = Boolean(productId) && settingsSnap.data()?.autoFulfillHexz === true;
+      const fulfillmentStatus = hasHexzAuto ? 'EN_COURS' : 'EN_ATTENTE';
       let writesInTx = 0;
 
       // 1. Update independent currency wallet balance
@@ -2323,7 +2337,7 @@ export async function createClientOrderAtomic(params: {
         brand: clamp(liveItem.brand, 80),
         productName: clamp(liveItem.productName, 140),
         region: clamp(liveItem.region, 80),
-        hexzProductId: clamp(liveItem.hexzProductId, 128),
+        hexzProductId: productId,
         quantity: params.quantity,
         unitPrice: validated.serverUnitPrice,
         promoCode: validated.validatedPromo ? validated.validatedPromo.code : '',
@@ -2332,7 +2346,7 @@ export async function createClientOrderAtomic(params: {
         saleCurrency: params.saleCurrency,
         paymentMethod: 'WALLET',
         paymentStatus: 'PAYE',
-        fulfillmentStatus: hasHexzAuto ? 'EN_COURS' : 'EN_ATTENTE',
+        fulfillmentStatus,
         hexzOrderId: '',
         hexzReferenceCode: '',
         giftCardCode: '',
@@ -2425,6 +2439,10 @@ export async function createClientOrderAtomic(params: {
         orderId,
         receiptNumber,
         alreadyExists: false,
+        autoFulfillAllowed: hasHexzAuto,
+        existingFulfillmentStatus: fulfillmentStatus,
+        existingRefundStatus: 'AUCUN',
+        existingHexzProductId: productId,
         existingHexzOrderId: '',
       };
     });

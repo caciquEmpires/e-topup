@@ -87,3 +87,5 @@ Le 13 décembre 2026, QA-02 et O-11 couvrent la livraison et la synchronisation 
 Le 13 décembre 2026, STR-09 évite la diffusion des messages techniques inattendus pendant les paiements Stripe et les décisions manuelles. INF-02 borne le nombre de clés des limiteurs Stripe et OCR. À saturation, une nouvelle clé doit attendre une expiration. La coordination des quotas entre instances et les blocages A4 restent ouverts.
 
 Le 13 décembre 2026, O-12 couvre les refus de profil sur émulateur dans les trois devises. Le repli manuel et l’identité du reçu sont vérifiés sur double. O-07 empêche toujours la validation du premier achat sous règles. La candidate reste en attente.
+
+Le 13 décembre 2026, O-13 aligne la confirmation du paiement sur le statut enregistré. Les reprises admissibles relisent le paramètre de livraison et refusent les reçus invalides. Contrôles réussis sur base nommée pour les reprises. A4 dépend toujours des écritures initiales sous règles.

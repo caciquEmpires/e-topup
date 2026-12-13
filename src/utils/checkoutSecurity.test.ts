@@ -372,13 +372,17 @@ function makeOrder(overrides: Partial<ClientOrder> = {}): ClientOrder {
 
 test('checkout retries only the original pending product without refund or provider order', () => {
   const initial = { hexzProductId: 'hx-psn-10', autoFulfillHexz: true };
-  assert.equal(shouldRetryCheckoutFulfillment({ ...initial, alreadyExists: false }), true);
+  assert.equal(shouldRetryCheckoutFulfillment({ ...initial, alreadyExists: false }), false);
   assert.equal(shouldRetryCheckoutFulfillment({ ...initial, alreadyExists: true }), false);
   const retry = {
     ...initial, alreadyExists: true, existingHexzOrderId: '', existingRefundStatus: 'AUCUN',
     existingFulfillmentStatus: 'EN_COURS', existingHexzProductId: initial.hexzProductId,
   };
   assert.equal(shouldRetryCheckoutFulfillment(retry), true);
+  const created = { ...retry, alreadyExists: false };
+  assert.equal(shouldRetryCheckoutFulfillment(created), true);
+  assert.equal(shouldRetryCheckoutFulfillment({ ...created, existingFulfillmentStatus: 'EN_ATTENTE' }), false);
+  assert.equal(shouldRetryCheckoutFulfillment({ ...created, existingHexzProductId: 'changed' }), false);
   assert.equal(shouldRetryCheckoutFulfillment({ ...retry, existingFulfillmentStatus: 'EN_ATTENTE' }), true);
   for (const change of [
     { existingHexzOrderId: 'hz-ord-999' }, { autoFulfillHexz: false },

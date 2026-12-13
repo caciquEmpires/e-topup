@@ -376,3 +376,9 @@ Départ GitHub develop `48103c0bc3e1939b6363dbc2f28f1b4f536f4128`, copie propre 
 Départ GitHub `665a0db0115000da3db209f7d06a5271305e912e`. Pour un nouvel achat par portefeuille, la transaction contrôle le profil enregistré et utilise son nom et son courriel. Sans paramètres publics, elle utilise les valeurs par défaut avec livraison manuelle. Les 17 tests de campagne passent, dont les contrôles du reçu et de la fidélité sur double.
 
 `node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named` sur empreinte SHA-256 `3a095e4d97d8b253cd526c578b2fecf8d5f36fc0694636a806b825d16e0a6888`. TypeScript, lint, 224 tests, 185 contrôles des règles et 48 supplémentaires avec opérateur fictif réussis. Compilation Vite/PWA réussie. Sur base nommée, 27/51 groupes financiers passent, 24 restent bloqués (code 2), dont les trois premiers achats. A4 reste ouvert à 23/24.
+
+### 13 décembre 2026 — O-13, décision de livraison et reçu
+
+Départ GitHub `2e734f562144bae27f478a8a5e968cc2b2f0210e`. La fenêtre de paiement affiche le statut enregistré et exige l’accord de la transaction pour solliciter la livraison automatique. Une reprise éligible relit la configuration publique. Un reçu absent ou invalide entraîne un conflit sans numéro de substitution.
+
+Sous Node 22, `node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named`, empreinte SHA-256 `b93fdb8373ae41fcb62d02fa3035285b9f5bc30fb6a377b8c071f0c130eb9b30`. TypeScript, lint, 225 tests, 185 contrôles des règles et 48 avec opérateur fictif réussis. Compilation Vite/PWA réussie. L’audit retourne 2 avec 27 groupes financiers réussis et 24 bloqués sur 51. Les reprises sur base nommée passent dans les trois devises. Le premier achat reste bloqué sous règles. A4 ouvert, 23/24.
