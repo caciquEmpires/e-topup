@@ -1,5 +1,5 @@
 import {stripeConcurrency} from './stripe-concurrency.mjs';
-import {prioritizeLoyalty,stripeTrial,stripeGuardTrial} from './loyalty-trial.mjs';
+import {combinedTrial,prioritizeLoyalty,stripeTrial,stripeGuardTrial} from './loyalty-trial.mjs';
 // Disposable Firestore instance. Only fixture setup uses the Admin SDK.
 import './loopback-only.cjs';
 import assert from 'node:assert/strict';
@@ -21,6 +21,8 @@ import {getFirestore,Timestamp} from 'firebase-admin/firestore';
 const [, ,java,jar,...options]=process.argv;
 const named=options[0]==='--named';
 if(named)options.shift();
+const combined=options[0]==='--combined-trial';
+if(combined)options.shift();
 assert.ok(options.length<=1);
 const [mode]=options;
 const databaseId=named?'etopup-fixtures':'(default)';
@@ -30,13 +32,15 @@ const stripeExperiment=guarded || mode==='--stripe-trial';
 const checkout=mode==='--checkout' || mode==='--checkout-trial';
 const profiles=mode==='--profiles' || mode==='--profiles-trial';
 assert.ok(authDelivery || stripeExperiment || checkout || profiles || mode===undefined || mode==='--loyalty' || mode==='--loyalty-trial');
+if(combined)assert.ok([undefined,'--checkout','--profiles','--loyalty'].includes(mode));
 const originalAccess=!!mode && !stripeExperiment;
-const trial=mode==='--checkout-trial' || mode==='--loyalty-trial' || mode==='--profiles-trial';
+const trial=(combined && originalAccess) || mode==='--checkout-trial' || mode==='--loyalty-trial' || mode==='--profiles-trial';
 let limits=0;
 assert.equal(createHash('sha256').update(readFileSync(jar)).digest('hex'),
   '9b6498b7f62714d67f48f59b3818883cd682dbcd46b9f59511de81c97bb5166c');
 const host='127.0.0.1',projectId='demo-finance-audit';
-const original=readFileSync('firestore.rules','utf8');
+const raw=readFileSync('firestore.rules','utf8');
+const original=combined?combinedTrial(raw):raw;
 const simulated=original.replace(/function isAdmin\(\) \{[^}]+\}/,block=>
   block.replace(/'[^'\s]+@[^'\s]+'/g,"'demoOperator@example.test'"));
 assert.ok(simulated!==original);
@@ -64,7 +68,7 @@ await once(reservation,'listening');
 const {port}=reservation.address();
 await new Promise(done=>reservation.close(done));
 const dir=mkdtempSync(join(tmpdir(),'et-finance-'));
-const localRules=guarded?stripeGuardTrial(simulated):stripeExperiment?stripeTrial(simulated):trial?prioritizeLoyalty(original):originalAccess?original:simulated;
+const localRules=combined?(originalAccess?original:simulated):guarded?stripeGuardTrial(simulated):stripeExperiment?stripeTrial(simulated):trial?prioritizeLoyalty(original):originalAccess?original:simulated;
 writeFileSync(join(dir,'firestore.rules'),localRules,{mode:0o600,flag:'wx'});
 const child=spawn(java,['-Xmx384m','-XX:ActiveProcessorCount=2','-jar',resolve(jar),'--host',host,
   '--port',String(port),'--project_id',projectId,'--rules','firestore.rules'],{cwd:dir,stdio:['ignore','pipe','pipe']});
@@ -82,7 +86,7 @@ function account(uid,verified=true){
   connectFirestoreEmulator(db,host,port,{mockUserToken:{sub:uid,email:uid+'@example.test',email_verified:verified}});
   clients.push({app,db});
   const api=service(require,{exports:{}},db);
-  return {...api,probeOrder:path=>runTransaction(db,async tx=>{
+  return {...api,db,probeOrder:path=>runTransaction(db,async tx=>{
     assert.equal((await tx.get(doc(db,path))).exists(),false);
   }),read:async path=>{
     const snap=await getDocFromServer(doc(db,path));
@@ -137,7 +141,8 @@ try{
     await checkDelivery({admin,seed,projectId,databaseId,port});
   }
   const currencies=authDelivery?[]:['USD','DOP','HTG'];
-  if(stripeExperiment || trial)console.log('PASS trial only');
+  if(combined)console.log('PASS combined trial only');
+  else if(stripeExperiment || trial)console.log('PASS trial only');
   if(!originalAccess)await stripeConcurrency(seed,projectId,port,currencies,databaseId);
   for(const currency of currencies) for(const units of (profiles || checkout)?[0]:originalAccess?[50,100]:[0]){
     const uid='buyer'+currency+units,client=account(uid),email=uid+'@example.test';
@@ -192,6 +197,12 @@ try{
         await assert.rejects(client.createClientOrderAtomic({...input,targetPayload:{extra:'demo'}}),{code:'INVALID_TARGET'});
         await unchanged();
         console.log('PASS scoped lookup, access, price and balance',currency);
+        if(combined && currency==='USD'){
+          const {checkoutRefusals}=await import('./checkout-refusals.mjs');
+          const count=await checkoutRefusals({require,service,db:client.db,raw,input,unchanged});
+          assert.equal(count,68);
+          console.log('CHECK combined refusals',count);
+        }
         let result;
         try{
           result=await client.createClientOrderAtomic(input);
@@ -208,6 +219,17 @@ try{
         assert.equal((await client.read(wallet)).balance,7);
         assert.equal((await client.read('clientLedger/'+id)).amount,2);
         assert.equal((await client.read(orderPath)).paymentStatus,'PAYE');
+        const receipt=await client.read(orderPath);
+        assert.equal(receipt.receiptNumber,result.receiptNumber);
+        assert.equal(receipt.fulfillmentStatus,'EN_ATTENTE');
+        assert.equal((await client.read(profile))[bucket],102);
+        assert.equal((await client.read('clientNotifications/notif-'+id)).kind,'order');
+        const replay=await client.createClientOrderAtomic(input);
+        assert.equal(replay.alreadyExists,true);
+        assert.equal(replay.receiptNumber,result.receiptNumber);
+        assert.equal((await client.read(wallet)).balance,7);
+        assert.equal((await client.read(profile))[bucket],102);
+        assert.equal((await seed.collection('clientLedger').where('ownerUid','==',uid).get()).size,1);
         console.log('PASS first checkout',currency);
         continue;
       }

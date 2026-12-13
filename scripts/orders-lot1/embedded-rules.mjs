@@ -15,9 +15,10 @@ const require=createRequire(import.meta.url);
 const proto=require('../../node_modules/@google-cloud/firestore/build/protos/firestore_v1_proto_api.js').google.firestore.v1;
 
 const [java,jar,mode]=process.argv.slice(2);
-const guardedOperator=mode==='--stripe-guard-operator-trial';
+const combined=mode==='--combined-trial' || mode==='--combined-operator-trial';
+const guardedOperator=mode==='--combined-operator-trial' || mode==='--stripe-guard-operator-trial';
 const guarded=mode==='--stripe-guard-trial' || guardedOperator;
-const trial=mode==='--loyalty-trial' || guarded;
+const trial=combined || mode==='--loyalty-trial' || guarded;
 assert.ok(mode===undefined || mode==='--synthetic-operator' || trial);
 const operator=mode==='--synthetic-operator' || guardedOperator;
 assert.ok(java && jar && jar.endsWith('cloud-firestore-emulator-v1.22.0.jar'));
@@ -272,13 +273,14 @@ const tempRules=join(dir,'firestore.rules');
 try {
   if(trial || operator){
     let local=readFileSync('firestore.rules','utf8');
+    if(combined)local=(await import('./loyalty-trial.mjs')).combinedTrial(local);
     if(operator){
       const simulated=local.replace(/function isAdmin\(\) \{[^}]+\}/,block=>
         block.replace(/'[^'\s]+@[^'\s]+'/g,"'demoOperator@example.test'"));
       assert.ok(simulated!==local);
       local=simulated;
     }
-    if(trial){
+    if(trial && !combined){
       const {prioritizeLoyalty,stripeGuardTrial}=await import('./loyalty-trial.mjs');
       local=guarded?stripeGuardTrial(local):prioritizeLoyalty(local);
     }

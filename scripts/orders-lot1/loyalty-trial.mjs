@@ -1,6 +1,7 @@
 // Local experiment only. Move the existing loyalty alternative intact, after
 // the administrator branch and before other profile updates. Never write the source.
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 
 function moveFirst(source) {
   const profile=source.indexOf('match /clients/{uid}');
@@ -54,7 +55,7 @@ export function stripeTrial(source) {
   return bindDocuments(source,[['stripeTransactions/{txId}','update','stripeUpdate']]);
 }
 
-function bindDocuments(source,operations) {
+function bindDocuments(source,operations,checkout=false) {
   for(const [path,operation,fn] of operations){
     const match=source.indexOf('match /'+path+' {');
     const statement='allow '+operation+': if ';
@@ -64,9 +65,20 @@ function bindDocuments(source,operations) {
     let expression=source.slice(start+statement.length,end)
       .replaceAll('incoming()','next').replaceAll('existing()','prev');
     if(fn==='profileUpdate')expression=fieldsFirst(expression);
+    if(checkout){
+      if(fn==='profileUpdate')expression=purchaseFirst(expression);
+      if(fn==='orderCreate'){
+        const noCode="(!('promoCode' in next) || next.promoCode == '')";
+        const branch='('+noCode+' && next.discountAmount == 0) ||';
+        assert.equal(expression.split(branch).length,2);
+        expression=expression.replace(branch,noCode+' ? next.discountAmount == 0 :');
+      }
+      expression='next is map ? ('+expression+') : false';
+    }
     const params=operation==='update'?'next, prev':'next';
     const args=operation==='update'?'incoming(), existing()':'incoming()';
-    const replacement='function '+fn+'('+params+') {\n        return '+expression+';\n      }\n      '+statement+fn+'('+args+')';
+    const [helper,body]=checkout?cacheReads(expression,fn):['',expression];
+    const replacement=helper+'function '+fn+'('+params+') {\n        return '+body+';\n      }\n      '+statement+fn+'('+args+')';
     source=source.slice(0,start)+replacement+source.slice(end);
   }
   return source;
@@ -96,4 +108,79 @@ export function stripeGuardTrial(original) {
     schema.slice(keysEnd+'\n        && '.length).replace(status[0],'')+' : false';
   const guardedUpdate=checks.replace(validation,'')+' ? isValidStripeTransaction(next) : false';
   return source.slice(0,start)+guardedSchema+source.slice(end,update)+guardedUpdate+source.slice(stop);
+}
+
+// Emulator only. Stop on any source drift so the reviewed clauses cannot
+// silently change. No output file is produced by this transformation.
+export function combinedTrial(original) {
+  assert.equal(createHash('sha256').update(original).digest('hex'),
+    '1809d230a714a0e579f9e48a9795b252dea6ee85383dd8609692e4a4c1225e34');
+  const source=moveFirst(stripeGuardTrial(original))
+    .replace('points / (perUnit','float(points) / (perUnit');
+  let schemas=0;
+  const compact=source.replace(/function isValidClient(?:Profile|Wallet|Order|LedgerEntry|Notification)\([^;]+;/g,fn=>{
+    schemas++;
+    // Each required key is also read directly by an unconditional check.
+    // Missing fields fail that check. Keep the whitelist and all value checks.
+    const required=/data\.keys\(\)\.hasAll\(\[([^\]]+)\]\)\s*&& /;
+    const fields=fn.match(required)[1].matchAll(/'(\w+)'/g);
+    const direct=new Set([...fn.matchAll(/data\.(\w+)/g)].map(m=>m[1]));
+    for(const [,field] of fields)assert.ok(direct.has(field),field);
+    assert.ok(fn.includes('data.keys().hasOnly('));
+    return (fn.startsWith('function isValidClientProfile(')?fn:fn.replace(required,''))
+      .replace(/isOptionalString\(data, '(\w+)', (\d+)\)/g,
+        "(data.get('$1','') is string && data.get('$1','').size() <= $2)")
+      .replace(/data\.(\w+) is string && isValidId\(data\.\1\)/g,'isValidId(data.$1)');
+  });
+  assert.equal(schemas,5);
+  return bindDocuments(compact,[
+    ['clients/{uid}','update','profileUpdate'],
+    ['clientWallets/{walletId}','update','walletUpdate'],
+    ['clientOrders/{orderId}','create','orderCreate'],
+    ['clientOrders/{orderId}','update','orderUpdate'],
+    ['clientNotifications/{notifId}','create','noticeCreate'],
+    ['clientLedger/{txId}','create','ledgerCreate']
+  ],true);
+}
+
+// Bind a document only within the alternative which already reads it.
+// In particular, no lookup of an order on the loyalty conversion path.
+function cacheReads(expression,fn){
+  const paths={
+    profileUpdate:'getAfter(/databases/$(database)/documents/clientOrders/$(next.lastOrderId)).data',
+    walletUpdate:'getAfter(/databases/$(database)/documents/clientOrders/$(next.lastTxId)).data',
+    orderCreate:'get(/databases/$(database)/documents/publicCatalog/$(next.catalogItemId)).data',
+    ledgerCreate:'getAfter(/databases/$(database)/documents/clientOrders/$(txId)).data'
+  };
+  const path=paths[fn];
+  if(!path)return ['',expression];
+  const pos=expression.indexOf(path);
+  const prefix=fn==='orderCreate'?'\n            && ':'&& ';
+  const start=expression.lastIndexOf(prefix,pos)+prefix.length;
+  const end=expression.indexOf(fn==='ledgerCreate'?'\n              )':'\n          )',pos);
+  assert.ok(start>=prefix.length && pos>=start && end>pos);
+  const code=expression.slice(start,end).replaceAll(path,'row');
+  const params=fn==='orderCreate'||fn==='ledgerCreate'?'next':'next, prev';
+  const aux='function cached'+fn+'('+params+') { let row = '+path+'; return '+code+'; }\n      ';
+  return [aux,expression.slice(0,start)+'cached'+fn+'('+params+')'+expression.slice(end)];
+}
+
+// Only the purchase and administrator alternatives may change lastOrderId.
+// Keep the purchase alternative available even when the key did not change.
+function purchaseFirst(expression){
+  const separator='\n          (\n';
+  const parts=expression.split(separator);
+  assert.equal(parts.length,8);
+  const head=parts.shift();
+  const [purchase]=parts.splice(5,1);
+  assert.ok(head.endsWith('isAdmin() ||') && purchase.includes('isValidId(next.lastOrderId)'));
+  for(const part of parts){
+    const keys=part.match(/affectedKeys\(\)\.hasOnly\(\[([^\]]+)\]/);
+    assert.ok(keys && !keys[1].includes("'lastOrderId'"));
+  }
+  const end='\n        )';
+  const rest=separator+parts.join(separator);
+  assert.ok(rest.endsWith(end));
+  return head+separator+purchase+" (!next.diff(prev).affectedKeys().hasAny(['lastOrderId']) && ("+
+    rest.slice(0,-end.length)+'))'+end;
 }

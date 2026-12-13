@@ -1,3 +1,4 @@
+import { handleFirestoreError, isFirestoreQuotaError, OperationType } from './utils/firestoreErrors';
 import { initializeApp } from 'firebase/app';
 import {
   getAuth,
@@ -77,74 +78,7 @@ export function signInOrdersDemo() {
 }
 export const googleProvider = new GoogleAuthProvider();
 
-export enum OperationType {
-  CREATE = 'create',
-  UPDATE = 'update',
-  DELETE = 'delete',
-  LIST = 'list',
-  GET = 'get',
-  WRITE = 'write',
-}
-
-export interface FirestoreErrorInfo {
-  error: string;
-  operationType: OperationType;
-  path: string | null;
-  authInfo: {
-    userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
-    isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
-    }[];
-  };
-}
-
-export function isFirestoreQuotaError(error: unknown): boolean {
-  if (!error) return false;
-  const code =
-    typeof error === 'object' && error !== null && 'code' in error
-      ? String((error as { code?: unknown }).code ?? '')
-      : '';
-  const msg = error instanceof Error ? error.message : String(error);
-  return (
-    code === 'resource-exhausted' ||
-    msg.toLowerCase().includes('quota') ||
-    msg.toLowerCase().includes('resource-exhausted')
-  );
-}
-
-export function handleFirestoreError(
-  error: unknown,
-  operationType: OperationType,
-  path: string | null
-): never {
-  if (isFirestoreQuotaError(error)) {
-    throw error instanceof Error ? error : new Error(String(error));
-  }
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
-    },
-    operationType,
-    path,
-  };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
-}
+export { handleFirestoreError, isFirestoreQuotaError, OperationType };
 
 // Startup testConnection() removed in Étape 1 to avoid forced server read on every page load.
 

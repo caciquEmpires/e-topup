@@ -470,3 +470,25 @@ Dans `campaign.test.ts`, vérifier sur double que le coupon reste intact lors de
 Exécuter les suites `campaign.test.ts` et `checkoutSecurity.test.ts` avec les transports isolés. Sur double, vérifier le statut initial, le produit enregistré et le refus d’une substitution de produit. Sur reprise, modifier le paramètre public puis le supprimer. Contrôler le reçu et l’absence de nouvelle écriture. Une valeur texte « true » ne vaut pas le booléen vrai.
 
 Dans `--audit-named`, le scénario de reprise de commande existante sous USD, DOP et HTG vérifie le paramètre absent, vrai, faux et mal typé, puis le refus d’un reçu nul. Contrôler la commande et l’absence de mouvement comptable. Aucun appel de livraison. La première création réussie reste à vérifier sous règles avec O-07.
+
+### O-07 — Expérience combinée sur émulateur uniquement
+
+Sous Node 22 et Java 21, avec le JAR 1.22.0 vérifié, exécuter successivement ces commandes depuis la racine.
+
+```sh
+node scripts/orders-lot1/verify-combined.mjs java "$JAR"
+node scripts/orders-lot1/verify-combined.mjs java "$JAR" --named
+node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named
+```
+
+Les deux premières commandes exigent le SHA-256 source `1809d230a714a0e579f9e48a9795b252dea6ee85383dd8609692e4a4c1225e34`. La variante avant substitution de l’opérateur fictif donne `199da433d436795e1a75e1941beec72e32a26214c74c875e03a465867a94c2dd`. Aucune écriture dans les règles du dépôt. La dernière commande est la référence pour A4.
+
+La variante réunit les essais fidélité et Stripe. Elle conserve le contrôle explicite des clés du profil. Sur quatre autres schémas, chaque champ obligatoire est lu directement dans une condition nécessaire. La liste des champs autorisés reste contrôlée. Les chaînes facultatives absentes utilisent la chaîne vide pour le contrôle de type et de taille. Les lectures répétées sont regroupées dans leur branche. Après la branche administrateur, la branche achat précède les autres modifications du profil. Celles-ci ne permettent pas de changer lastOrderId. Le contrôle du coupon distingue explicitement l’absence de code.
+
+Exiger sur chaque base les 185 contrôles, les 48 supplémentaires avec opérateur fictif et les 51 groupes financiers. Pour le premier achat en USD, DOP et HTG, contrôler le passage de 9 à 7, les 102 points, la notification, la livraison en attente, le reçu identique au rejeu et une seule écriture comptable. Les 68 mutations négatives en USD retirent tour à tour 59 clés obligatoires, ajoutent un champ imprévu aux cinq documents, altèrent trois fois le message cadeau et appliquent une remise sans code. Chaque refus exige une erreur de permission sans dépassement du plafond et un état inchangé.
+
+Ces preuves sur données synthétiques ne démontrent pas l’équivalence de toutes les autorisations. Avant toute décision sur les règles, compléter les contrôles des coupons, du parrainage qualifié et des documents historiques. Aucun résultat expérimental ne valide A4.
+
+### SEC-02 — Confidentialité des erreurs Firestore
+
+Exécuter `node --import tsx --test src/utils/firestoreErrors.test.ts`. Vérifier que le gestionnaire partagé ne journalise pas le contexte du compte, ne relaie ni chemin ni message brut et conserve les signaux de quota. Les essais financiers utilisent un gestionnaire transparent pour lire les diagnostics locaux et ne couvrent pas ce comportement d’interface.
