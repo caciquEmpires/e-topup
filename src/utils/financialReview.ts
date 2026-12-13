@@ -48,3 +48,22 @@ export function sameManualDeposit(deposit: ClientDeposit, current: RecordData, u
     (['ownerUid', 'currency', 'methodId', 'methodName', 'paymentRef', 'senderName',
       'grossAmount', 'feeAmount', 'netCreditAmount'] as const).every(key => current[key] === deposit[key]);
 }
+
+// Compare the operator's open order with the transaction snapshot, including
+// delivery evidence that may have arrived while the form was open.
+export function assertManualFulfillmentReview(order: ClientOrder, current: RecordData | undefined, updatedAt: string) {
+  const codes = current?.deliveredCodes ?? [];
+  const reviewed = order.deliveredCodes ?? [];
+  if (!current || !updatedAt || updatedAt !== order.updatedAtIso ||
+      !order.ownerUid || !order.receiptNumber || order.paymentStatus !== 'PAYE' ||
+      !['AUCUN', 'REJETE'].includes(order.refundStatus) ||
+      !(['ownerUid', 'receiptNumber', 'catalogItemId', 'quantity', 'paymentStatus', 'paymentMethod',
+        'saleCurrency', 'totalAmount', 'refundStatus', 'fulfillmentStatus'] as const)
+        .every(key => current[key] === order[key]) ||
+      !(['hexzProductId', 'hexzOrderId', 'hexzReferenceCode', 'targetPayloadJson', 'giftCardCode',
+        'fulfillmentError', 'refundReason'] as const).every(key => (current[key] ?? '') === (order[key] ?? '')) ||
+      !Array.isArray(codes) || codes.length !== reviewed.length ||
+      codes.some((code, index) => typeof code !== 'string' || code !== reviewed[index])) {
+    throw Error('Livraison bloquée. Actualisez la commande et vérifiez le paiement et le remboursement.');
+  }
+}

@@ -391,3 +391,9 @@ Pour les produits, contrôler le schéma du catalogue, les choix autorisés, les
 Dans `campaign.test.ts`, présenter un catalogue actualisé après le devis. Refuser les champs manquants, inattendus, trop courts ou trop longs et les choix hors liste. Comparer tous les documents avant et après refus, coupon et solde compris. Accepter 400 caractères après encodage JSON et refuser 401. Après retrait du produit, reprendre avec les mêmes valeurs dans un ordre différent puis refuser une valeur dont les 160 premiers caractères coïncident.
 
 Sur émulateur, `finance-emulator.mjs --checkout` (arguments Java et JAR avant le drapeau) vérifie aussi le refus INVALID_TARGET avant écriture dans les trois devises. Une expérience locale sans les champs facultatifs vides de livraison, destination, message et remboursement n’a pas levé O-07. Variante écartée. Aucune règle modifiée.
+
+### O-10 — Livraison manuelle et remboursement
+
+Exécuter `node scripts/orders-lot1/finance-emulator.mjs java "$JAR"` sur la base locale par défaut. Le rapport doit inclure une ligne `PASS manual delivery` par devise. La commande payée préchargée doit refuser la livraison pendant une demande de remboursement puis après approbation, y compris depuis le formulaire ouvert avant la demande. Vérifier la commande et le nombre de notifications.
+
+Sur une seconde commande avec demande rejetée, refuser un autre utilisateur, une liste de codes divergente et un code de 401 caractères. Deux enregistrements simultanés de la même version doivent donner un succès, un refus pour commande modifiée et une seule notification. Conserver les deux codes lors du changement de statut. Une correction explicite de 400 caractères doit rester entière dans les deux champs. Vérifier le solde final. Ces contrôles portent sur le service historique et un opérateur fictif. Ils ne valident ni la livraison fournisseur ni une nouvelle autorisation Firestore.

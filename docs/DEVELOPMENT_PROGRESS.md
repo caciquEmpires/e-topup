@@ -334,3 +334,9 @@ Départ GitHub develop `e6888474511800a2f54b5be3e5577a57f5b98751`, copie propre 
 Départ GitHub develop `473aa6e09bcf152ea74ccb08271325db7c057732`, copie propre, main ancêtre. O-09 vérifié sur doubles pour le devis, le coupon et la reprise. Le refus de champ inattendu avant débit est aussi vérifié sur émulateur en USD, DOP et HTG.
 
 `node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit` sur les sources modifiées, empreinte SHA-256 `2331ddf6cefbde40b95533eef6934101cd18514fe36a7b8a18bbf9047f068864`. TypeScript, lint des règles, 210 tests, 185 contrôles originaux et 48 supplémentaires avec opérateur fictif réussis. Build Vite/PWA réussi séparément. Audit financier de référence, 24 groupes réussis et 24 bloqués (code 2). A4 en cours, 23/24.
+
+### 13 décembre 2026 — A4, livraison manuelle et conflits de remboursement
+
+Départ GitHub develop `cf6672107da3fd77e284b178f09cebcb722f9a6c`, copie propre, main ancêtre. O-10 vérifié sur émulateur en USD, DOP et HTG. Les trois nouveaux groupes couvrent la commande remboursée, le formulaire obsolète, la double validation et la conservation des codes. Aucun changement des 24 critères.
+
+`node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit` sur les sources modifiées, empreinte SHA-256 `6570b0de5290c660e2ac3bb9ec15ccf6368b695d07bbf0cf36127e2ede97e021`. TypeScript, lint des règles, 210 tests, 185 contrôles originaux et 48 supplémentaires avec opérateur fictif réussis. Build Vite/PWA réussi séparément. Audit financier de référence, 27 groupes réussis sur 51 et 24 bloqués (code 2). A4 en cours, 23/24.

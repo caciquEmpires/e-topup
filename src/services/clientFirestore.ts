@@ -1,4 +1,4 @@
-import { assertRefundReview, creditBalance, refundBalance, sameManualDeposit } from '../utils/financialReview';
+import { assertManualFulfillmentReview, assertRefundReview, creditBalance, refundBalance, sameManualDeposit } from '../utils/financialReview';
 import type { User } from 'firebase/auth';
 import {
   collection,
@@ -3479,29 +3479,41 @@ export async function updateClientOrderManualFulfillAdmin(params: {
   fulfillmentStatus: ClientOrder['fulfillmentStatus'];
   giftCardCode: string;
 }): Promise<void> {
-  const batch = writeBatch(db);
-  batch.update(doc(db, 'clientOrders', params.order.id), {
-    fulfillmentStatus: params.fulfillmentStatus,
-    giftCardCode: clamp(params.giftCardCode, 400),
-    deliveredCodes: params.giftCardCode ? [clamp(params.giftCardCode, 200)] : [],
-    updatedAt: serverTimestamp(),
-  });
-  batch.set(doc(db, 'clientNotifications', sanitizeId(`notif-ord-${Date.now()}`)), {
-    ownerUid: params.order.ownerUid,
-    kind: 'order',
-    titleFr: `Mise à jour commande ${params.order.receiptNumber}`,
-    titleEs: `Actualización pedido ${params.order.receiptNumber}`,
-    bodyFr: `Statut livraison : ${params.fulfillmentStatus}`,
-    bodyEs: `Estado de entrega: ${params.fulfillmentStatus}`,
-    read: false,
-    linkView: 'orders',
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
+  const { order, fulfillmentStatus } = params;
+  const code = params.giftCardCode.trim();
+  if (code.length > 400) throw Error('Code de livraison trop long.');
+  const orderRef = doc(db, 'clientOrders', order.id);
+  const notificationRef = doc(collection(db, 'clientNotifications'));
   try {
-    await batch.commit();
+    await runTransaction(db, async tx => {
+      const current = (await tx.get(orderRef)).data();
+      assertManualFulfillmentReview(order, current,
+        current?.updatedAt instanceof Timestamp ? tsToIso(current.updatedAt) : '');
+      // A status-only edit must preserve all codes, including multi-code orders.
+      tx.update(orderRef, {
+        fulfillmentStatus,
+        ...(code === (order.giftCardCode ?? '').trim() ? {} : {
+          giftCardCode: code,
+          deliveredCodes: code ? [code] : [],
+        }),
+        updatedAt: serverTimestamp(),
+      });
+      tx.set(notificationRef, {
+        ownerUid: order.ownerUid,
+        kind: 'order',
+        titleFr: `Mise à jour commande ${order.receiptNumber}`,
+        titleEs: `Actualización pedido ${order.receiptNumber}`,
+        bodyFr: `Statut livraison : ${fulfillmentStatus}`,
+        bodyEs: `Estado de entrega: ${fulfillmentStatus}`,
+        read: false,
+        linkView: 'orders',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `clientOrders/${params.order.id}`);
+    if (err instanceof Error && err.message.startsWith('Livraison bloquée')) throw err;
+    handleFirestoreError(err, OperationType.WRITE, `clientOrders/${order.id}`);
   }
 }
 

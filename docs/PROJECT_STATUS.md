@@ -73,3 +73,5 @@ Le 13 décembre 2026, le serveur Starter contrôle la reprise des paiements conn
 Le 13 décembre 2026, STR-08 contrôle les métadonnées de paiement et évite la troncature du destinataire produit. Les refus et parcours positifs sont vérifiés sur doubles. Les anciennes sessions avec preuves insuffisantes restent à examiner manuellement. A4 demeure ouvert.
 
 Le 13 décembre 2026, O-09 aligne la validation du destinataire des achats par portefeuille sur celle des produits Stripe. Une nouvelle tentative peut restituer le reçu après retrait du produit si la destination correspond intégralement. La création initiale sur émulateur reste bloquée par O-07.
+
+Le 13 décembre 2026, O-10 protège la livraison manuelle contre une commande modifiée ou remboursée pendant la saisie. Les trois nouveaux groupes de recette passent sur émulateur avec opérateur fictif. Les blocages précédents de la recette financière restent ouverts.

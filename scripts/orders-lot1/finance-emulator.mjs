@@ -38,7 +38,7 @@ assert.ok(simulated!==original);
 // SDK, transaction retries, timestamps, pricing helpers and document IDs intact.
 const bundle=await build({
   stdin:{resolveDir:process.cwd(),contents:`
-    export {submitDepositRequest,approveClientDepositAtomic,rejectClientDepositAdmin,
+    export {updateClientOrderManualFulfillAdmin,submitDepositRequest,approveClientDepositAtomic,rejectClientDepositAdmin,
       requestClientOrderRefund,approveClientRefundAtomic,rejectClientRefundAtomic,
       updateClientPreferences,updateClientSecurityPin,claimReferralCodeForClient,
       requestClientAccountDeletion,createClientOrderAtomic,convertLoyaltyPointsAtomic} from './src/services/clientFirestore.ts';
@@ -309,9 +309,19 @@ try{
       descriptionFr:'Test',descriptionEs:'Test',createdAt:now});
     initial.update(seed.doc(wallet),{balance:6.75,lastTxId:orderId,updatedAt:now});
     await initial.commit();
+    const base=(await seed.doc(orderPath).get()).data();
+    const open=await operator.read(orderPath);
+    const deliver=(order,giftCardCode='demo')=>operator.updateClientOrderManualFulfillAdmin({
+      order,giftCardCode,fulfillmentStatus:'LIVRE'
+    });
+    const notices=async()=> (await seed.collection('clientNotifications').where('ownerUid','==',uid).get())
+      .docs.filter(row=>row.data().kind==='order');
+    const count=(await notices()).length;
     await denied(other.requestClientOrderRefund(orderId,'Demo'));
     await client.requestClientOrderRefund(orderId,'Demo');
     const request=await operator.read(orderPath);
+    await assert.rejects(deliver(open),/Livraison bloquée/);
+    await assert.rejects(deliver(request),/Livraison bloquée/);
     await denied(client.approveClientRefundAtomic(request));
     assert.equal((await client.read(wallet)).balance,6.75);
     assert.equal((await client.read(orderPath)).refundStatus,'DEMANDE');
@@ -329,6 +339,35 @@ try{
     assert.equal((await client.read('clientNotifications/notif-'+restored.lastTxId)).kind,'refund');
     await denied(other.read('clientLedger/'+restored.lastTxId));
     console.log('PASS refund',currency);
+    await assert.rejects(deliver(open),/Livraison bloquée/);
+    await assert.rejects(deliver(refunded),/Livraison bloquée/);
+    assert.deepEqual(await client.read(orderPath),refunded);
+    assert.equal((await notices()).length,count);
+
+    const manual='clientOrders/manual-'+currency;
+    await seed.doc(manual).create({...base,receiptNumber:'MAN-'+currency,refundStatus:'REJETE',
+      giftCardCode:'demo',deliveredCodes:['demo','second']});
+    const review=await operator.read(manual);
+    await denied(other.updateClientOrderManualFulfillAdmin({order:review,fulfillmentStatus:'LIVRE',giftCardCode:'demo'}));
+    await assert.rejects(deliver({...review,deliveredCodes:['demo']}),/Livraison bloquée/);
+    await assert.rejects(deliver(review,'x'.repeat(401)),/trop long/);
+    assert.deepEqual(await client.read(manual),review);
+    const decisions=await Promise.allSettled([deliver(review),deliver(review)]);
+    assert.equal(decisions.filter(r=>r.status==='fulfilled').length,1);
+    assert.match(decisions.find(r=>r.status==='rejected').reason.message,/Livraison bloquée/);
+    const delivered=await client.read(manual);
+    assert.equal(delivered.fulfillmentStatus,'LIVRE');
+    assert.deepEqual(delivered.deliveredCodes,['demo','second']);
+    await assert.rejects(deliver(review,'stale'),/Livraison bloquée/);
+    assert.equal((await notices()).length,count+1);
+    const code='x'.repeat(400);
+    await deliver(delivered,code);
+    const corrected=await client.read(manual);
+    assert.equal(corrected.giftCardCode,code);
+    assert.deepEqual(corrected.deliveredCodes,[code]);
+    assert.equal((await notices()).length,count+2);
+    assert.equal((await client.read(wallet)).balance,9);
+    console.log('PASS manual delivery',currency);
   }
 } finally {
   try {
