@@ -9,6 +9,7 @@ export async function stripeConcurrency(seed,projectId,port,currencies) {
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST,'127.0.0.1:'+port);
   const token=createMockUserToken({sub:'demoOperator',email:'demoOperator@example.test',email_verified:true},projectId);
   let beforeCommit;
+  let orderLimit=false;
   const localFetch=async (url,init)=>{
     const target=new URL(url);
     assert.equal(target.hostname,'firestore.googleapis.com');
@@ -18,7 +19,12 @@ export async function stripeConcurrency(seed,projectId,port,currencies) {
       beforeCommit=undefined;
       await pending();
     }
-    return fetch('http://127.0.0.1:'+port+target.pathname,{...init,redirect:'error'});
+    const response=await fetch('http://127.0.0.1:'+port+target.pathname,{...init,redirect:'error'});
+    if(init.method==='POST' && response.status===403){
+      const message=(await response.clone().json()).error.message;
+      orderLimit=/maximum of 1000 expressions to evaluate has been reached\. for 'create' @ L\d+/.test(message);
+    }
+    return response;
   };
   const bundle=await build({entryPoints:['src/server/stripeRestStore.ts'],format:'cjs',
     platform:'node',bundle:true,write:false});
@@ -70,5 +76,45 @@ export async function stripeConcurrency(seed,projectId,port,currencies) {
       assert.equal((await seed.doc(path+staleId).get()).exists,false);
     }
     console.log('PASS manual conflict',currency);
+
+    for(const guest of [true,false]){
+      const flow=guest?'guest_product':'client_product';
+      const txId=flow+currency, orderId='stord-'+txId;
+      const product=seed.doc('stripeTransactions/'+txId);
+      const order=seed.doc('clientOrders/'+orderId);
+      const notification=seed.doc('clientNotifications/notif-'+orderId);
+      await product.create({...initial,internalRef:txId,flow,isGuest:guest,ownerUid:guest?'guest':uid,
+        catalogItemId:'demo-item',quantity:2,unitPrice:1,stripeSessionId:'demo-'+txId});
+      const decide=tx=>store.approveProductOrderLiveAtomicAdmin({tx,orderId,receiptNumber:txId,
+        fulfillmentStatus:'EN_ATTENTE',adminEmail:'demoOperator@example.test',adminToken:token});
+      const before=(await product.get()).data();
+      const current=await store.getStripeTransaction(txId,token);
+      orderLimit=false;
+      try {
+        assert.equal((await decide(current)).orderId,orderId);
+      } catch(error) {
+        if(!orderLimit || error.message!=='Échec de validation Firestore (403).')throw error;
+        assert.deepEqual((await product.get()).data(),before);
+        assert.equal((await order.get()).exists,false);
+        assert.equal((await notification.get()).exists,false);
+        assert.equal((await wallet.get()).get('balance'),15);
+        console.log('BLOCKED',flow,currency,'expression limit, no changes');
+        process.exitCode=2;
+        continue;
+      }
+      const saved=(await order.get()).data();
+      assert.deepEqual([saved.ownerUid,saved.saleCurrency,saved.totalAmount,saved.quantity,
+        saved.paymentMethod,saved.paymentStatus,saved.fulfillmentStatus],
+        [guest?'guest':uid,currency,2,2,'STRIPE','PAYE','EN_ATTENTE']);
+      const validated=(await product.get()).data();
+      assert.deepEqual([validated.status,validated.createdOrderId,validated.hexzTriggered],['APPROUVE',orderId,false]);
+      const message=await notification.get();
+      assert.equal(message.exists,!guest);
+      if(!guest)assert.equal(message.get('ownerUid'),uid);
+      await assert.rejects(decide(current),StripeWriteConflict);
+      assert.deepEqual((await order.get()).data(),saved);
+      assert.equal((await wallet.get()).get('balance'),15);
+      console.log('PASS',flow,currency);
+    }
   }
 }

@@ -561,6 +561,10 @@ export function createStripeWebhookHandler(deps: {
   };
 }
 
+const finalStripeStatuses = new Set<StripeAdminTxStatus>([
+  'APPROUVE', 'REJETE', 'REMBOURSE', 'ANNULE', 'EXPIRE',
+]);
+
 export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
   const router = express.Router();
   const factory = deps.stripeClientFactory ?? defaultStripeFactory;
@@ -1914,7 +1918,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           return;
         }
 
-        if (tx.status === 'APPROUVE' || tx.status === 'REJETE') {
+        if (finalStripeStatuses.has(tx.status)) {
           res.json({
             ok: true,
             unchanged: true,
@@ -1994,6 +1998,34 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
     }
   );
 
+  async function readManualDecision(store: StripeCheckoutStore, token: string, txId: string, res: Response) {
+    // Never let document ID normalization select a different transaction.
+    if (!/^[a-zA-Z0-9_-]{1,120}$/.test(txId)) {
+      res.status(400).json({ error: 'Identifiant de transaction invalide.' });
+      return;
+    }
+    const env = getEnv();
+    const runtime = validateStripeRuntimeMode({
+      stripeModeEnv: env.stripeMode ?? env.mode,
+      secretKey: env.secretKey,
+      publishableKey: env.publishableKey,
+    });
+    if (!runtime.modeValid) {
+      res.status(503).json({ error: 'Configuration du mode Stripe incohérente.' });
+      return;
+    }
+    const tx = await store.getStripeTransaction(txId, token);
+    if (!tx) {
+      res.status(404).json({ error: 'Transaction Stripe introuvable.' });
+      return;
+    }
+    if (tx.id !== txId || tx.stripeMode !== runtime.mode || tx.livemode !== (runtime.mode === 'live')) {
+      res.status(409).json({ error: 'Transaction incompatible avec la référence ou le mode actif.' });
+      return;
+    }
+    return {tx, runtime};
+  }
+
   // Admin manual approval: STRICT TEST-VS-LIVE ISOLATION!
   router.post(
     '/admin/stripe/approve',
@@ -2004,28 +2036,14 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
         return;
       }
 
-      const env = getEnv();
-      const runtime = validateStripeRuntimeMode({
-        stripeModeEnv: env.stripeMode ?? env.mode,
-        secretKey: env.secretKey,
-        publishableKey: env.publishableKey,
-      });
-
       const body = req.body as { txId?: unknown; adminNote?: unknown };
-      const txId = typeof body.txId === 'string' ? body.txId.trim() : '';
+      const txId = typeof body?.txId === 'string' ? body.txId : '';
       const adminNote =
-        typeof body.adminNote === 'string' ? body.adminNote.trim().slice(0, 300) : '';
-      if (!txId) {
-        res.status(400).json({ error: 'Identifiant transaction manquant.' });
-        return;
-      }
-
+        typeof body?.adminNote === 'string' ? body.adminNote.trim().slice(0, 300) : '';
       try {
-        const tx = await deps.txStore.getStripeTransaction(txId, req.adminToken);
-        if (!tx) {
-          res.status(404).json({ error: 'Transaction Stripe introuvable.' });
-          return;
-        }
+        const decision = await readManualDecision(deps.txStore, req.adminToken, txId, res);
+        if (!decision) return;
+        const {tx, runtime} = decision;
         if (tx.status === 'APPROUVE' || tx.walletCredited || tx.hexzTriggered) {
           res.status(409).json({
             error: 'Cette transaction a déjà été approuvée. Aucun double traitement effectué.',
@@ -2045,7 +2063,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
         const nowIso = new Date().toISOString();
 
         // STRICT TEST-MODE GUARD: test transactions NEVER touch real wallets or real HEXZ
-        if (runtime.mode !== 'live' || tx.stripeMode !== 'live' || tx.livemode !== true) {
+        if (runtime.mode === 'test') {
           const simNote =
             adminNote ||
             'Mode TEST validé en simulation uniquement : aucun solde portefeuille réel crédité et aucune commande réelle HEXZ envoyée.';
@@ -2180,25 +2198,18 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
       }
 
       const body = req.body as { txId?: unknown; adminNote?: unknown };
-      const txId = typeof body.txId === 'string' ? body.txId.trim() : '';
+      const txId = typeof body?.txId === 'string' ? body.txId : '';
       const adminNote =
-        typeof body.adminNote === 'string' && body.adminNote.trim()
+        typeof body?.adminNote === 'string' && body.adminNote.trim()
           ? body.adminNote.trim().slice(0, 300)
           : 'Rejeté manuellement par l’administrateur.';
-      if (!txId) {
-        res.status(400).json({ error: 'Identifiant transaction manquant.' });
-        return;
-      }
-
       try {
-        const tx = await deps.txStore.getStripeTransaction(txId, req.adminToken);
-        if (!tx) {
-          res.status(404).json({ error: 'Transaction Stripe introuvable.' });
-          return;
-        }
-        if (tx.status === 'APPROUVE' || tx.walletCredited || tx.hexzTriggered) {
+        const decision = await readManualDecision(deps.txStore, req.adminToken, txId, res);
+        if (!decision) return;
+        const {tx} = decision;
+        if (finalStripeStatuses.has(tx.status) || tx.walletCredited || tx.hexzTriggered) {
           res.status(409).json({
-            error: 'Impossible de rejeter une transaction déjà approuvée/exécutée.',
+            error: 'Impossible de rejeter une transaction déjà finalisée.',
           });
           return;
         }

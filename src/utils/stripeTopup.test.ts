@@ -1586,6 +1586,38 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
       body: JSON.stringify({ txId: liveProdJson.txId }),
     });
 
+    const decision = (route: string, txId: string) => fetch(baseUrl + '/api/admin/stripe/' + route, {
+      method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({txId}),
+    });
+    const initialTx = structuredClone(txStore.transactions.get(liveProdJson.txId)!);
+    assert.equal(initialTx.status, 'VERIFIE_STRIPE');
+    for (const route of ['approve','reject']) {
+      for (const id of ['bad/path', 'a'.repeat(121), ' ' + liveProdJson.txId]) {
+        assert.equal((await decision(route,id)).status,400);
+      }
+      activeMode = 'test';
+      assert.equal((await decision(route,liveProdJson.txId)).status,409);
+      activeMode = 'live';
+      assert.equal((await decision(route,topupJson.txId)).status,409);
+      assert.deepEqual(txStore.transactions.get(liveProdJson.txId),initialTx);
+      for (const patch of [{livemode:false},{id:'different'}]) {
+        txStore.transactions.set(liveProdJson.txId,{...initialTx,...patch});
+        assert.equal((await decision(route,liveProdJson.txId)).status,409);
+      }
+      txStore.transactions.set(liveProdJson.txId,initialTx);
+    }
+    for (const status of ['REJETE','ANNULE','REMBOURSE','EXPIRE'] as const) {
+      txStore.transactions.set(liveProdJson.txId,{...initialTx,status});
+      assert.equal((await decision('reject',liveProdJson.txId)).status,409);
+      const verification=await decision('verify-session',liveProdJson.txId);
+      assert.equal(verification.status,200);
+      assert.equal(((await verification.json()) as {unchanged:boolean}).unchanged,true);
+      assert.deepEqual(txStore.transactions.get(liveProdJson.txId),{...initialTx,status});
+    }
+    txStore.transactions.set(liveProdJson.txId,initialTx);
+    assert.equal(hexzCalls,0);
+    assert.equal(txStore.liveOrders.length,0);
+
     const approveLiveRes = await fetch(`${baseUrl}/api/admin/stripe/approve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1713,6 +1745,12 @@ test('admin discovery bounds pages and writes, deduplicates guests and rejects u
     assert.equal((await verify({sessionId: selected.id})).status, 503);
     assert.equal(store.transactions.has('not-saved'), false);
     mode = 'live'; // Deliberate mismatch with the fixture key. No provider request.
+    for (const route of ['approve','reject']) {
+      const result=await fetch(root+route,{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({txId:'first'})});
+      assert.equal(result.status,503);
+      assert.deepEqual(store.transactions.get('first'),original);
+    }
     assert.deepEqual(await refresh(), []);
     assert.equal(calls.length, 0);
     assert.equal(store.liveOrders.length, 0);

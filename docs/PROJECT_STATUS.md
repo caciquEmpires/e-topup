@@ -63,3 +63,5 @@ Le 12 décembre 2026, GUE-01 est vérifié en HTTPS local sur deux contextes Chr
 Le 12 décembre 2026, la commande avec parrainage évite la lecture du profil privé. La recette --audit distingue les contrôles avec opérateur fictif et les scénarios sous règles originales. Elle reste bloquée sur 15 écritures refusées sans mutation partielle. Crédit du parrain vérifié sur double uniquement. A4 reste ouvert.
 
 Le 12 décembre 2026, la validation manuelle Stripe sur Starter refuse désormais un solde ou une transaction modifiés après lecture. Le contrôle des écritures Firestore ne garantit pas l’unicité d’une opération fournisseur externe. Les verrous de production restent en place. A4 en cours.
+
+Le 12 décembre 2026, les décisions manuelles Stripe contrôlent la référence et le mode actif. Six scénarios produit ajoutés à la recette révèlent un blocage de création sur Firestore Emulator pour les invités et les clients connectés. La livraison reste à vérifier. A4 reste ouvert.

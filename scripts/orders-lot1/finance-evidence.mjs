@@ -1,6 +1,6 @@
 // Only fixed labels may reach the audit log. Never echo emulator diagnostics.
 export const scenarios = {
-  simulatedOperator: ['deposit', 'refund', 'manual conflict'],
+  simulatedOperator: ['deposit', 'refund', 'manual conflict', 'client_product', 'guest_product'],
   loyalty: ['original {currency} 50', 'original {currency} 100'],
   profiles: ['preferences and PIN', 'sponsor privacy', 'referral link and refusal to replace',
     'deletion request', 'existing wallet order replay'],
@@ -17,7 +17,7 @@ export function financeEvidence(name, {status, stdout, error, signal}) {
       const refusal = label.replace(/^original /, 'loyalty ')
         .replace(/^referral link and refusal to replace /, 'referral ')
         .replace(/^deletion request /, 'deletion ');
-      if (refusal !== label || operation === 'first checkout') {
+      if (refusal !== label || ['first checkout','client_product','guest_product'].includes(operation)) {
         const suffix = operation === 'first checkout' ? ' write' : '';
         expected.set('BLOCKED ' + refusal + suffix + ' expression limit, no changes', label);
       }
