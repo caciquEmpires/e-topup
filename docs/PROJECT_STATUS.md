@@ -59,3 +59,5 @@ Le 12 décembre 2026, STR-01 est vérifié sur données fictives. Le parcours ma
 Le 12 décembre 2026, le statut du paiement invité est consultable depuis le navigateur de départ pendant une heure si le cookie sécurisé est disponible. Un ancien retour sans preuve affiche un statut indisponible. La vérification administrative reste manuelle. Les blocages Firestore et le suivi de livraison invité restent ouverts.
 
 Le 12 décembre 2026, GUE-01 est vérifié en HTTPS local sur deux contextes Chromium avec données simulées. STR-02 couvre le choix de la destination et les quantités. Le domaine cible, la livraison invitée et les blocages Firestore restent à traiter.
+
+Le 12 décembre 2026, la commande avec parrainage évite la lecture du profil privé. La recette --audit distingue les contrôles avec opérateur fictif et les scénarios sous règles originales. Elle reste bloquée sur 15 écritures refusées sans mutation partielle. Crédit du parrain vérifié sur double uniquement. A4 reste ouvert.

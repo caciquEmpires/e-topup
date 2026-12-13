@@ -318,3 +318,19 @@ node scripts/orders-lot1/checkout-https.mjs
 Le serveur écoute sur 127.0.0.1 avec un certificat éphémère créé en mémoire. Seuls les contextes de test acceptent ce certificat et le navigateur bloque les requêtes hors de cette origine. Le routeur Express utilise un catalogue synthétique et un double de session. Deux commandes du même invité doivent produire deux cookies Secure, HttpOnly, SameSite=Lax limités à la lecture du statut. Contrôler que le lien copié dans un autre contexte, la référence mélangée et le cookie supprimé n’entraînent aucune lecture supplémentaire. Aucun paiement externe ni retour depuis un prestataire réel.
 
 Rejouer aussi les tests de STR-01. APP_URL attend une origine HTTPS sans chemin, paramètres ni identifiants. En son absence ou avec MY_APP_URL, le navigateur doit présenter une origine correspondant à l’hôte et au protocole de la requête. HTTP est réservé à la boucle locale. Un proxy doit préserver l’hôte attendu et le protocole HTTPS. Le comportement du domaine cible reste à vérifier.
+
+### A4 — audit local avec opérations financières
+
+Sous Node 22 et Java 21, depuis la racine de develop, reprendre le JAR vérifié 1.22.0 et les dépendances locales. Utiliser la boucle locale sans proxy. Exécuter une seule vérification à la fois.
+
+```sh
+node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit
+```
+
+Le mode standard conserve son périmètre. Après les contrôles de base, le mode audit enchaîne les dépôts et remboursements avec opérateur fictif, puis la fidélité, les profils et la première commande avec les règles originales. Aucune variante expérimentale ne compte. Chaque phase financière produit une ligne JSON. Les scénarios suivants continuent après un refus si les sources restent stables. Comparer base, source et dirty au début et à la fin. L’empreinte trie les chemins pour rester comparable avant et après ajout à Git.
+
+- Code 0 si tous ces contrôles passent. Les parcours navigateur et la validation finale AI Studio restent distincts.
+- Code 2 si seuls des refus connus à la limite des expressions subsistent avec absence de mutation vérifiée.
+- Code 1 en cas d’erreur inattendue, de preuve manquante, dupliquée ou incohérente, ou de modification détectée des sources. Rejouer la phase isolément.
+
+Pour le parrainage, distinguer le contrôle SDK du droit de lecture (code lisible, profil tiers refusé) et les tests sur double transactionnel dans campaign.test.ts (seuil après réduction, rejeu concurrent, parrain absent). Aucun de ces tests ne prouve le crédit complet du parrain avec les règles originales.

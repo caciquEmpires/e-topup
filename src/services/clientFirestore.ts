@@ -2237,23 +2237,6 @@ export async function createClientOrderAtomic(params: {
           ? mapPromoCodeDoc(promoSnap.id, promoSnap.data() as Record<string, unknown>)
           : null;
 
-      // Optional referral reads (must happen BEFORE any tx.set/tx.update)
-      let sponsorUid = '';
-      if (serverProfile.referredByUid && !serverProfile.referralRewarded) {
-        const refDoc = await tx.get(doc(db, 'referralCodes', serverProfile.referredByUid));
-        totalReads += 1;
-        if (refDoc.exists()) {
-          const ownerUid = String(refDoc.data()?.ownerUid ?? '').trim();
-          if (ownerUid && ownerUid !== params.uid) {
-            const sponsorSnap = await tx.get(doc(db, 'clients', ownerUid));
-            totalReads += 1;
-            if (sponsorSnap.exists()) {
-              sponsorUid = ownerUid;
-            }
-          }
-        }
-      }
-
       const validated = validateServerOrderTransactionInputs({
         serverItem,
         serverWalletExists: walletSnap.exists(),
@@ -2281,8 +2264,17 @@ export async function createClientOrderAtomic(params: {
         orderCurrency: params.saleCurrency,
         settings: serverSettings,
       });
-      const qualifiedSponsorUid =
-        referralEval.eligible && referralEval.bonusUsdPoints > 0 && sponsorUid ? sponsorUid : '';
+      // The buyer can read the referral code, never the sponsor's private profile.
+      // The atomic update below requires an existing sponsor and uses increment.
+      let qualifiedSponsorUid = '';
+      if (referralEval.eligible && referralEval.bonusUsdPoints > 0) {
+        const refDoc = await tx.get(doc(db, 'referralCodes', serverProfile.referredByUid));
+        totalReads += 1;
+        const ownerUid = refDoc.data()?.ownerUid;
+        if (typeof ownerUid === 'string' && ownerUid.trim() && ownerUid.trim() !== params.uid) {
+          qualifiedSponsorUid = ownerUid.trim();
+        }
+      }
 
       const hasHexzAuto = Boolean(liveItem.hexzProductId && serverSettings.autoFulfillHexz);
       let writesInTx = 0;

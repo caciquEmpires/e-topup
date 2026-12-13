@@ -281,3 +281,40 @@ test('wallet checkout rejects mismatched wallet data without staging a debit',as
     }
   } finally {f.close();}
 });
+
+test('referral uses only the public mapping and credits once on concurrent checkout retries',async()=>{
+  const f=await fixture();
+  try {
+    const quote=await (await f.send()).json();
+    const {rows,buy,reads}=await couponCheckout(f.store.get(f.sale).promo,quote);
+    Object.assign(rows.get('clients/demo'),{referredByUid:'CODE',createdAtIso:new Date().toISOString()});
+    rows.set('referralCodes/CODE',{ownerUid:'sponsor'});
+    rows.set('clients/sponsor',{loyaltyPointsUsd:7});
+    const [order]=await Promise.all([buy('same'),buy('same')]);
+    assert.ok(reads.includes('referralCodes/CODE'));
+    assert.equal(rows.get('clients/sponsor').loyaltyPointsUsd,17);
+    assert.equal(rows.get('clients/sponsor').lastReferralOrderId,order.orderId);
+    assert.equal(rows.get('clients/demo').referralRewarded,true);
+    assert.equal(rows.get('clientNotifications/notif-ref-'+order.orderId).ownerUid,'sponsor');
+    assert.equal(rows.get('clientWallets/demo_USD').balance,38.75);
+  } finally {f.close();}
+});
+
+test('missing sponsor rolls back the purchase and below-threshold orders skip the lookup',async()=>{
+  const f=await fixture();
+  try {
+    const quote=await (await f.send()).json();
+    const {rows,buy,reads}=await couponCheckout(f.store.get(f.sale).promo,quote);
+    Object.assign(rows.get('clients/demo'),{referredByUid:'CODE',createdAtIso:new Date().toISOString()});
+    rows.set('referralCodes/CODE',{ownerUid:'missing'});
+    const before=structuredClone(rows);
+    await assert.rejects(buy('missing'),/Missing target/);
+    assert.deepEqual(rows,before);
+    reads.length=0;
+    rows.get('storeSettings/public').referralMinOrderUsd=12;
+    await buy('below');
+    assert.equal(reads.includes('referralCodes/CODE'),false);
+    assert.equal(rows.get('clients/demo').referralRewarded,false);
+    assert.equal(rows.get('clientWallets/demo_USD').balance,38.75);
+  } finally {f.close();}
+});

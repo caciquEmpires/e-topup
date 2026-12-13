@@ -194,6 +194,10 @@ try{
         };
         const code='SPONSOR'+currency;
         await seed.doc('referralCodes/'+code).create({ownerUid:'sponsor'+currency,createdAt:now});
+        await seed.doc('clients/sponsor'+currency).create({uid:'sponsor'+currency,loyaltyPointsUsd:7});
+        assert.equal((await client.read('referralCodes/'+code)).ownerUid,'sponsor'+currency);
+        await denied(client.read('clients/sponsor'+currency));
+        console.log('PASS sponsor privacy',currency);
         const linked=await checkUpdate('referral',()=>client.claimReferralCodeForClient(uid,code.toLowerCase()));
         if(linked){
           assert.equal((await client.read(profile)).referredByUid,code);

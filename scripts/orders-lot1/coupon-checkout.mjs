@@ -24,6 +24,7 @@ export async function couponCheckout(promo,quote){
     ['clientWallets/demo_USD',{ownerUid:'demo',currency:'USD',balance:50}],
     ['storeSettings/public',{loyaltyCashbackPercent:1,autoFulfillHexz:false}],
   ]);
+  const reads=[];
   let revision=0;
   async function runTransaction(_,work){
     for(let attempt=0;attempt<3;attempt++){
@@ -33,10 +34,19 @@ export async function couponCheckout(promo,quote){
       const result=await work({
         get:async key=>{
           assert.equal(writing,false);
+          assert.ok(!key.startsWith('clients/') || key==='clients/demo','Private client read');
+          reads.push(key);
           return {id:key.split('/')[1],exists:()=>draft.has(key),data:()=>draft.get(key)};
         },
         set(key,data){writing=true;assert.ok(!draft.has(key));draft.set(key,data);},
-        update(key,data){writing=true;assert.ok(draft.has(key));Object.assign(draft.get(key),data);}
+        update(key,data){
+          writing=true;
+          assert.ok(draft.has(key),'Missing target');
+          const row=draft.get(key);
+          for(const [field,value] of Object.entries(data)){
+            row[field]=typeof value==='function'?value(row[field]):value;
+          }
+        }
       });
       if(revision!==before) continue;
       if(writing){
@@ -54,6 +64,7 @@ export async function couponCheckout(promo,quote){
       assert.deepEqual(end,['__name__','<=',key[2]]);
       return {empty:rows.get(name+'/'+key[2])?.ownerUid!==owner[2]};
     },
+    increment:n=>(previous=0)=>previous+n,
     db:{},doc:(_,name,key)=>name+'/'+key,runTransaction,buildDeterministicOrderId,
     validateServerOrderTransactionInputs,CheckoutValidationError,evaluateReferralBonusEligibility,
     getClientLoyaltyPointsByCurrency,serializeTargetPayloadSafe,serverTimestamp:()=>1,
@@ -72,5 +83,5 @@ export async function couponCheckout(promo,quote){
     promo:{code:quote.coupon},discountAmount:quote.discountMinor/100,totalAmount:quote.totalMinor/100,
     ...overrides
   });
-  return {rows,buy,save};
+  return {rows,buy,save,reads};
 }
