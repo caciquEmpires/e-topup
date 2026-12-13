@@ -28,7 +28,7 @@ export async function stripeConcurrency(seed,projectId,port,currencies) {
   };
   const bundle=await build({entryPoints:['src/server/stripeRestStore.ts'],format:'cjs',
     platform:'node',bundle:true,write:false});
-  const {StarterTierFirestoreStripeStore,StripeWriteConflict}=new Function('module','fetch',
+  const {StarterTierFirestoreStripeStore,StripeWriteConflict,StripeRuleLimit}=new Function('module','fetch',
     bundle.outputFiles[0].text+'\nreturn module.exports;')({exports:{}},localFetch);
   const store=new StarterTierFirestoreStripeStore(projectId,'(default)');
   for(const currency of currencies){
@@ -47,6 +47,32 @@ export async function stripeConcurrency(seed,projectId,port,currencies) {
     const initial=(await payment.get()).data();
     const first=await read();
     assert.ok(first);
+    // Use the same versioned REST operation for every refusal. Check that the
+    // emulator actually denied access rather than hitting its expression cap.
+    const owner=createMockUserToken({sub:uid,email:'buyer@example.test',email_verified:true},projectId);
+    const unverified=createMockUserToken({sub:'demoOperator',email:'demoOperator@example.test',email_verified:false},projectId);
+    for(const actor of [owner,unverified]){
+      await assert.rejects(store.updateStripeTransactionAdmin(id,{status:'APPROUVE'},actor,first),
+        /Échec de validation Firestore \(403\)/);
+      assert.deepEqual((await payment.get()).data(),initial);
+    }
+    console.log('PASS Stripe refusals',currency);
+    let inconclusive=false;
+    for(const patch of [{ownerUid:'other'},{flow:'guest_product'},{stripeMode:'test'},
+      {livemode:false},{status:'INVALID'},{unexpected:true}]){
+      await assert.rejects(store.updateStripeTransactionAdmin(id,patch,token,first),error=>{
+        if(error instanceof StripeRuleLimit){
+          inconclusive=true;
+          return true;
+        }
+        return error.message==='Échec de validation Firestore (403).';
+      });
+      assert.deepEqual((await payment.get()).data(),initial);
+    }
+    if(inconclusive){
+      console.log('BLOCKED Stripe fields',currency,'expression limit, no changes');
+      process.exitCode=2;
+    }else console.log('PASS Stripe fields',currency);
     beforeCommit=()=>wallet.update({balance:13});
     await assert.rejects(approve(first),StripeWriteConflict);
     assert.equal((await wallet.get()).get('balance'),13);
@@ -93,7 +119,7 @@ export async function stripeConcurrency(seed,projectId,port,currencies) {
       try {
         assert.equal((await decide(current)).orderId,orderId);
       } catch(error) {
-        if(!orderLimit || error.message!=='Échec de validation Firestore (403).')throw error;
+        if(!orderLimit || !(error instanceof StripeRuleLimit))throw error;
         assert.deepEqual((await product.get()).data(),before);
         assert.equal((await order.get()).exists,false);
         assert.equal((await notification.get()).exists,false);

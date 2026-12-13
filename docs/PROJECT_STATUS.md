@@ -65,3 +65,5 @@ Le 12 décembre 2026, la commande avec parrainage évite la lecture du profil pr
 Le 12 décembre 2026, la validation manuelle Stripe sur Starter refuse désormais un solde ou une transaction modifiés après lecture. Le contrôle des écritures Firestore ne garantit pas l’unicité d’une opération fournisseur externe. Les verrous de production restent en place. A4 en cours.
 
 Le 12 décembre 2026, les décisions manuelles Stripe contrôlent la référence et le mode actif. Six scénarios produit ajoutés à la recette révèlent un blocage de création sur Firestore Emulator pour les invités et les clients connectés. La livraison reste à vérifier. A4 reste ouvert.
+
+Le 13 décembre 2026, les six commandes produit réussissent sur une variante locale de la mise à jour Stripe. Le contrôle des champs interdits reste non concluant. Le routeur signale la limite Firestore sans relance. STR-05 reste bloqué avec les règles de référence et A4 reste ouvert.

@@ -27,14 +27,15 @@ test('audit requires consistent exit and verified non-mutation',()=>{
 
 test('operator audit requires separate guest and customer outcomes even when credits pass',()=>{
   const lines=['USD','DOP','HTG'].flatMap(currency=>[
-    'PASS manual conflict '+currency,'PASS deposit '+currency,'PASS refund '+currency,
+    'PASS Stripe refusals '+currency,'PASS Stripe fields '+currency,'PASS manual conflict '+currency,'PASS deposit '+currency,'PASS refund '+currency,
     'PASS client_product '+currency,'BLOCKED guest_product '+currency+' expression limit, no changes',
   ]);
   const operator=(entries:string[])=>financeEvidence('simulatedOperator',{
     stdout:entries.join('\n'),status:2,error:undefined,signal:null,
   });
-  assert.deepEqual(operator(lines),{outcome:'blocked',passed:12,
+  assert.deepEqual(operator(lines),{outcome:'blocked',passed:18,
     blocked:['guest_product USD','guest_product DOP','guest_product HTG']});
+  assert.equal(operator(['PASS trial only',...lines]).outcome,'error');
   assert.equal(operator(lines.slice(0,-1)).outcome,'error');
   assert.equal(operator([...lines,'PASS guest_product HTG']).outcome,'error');
 });

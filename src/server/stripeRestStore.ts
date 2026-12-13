@@ -86,6 +86,12 @@ export class StripeWriteConflict extends Error {
   }
 }
 
+export class StripeRuleLimit extends Error {
+  constructor() {
+    super('Écriture bloquée par la limite des règles Firestore. Contrôlez le paiement et la livraison avant toute nouvelle décision.');
+  }
+}
+
 function requireVersion(version?: string): string {
   if (typeof version !== 'string' || !version.trim()) throw new StripeWriteConflict();
   return version;
@@ -93,9 +99,13 @@ function requireVersion(version?: string): string {
 
 function checkCommit(result: {status: number; errorText?: string}) {
   if (result.status === 409 || result.status === 412) throw new StripeWriteConflict();
-  let status;
-  try { status = JSON.parse(result.errorText || '{}')?.error?.status; } catch { /* Non-JSON response */ }
-  if (status === 'FAILED_PRECONDITION' || status === 'ABORTED') throw new StripeWriteConflict();
+  let error;
+  try { error = JSON.parse(result.errorText || '{}')?.error; } catch { /* Non-JSON response */ }
+  if (result.status === 403 && error?.status === 'PERMISSION_DENIED' &&
+      typeof error.message === 'string' && error.message.includes('maximum of 1000 expressions to evaluate has been reached')) {
+    throw new StripeRuleLimit();
+  }
+  if (error?.status === 'FAILED_PRECONDITION' || error?.status === 'ABORTED') throw new StripeWriteConflict();
   throw new Error('Échec de validation Firestore (' + result.status + ').');
 }
 

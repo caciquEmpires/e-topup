@@ -32,7 +32,7 @@ import {
   validateAdminStripeConfigUpdate,
   validateStripeRuntimeMode,
 } from '../utils/stripeTopup.ts';
-import { StripeWriteConflict, type StripeCheckoutStore } from './stripeRestStore.ts';
+import { StripeRuleLimit, StripeWriteConflict, type StripeCheckoutStore } from './stripeRestStore.ts';
 import {
   isFirestorePermissionError,
   type StripeWalletStore,
@@ -559,6 +559,18 @@ export function createStripeWebhookHandler(deps: {
       res.status(500).json({ error: 'Erreur interne lors du traitement du webhook Stripe.' });
     }
   };
+}
+
+function respondToWriteRefusal(err: unknown, res: Response): boolean {
+  if (err instanceof StripeWriteConflict) {
+    res.status(409).json({error: err.message});
+    return true;
+  }
+  if (err instanceof StripeRuleLimit) {
+    res.status(422).json({code: 'FIRESTORE_RULE_LIMIT', error: err.message});
+    return true;
+  }
+  return false;
 }
 
 const finalStripeStatuses = new Set<StripeAdminTxStatus>([
@@ -1988,10 +2000,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           tx: updatedTx ?? { ...tx, ...patch },
         });
       } catch (err) {
-        if (err instanceof StripeWriteConflict) {
-          res.status(409).json({error: err.message});
-          return;
-        }
+        if (respondToWriteRefusal(err, res)) return;
         const msg = err instanceof Error ? err.message : 'Erreur vérification Stripe.';
         res.status(502).json({ error: msg });
       }
@@ -2177,10 +2186,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           tx: updated ?? tx,
         });
       } catch (err) {
-        if (err instanceof StripeWriteConflict) {
-          res.status(409).json({error: err.message});
-          return;
-        }
+        if (respondToWriteRefusal(err, res)) return;
         const msg = err instanceof Error ? err.message : 'Erreur approbation Stripe.';
         res.status(500).json({ error: msg });
       }
@@ -2232,10 +2238,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           tx: updated ?? tx,
         });
       } catch (err) {
-        if (err instanceof StripeWriteConflict) {
-          res.status(409).json({error: err.message});
-          return;
-        }
+        if (respondToWriteRefusal(err, res)) return;
         const msg = err instanceof Error ? err.message : 'Erreur rejet Stripe.';
         res.status(500).json({ error: msg });
       }

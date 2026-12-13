@@ -41,11 +41,21 @@ export function prioritizeLoyalty(original) {
   // Match the client's fractional credits. Never change the rate or tolerance.
   assert.equal(original.split('points / (perUnit').length,2);
   let source=moveFirst(original).replace('points / (perUnit','float(points) / (perUnit');
-  for(const [path,operation,fn] of [
+  return bindDocuments(source,[
     ['clients/{uid}','update','profileUpdate'],
     ['clientWallets/{walletId}','update','walletUpdate'],
     ['clientLedger/{txId}','create','ledgerCreate']
-  ]){
+  ]);
+}
+
+// Independent experiment: only bind repeated accessors in the Stripe update.
+// No changes to order creation, the admin check, or any other alternative.
+export function stripeTrial(source) {
+  return bindDocuments(source,[['stripeTransactions/{txId}','update','stripeUpdate']]);
+}
+
+function bindDocuments(source,operations) {
+  for(const [path,operation,fn] of operations){
     const match=source.indexOf('match /'+path+' {');
     const statement='allow '+operation+': if ';
     const start=source.indexOf(statement,match);

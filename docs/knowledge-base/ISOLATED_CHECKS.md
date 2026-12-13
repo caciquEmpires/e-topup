@@ -348,3 +348,16 @@ Les tests stripe-version.test.ts contrôlent sur double la précision de la vers
 Avec les doubles HTTP de stripeTopup.test.ts, contrôler les refus d’approbation et de rejet pour identifiant non conforme (400), document ou mode divergent (409) et configuration incohérente (503). Une session déjà finalisée conserve son état lors d’une nouvelle vérification. Vérifier ensuite que la décision légitime reste possible sur un paiement vérifié du mode actif.
 
 La commande finance-emulator.mjs sans option comprend aussi deux parcours produit par devise avec opérateur fictif. L’adaptateur REST utilise exclusivement la boucle locale et une transaction synthétique vérifiée, sans client de paiement ni fournisseur. Attendre une commande payée en attente de livraison, une notification uniquement pour le client connecté, aucun mouvement du portefeuille et un refus du rejeu. En cas de refus Firestore 403 pour dépassement des expressions à la création, vérifier que la transaction est identique, que la commande et la notification sont absentes et que le solde est inchangé. Seul ce refus vérifié produit BLOCKED et le code 2. Les autres erreurs font échouer la recette. Ne pas déduire une livraison de la réussite du retour navigateur.
+
+### STR-05 et STR-06 — diagnostic des limites de validation
+
+Comparer séparément la recette standard et la variante avec opérateur fictif sur Firestore Emulator 1.22.0.
+
+```sh
+node scripts/orders-lot1/finance-emulator.mjs java "$JAR"
+node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --stripe-trial
+```
+
+La seconde commande lie une fois les documents avant et après dans la seule condition de mise à jour de stripeTransactions, sur une copie temporaire. Le test de structure vérifie que toutes les comparaisons restent présentes. La variante ne modifie ni la création des commandes ni la règle du dépôt. Elle n’est pas admissible dans --audit. Une réussite locale ne prouve ni l’équivalence générale ni la livraison.
+
+Par devise, vérifier deux refus d’accès sans dépassement (propriétaire et opérateur non vérifié). Puis tester six modifications invalides par opérateur fictif (propriétaire, flux, mode, indicateur de mode réel, statut et champ inconnu). Relire le document complet après chaque refus. Un dépassement de limite rend le groupe Stripe fields non concluant et entraîne le code 2. Pour une écriture refusée avec le diagnostic précis des 1 000 expressions, le routeur manuel répond HTTP 422 avec FIRESTORE_RULE_LIMIT sans exposer le message interne. Contrôler le paiement et la livraison avant toute autre décision. Un conflit de version conserve HTTP 409.

@@ -11,7 +11,7 @@ import {
   type LiveHexzFulfillResult,
   type StripeAuthenticatedRequest,
 } from '../server/stripeRouter';
-import { StripeWriteConflict, type StripeCheckoutStore } from '../server/stripeRestStore';
+import { StripeRuleLimit, StripeWriteConflict, type StripeCheckoutStore } from '../server/stripeRestStore';
 import {
   StripeFirestorePermissionError,
   type CreateGatewayDepositInput,
@@ -1528,6 +1528,21 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
         assert.equal(conflict.status, 409);
         assert.match(await conflict.text(), /Actualisez/);
       }
+      let attempts=0;
+      txStore.updateStripeTransactionAdmin = async () => {
+        attempts++;
+        throw new StripeRuleLimit();
+      };
+      for (const route of ['verify-session', 'reject', 'approve']) {
+        const response=await fetch(baseUrl + '/api/admin/stripe/' + route, {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({txId:topupJson.txId}),
+        });
+        assert.equal(response.status,422);
+        assert.deepEqual(await response.json(),{code:'FIRESTORE_RULE_LIMIT',error:new StripeRuleLimit().message});
+      }
+      assert.equal(attempts,3);
+      assert.equal(txStore.transactions.get(topupJson.txId)?.status,'VERIFIE_STRIPE');
     } finally {
       txStore.updateStripeTransactionAdmin = originalUpdate;
     }

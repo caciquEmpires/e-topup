@@ -39,3 +39,17 @@ test('product order pins the exact server revision and never retries a conflict'
     fulfillmentStatus:'EN_ATTENTE',adminEmail:'demo@example.test',adminToken:'demo'}),StripeWriteConflict);
   assert.equal(commits,1);
 });
+
+test('Stripe emulator variant is reversible and confined to its update predicate',async()=>{
+  const {readFileSync}=await import('node:fs');
+  const {stripeTrial}=await import('./loyalty-trial.mjs');
+  const original=readFileSync('firestore.rules','utf8');
+  const variant=stripeTrial(original);
+  const start=original.indexOf('allow update: if ',original.indexOf('match /stripeTransactions/{txId}'));
+  const end=original.indexOf(';',start);
+  const expression=original.slice(start+'allow update: if '.length,end)
+    .replaceAll('incoming()','next').replaceAll('existing()','prev');
+  const bound='function stripeUpdate(next, prev) {\n        return '+expression+
+    ';\n      }\n      allow update: if stripeUpdate(incoming(), existing())';
+  assert.ok(start>0 && end>start && variant===original.slice(0,start)+bound+original.slice(end));
+});
