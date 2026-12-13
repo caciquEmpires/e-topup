@@ -432,3 +432,17 @@ Le second mode lance un émulateur vierge par suite financière et charge explic
 Deux portefeuilles fictifs de même chemin portent des soldes différents. Le propriétaire doit lire 23 dans la base nommée. Un autre utilisateur et une identité non vérifiée doivent être refusés. La base par défaut doit ensuite contenir uniquement le portefeuille témoin inchangé à 11. Le rapport exige une seule ligne `PASS named database isolation` par suite, sans ajouter de groupe financier. Une preuve absente, dupliquée ou issue d’une variante invalide le résultat. Le code 2 reste réservé aux blocages identifiés.
 
 Pour rejouer seulement l’expérience STR-06 sur base nommée, utiliser `node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --named --stripe-guard-trial`. Ne pas inclure ses résultats dans les audits de référence.
+
+### QA-02 et O-11 — Sessions Auth Emulator et livraison sur base nommée
+
+Utiliser Node 22, Java 21 et le JAR vérifié de Firestore Emulator 1.22.0. Le module firebase-tools 15.0.0 doit être disponible dans un répertoire de dépendances de test séparé. Pointer AUTH_MODULES vers son dossier node_modules. Aucune dépendance supplémentaire dans le serveur.
+
+```sh
+NODE_PATH="$AUTH_MODULES" node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --named --auth-delivery
+```
+
+Le lanceur démarre Auth Emulator et Firestore Emulator sur la boucle locale avec les règles originales. Trois comptes fictifs utilisent des secrets éphémères. Le serveur de test monte le même contrôle d’identité et les mêmes routes que server.ts. Le transport REST est limité à la base nommée locale. La consultation fournisseur est doublée et le test exige zéro appel de création.
+
+Attendre cinq lignes PASS et un code 0. Vérifier les lectures REST du propriétaire, d’un autre compte et du compte non vérifié. Les deux routes refusent les sessions absentes ou invalides (401) et les comptes non vérifiés ou étrangers (403). Le mode manuel laisse la commande en attente. La synchronisation enregistre un code fictif. Une demande de remboursement intercalée avant le commit entraîne FAILED_PRECONDITION et HTTP 409, sans restitution ni écriture du code. Le portefeuille témoin de la base par défaut reste intact.
+
+Ce contrôle distinct ne modifie pas le décompte financier. Il ne prouve ni une connexion Google réelle, ni un appel fournisseur, ni la coordination de plusieurs instances.

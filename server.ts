@@ -25,6 +25,7 @@ import {
 } from './src/utils/hexzApi.ts';
 import { buildHexzAuthHeaders, parseHexzApiKey } from './src/utils/hexzServerCrypto.ts';
 import { runHedgedModelCall } from './src/utils/scanResilience.ts';
+import { createVerifiedUser, type AuthenticatedUserRequest } from './src/server/verifiedUser.ts';
 import { createVerifiedAdmin, mountAdminSession } from './src/server/verifiedAdmin.ts';
 import { buildHexzOrderNote } from './src/utils/hexzBinding.ts';
 import { mountSupplierScan } from './src/server/supplierScan.ts';
@@ -68,66 +69,14 @@ const firebaseAdminApp = firebaseProjectId
     : initializeApp({ projectId: firebaseProjectId })
   : null;
 
-interface AuthenticatedUserRequest extends Request {
-  userEmail?: string;
-  userUid?: string;
-  userName?: string;
-  userToken?: string;
-}
-
 const requireVerifiedAdmin = createVerifiedAdmin(
   firebaseAdminApp ? token => getAuth(firebaseAdminApp).verifyIdToken(token) : null,
   AUTHORIZED_ADMIN_EMAILS
 );
 
-async function requireVerifiedUser(
-  req: AuthenticatedUserRequest,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  if (!firebaseAdminApp) {
-    res.status(503).json({
-      error: 'Configuration Firebase serveur indisponible.',
-    });
-    return;
-  }
-
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    res.status(401).json({
-      error: 'Authentification requise.',
-    });
-    return;
-  }
-
-  const idToken = authHeader.slice('Bearer '.length).trim();
-  if (!idToken) {
-    res.status(401).json({
-      error: 'Jeton d’authentification manquant.',
-    });
-    return;
-  }
-
-  try {
-    const decoded = await getAuth(firebaseAdminApp).verifyIdToken(idToken);
-    const email = typeof decoded.email === 'string' ? decoded.email.trim().toLowerCase() : '';
-    if (decoded.email_verified !== true || !email) {
-      res.status(403).json({
-        error: 'Un compte Google avec adresse e-mail vérifiée est requis.',
-      });
-      return;
-    }
-    req.userEmail = email;
-    req.userUid = decoded.uid;
-    req.userName = typeof decoded.name === 'string' ? decoded.name.trim() : undefined;
-    req.userToken = idToken;
-    next();
-  } catch {
-    res.status(401).json({
-      error: 'Session expirée ou jeton invalide. Reconnectez-vous avec Google.',
-    });
-  }
-}
+const requireVerifiedUser = createVerifiedUser(
+  firebaseAdminApp ? token => getAuth(firebaseAdminApp).verifyIdToken(token) : null
+);
 
 function mapHexzUpstreamError(status: number, payload: Record<string, unknown> | null): string {
   const errObj =

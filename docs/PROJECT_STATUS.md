@@ -81,3 +81,5 @@ Le 13 décembre 2026, O-11 regroupe les contrôles de livraison automatique et d
 Le 13 décembre 2026, la variante isolée STR-06 vérifie les champs immuables, les clés et le statut avant les autres validations Stripe. Les 24 groupes avec opérateur fictif passent dans ce seul essai. La commande de référence conserve les règles du dépôt et les 24 blocages financiers. Aucun changement des critères ni des autorisations.
 
 Le 13 décembre 2026, QA-02 et STR-07 couvrent les quatre suites financières et la recherche REST de paiement sur une base nommée locale. La base témoin par défaut reste inchangée après chaque suite. Les mêmes 24 groupes restent bloqués sur les deux bases. A4 reste ouvert.
+
+Le 13 décembre 2026, QA-02 et O-11 couvrent la livraison et la synchronisation sur base nommée avec sessions Auth Emulator. Le contrôle d’identité partagé refuse aussi un identifiant utilisateur absent ou vide. Le conflit entre synchronisation et remboursement est reproduit avec le transport REST local. A4 reste ouvert.

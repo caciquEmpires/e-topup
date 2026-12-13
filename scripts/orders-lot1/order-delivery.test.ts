@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import express from 'express';
+import {createVerifiedUser} from '../../src/server/verifiedUser.ts';
 import {mountOrderDelivery} from '../../src/server/orderDelivery.ts';
 import {buildHexzOrderNote} from '../../src/utils/hexzBinding.ts';
 import {normalizeHexzOrder} from '../../src/utils/hexzApi.ts';
@@ -17,10 +18,12 @@ function fixture(beforeCreate = async () => {}) {
   const creates:{payload:Record<string,unknown>;key:string}[]=[];
   const lookups:string[]=[];
   let reads=0;
-  mountOrderDelivery(app,(req,_res,next)=>{
-    Object.assign(req,{userUid:'demo',userToken:'fixture'});
-    next();
-  },{
+  const verify=createVerifiedUser(async token=>{
+    if(token==='invalid')throw Error('Invalid fixture');
+    return {uid:token==='missing-uid'?' ':'demo',email:token==='missing-email'?'':'demo@example.test',
+      email_verified:token!=='pending'};
+  });
+  mountOrderDelivery(app,verify,{
     target:{projectId:'demo-local',databaseId:'(default)'},
     read:async ({collection,bearerToken})=>{
       assert.equal(bearerToken,'fixture');
@@ -49,7 +52,10 @@ function fixture(beforeCreate = async () => {}) {
   });
   const server=app.listen(0,'127.0.0.1',()=>{});
   const address=server.address();assert.ok(address && typeof address!=='string');
-  const post=(action='fulfill',id='ord')=>fetch('http://127.0.0.1:'+address.port+'/api/client/orders/'+id+'/'+action,{method:'POST'});
+  const post=(action='fulfill',id='ord',token='fixture')=>fetch(
+    'http://127.0.0.1:'+address.port+'/api/client/orders/'+id+'/'+action,
+    {method:'POST',headers:token?{authorization:'Bearer '+token}:{}}
+  );
   return {order,item,flags,writes,creates,lookups,post,close:()=>server.close(()=>{})};
 }
 
@@ -149,4 +155,17 @@ test('overlapping requests on one instance create only once and release the guar
     assert.equal((await f.post()).status,200);
     assert.equal(f.creates.length,1);
   } finally {release();f.close();}
+});
+
+test('delivery and sync require a verified identity before reading an order',async()=>{
+  const f=fixture();
+  try {
+    for(const action of ['fulfill','sync']){
+      for(const token of ['','invalid'])assert.equal((await f.post(action,'ord',token)).status,401);
+      for(const token of ['pending','missing-email','missing-uid']){
+        assert.equal((await f.post(action,'ord',token)).status,403);
+      }
+    }
+    assert.equal(f.creates.length+f.lookups.length+f.writes.length,0);
+  } finally {f.close();}
 });

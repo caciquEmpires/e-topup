@@ -24,11 +24,12 @@ if(named)options.shift();
 assert.ok(options.length<=1);
 const [mode]=options;
 const databaseId=named?'etopup-fixtures':'(default)';
+const authDelivery=named && mode==='--auth-delivery';
 const guarded=mode==='--stripe-guard-trial';
 const stripeExperiment=guarded || mode==='--stripe-trial';
 const checkout=mode==='--checkout' || mode==='--checkout-trial';
 const profiles=mode==='--profiles' || mode==='--profiles-trial';
-assert.ok(stripeExperiment || checkout || profiles || mode===undefined || mode==='--loyalty' || mode==='--loyalty-trial');
+assert.ok(authDelivery || stripeExperiment || checkout || profiles || mode===undefined || mode==='--loyalty' || mode==='--loyalty-trial');
 const originalAccess=!!mode && !stripeExperiment;
 const trial=mode==='--checkout-trial' || mode==='--loyalty-trial' || mode==='--profiles-trial';
 let limits=0;
@@ -131,7 +132,11 @@ try{
     await denied(unverified.read(sentinel));
     await denied(account('outsider').read(sentinel));
   }
-  const currencies=['USD','DOP','HTG'];
+  if(authDelivery){
+    const {checkDelivery}=await import('./auth-delivery.mjs');
+    await checkDelivery({admin,seed,projectId,databaseId,port});
+  }
+  const currencies=authDelivery?[]:['USD','DOP','HTG'];
   if(stripeExperiment || trial)console.log('PASS trial only');
   if(!originalAccess)await stripeConcurrency(seed,projectId,port,currencies,databaseId);
   for(const currency of currencies) for(const units of (profiles || checkout)?[0]:originalAccess?[50,100]:[0]){

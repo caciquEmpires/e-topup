@@ -358,3 +358,9 @@ Départ GitHub develop `2d3de7b2409f60ca56688d3b3dcb4da395325310`, copie propre,
 Départ GitHub develop `bdbd934844d18b2b26b11f6e028060bacf728c4d`, copie propre, main ancêtre. QA-02 et STR-07 contrôlés sur Firestore Emulator. Les quatre suites confirment le ciblage de la base nommée et la conservation du portefeuille témoin sur la base par défaut. La variante STR-06 sur base nommée réussit les 24 groupes opérateur (code 0), hors critères officiels.
 
 `node scripts/orders-lot1/verify-local.mjs java "$JAR"` avec --audit-named puis --audit, empreinte SHA-256 `63a7e3d5bc37c38eac6447c3501635e5f94647d567f1778e2a6092b710864bef`. Résultats identiques sur les deux bases, TypeScript, lint des règles, 218 tests, 185 contrôles originaux et 48 supplémentaires avec opérateur fictif réussis. Build Vite/PWA réussi séparément. Les mêmes 27 groupes financiers sur 51 réussissent et 24 restent bloqués (code 2). Aucun double comptage, A4 en cours, 23/24.
+
+### 13 décembre 2026 — A4, livraison avec sessions Auth Emulator
+
+Départ GitHub develop `41801870bc099b400311e270bd990789279f8782`, copie propre et main ancêtre. QA-02 et O-11, cinq contrôles réussis avec `finance-emulator.mjs java "$JAR" --named --auth-delivery` (code 0), dont huit refus HTTP, refus REST directs et conflit de version sans divulgation du code fictif. Démarrage Node 22 de server.ts en mémoire, HTTP 401 sans jeton sur les deux routes.
+
+`node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named`, empreinte SHA-256 `e0e499fc652a0a698327386ed3c0304a4f9f3716a70e3e5aa035dce82add6f6b`. TypeScript, lint des règles, 219 tests, 185 contrôles originaux et 48 supplémentaires avec opérateur fictif réussis. Build Vite/PWA réussi séparément. 27 groupes financiers réussis sur 51 et 24 bloqués (code 2). A4 en cours, 23/24.
