@@ -371,7 +371,7 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
     }
     const found = await lookupPromoCode(promoInput);
     const check = validateAndComputePromo(subtotal, found, saleCurrency);
-    if (!found || !check.valid) {
+    if (!found || !check.valid || check.discountAmount <= 0) {
       setAppliedPromo(null);
       setPromoMsg(t(lang, 'promoInvalid'));
       return;
@@ -464,6 +464,12 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
     }
     if (!validateTargetFields()) return;
 
+    if (appliedPromo && (!promoEval.valid || discountAmount <= 0)) {
+      setAppliedPromo(null);
+      setPromoMsg(t(lang, 'promoInvalid'));
+      setStep('details');
+      return;
+    }
     const methodChoice = forcedMethod ?? stripeMethodChoice;
     if (!stripeQuoteResult.quote) {
       setErrorMsg(
@@ -498,7 +504,11 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
         catalogItemId: effectiveItem.id,
         quantity,
         saleCurrency,
-        promoCode: promoEval.valid && appliedPromo ? appliedPromo.code : undefined,
+        promoCode: appliedPromo?.code,
+        promoQuote: appliedPromo ? {
+          discountMinor: Math.round(discountAmount * 100),
+          netMinor: Math.round(totalAmount * 100),
+        } : undefined,
         targetPayload,
         giftMessage: giftMessage.trim() || undefined,
         paymentMethodChoice: methodChoice,
@@ -575,6 +585,12 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
     if (!user || !profile) return;
     if (submitLockRef.current || isSubmitting || verificationLocked) return;
 
+    if (appliedPromo && (!promoEval.valid || discountAmount <= 0)) {
+      setAppliedPromo(null);
+      setPromoMsg(t(lang, 'promoInvalid'));
+      setStep('details');
+      return;
+    }
     const crossTabLockKey = `etopup_tx_inflight_${user.uid}_${effectiveItem.id}`;
     let acquiredCrossTabLock = false;
     try {
@@ -1063,7 +1079,7 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
                     <input
                       type="text"
                       value={promoInput}
-                      onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                      onChange={(e) => setPromoInput(e.target.value)}
                       placeholder={t(lang, 'promoCodePlaceholder')}
                       className="w-full bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg pl-8 pr-3 py-2 text-xs font-mono uppercase text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
                     />

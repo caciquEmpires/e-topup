@@ -1,3 +1,4 @@
+import { checkoutPromoCode, readCheckoutPromo } from '../utils/checkoutPromo.ts';
 import { DEFAULT_DEPOSIT_METHODS, DEFAULT_STORE_SETTINGS } from '../data/clientDefaults.ts';
 import type {
   PromoCode,
@@ -232,8 +233,8 @@ export class StarterTierFirestoreStripeStore implements StripeCheckoutStore {
   }
 
   async getPromoCodeForUser(code: string, userToken: string): Promise<PromoCode | null> {
-    const clean = code.trim().toUpperCase();
-    if (!/^[a-zA-Z0-9_-]{2,40}$/.test(clean)) return null;
+    const clean = checkoutPromoCode(code);
+    if (!clean) return null;
     const res = await readFirestoreDocRest({
       target: this.target,
       collection: 'promoCodes',
@@ -241,22 +242,7 @@ export class StarterTierFirestoreStripeStore implements StripeCheckoutStore {
       bearerToken: userToken,
     });
     if (!res.ok || !res.exists || !res.data) return null;
-    const d = res.data;
-    return {
-      id: clean,
-      code: String(d.code ?? clean),
-      discountType: d.discountType === 'fixed' ? 'fixed' : 'percent',
-      discountValue: Number(d.discountValue ?? 0),
-      currency:
-        d.currency === 'ALL' || WALLET_CURRENCIES.includes(d.currency as WalletCurrency)
-          ? (d.currency as PromoCode['currency'])
-          : 'ALL',
-      minOrderAmount: Number(d.minOrderAmount ?? 0),
-      maxUses: Number(d.maxUses ?? 1),
-      usedCount: Number(d.usedCount ?? 0),
-      active: d.active === true,
-      expiresAtIso: typeof d.expiresAtIso === 'string' ? d.expiresAtIso : '',
-    };
+    return readCheckoutPromo(clean, res.data);
   }
 
   async getAdminPaymentConfig(adminToken: string): Promise<StripePaymentConfig> {

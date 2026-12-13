@@ -1,3 +1,4 @@
+import { checkoutPromoCode } from '../utils/checkoutPromo.ts';
 import { checkoutTarget, matchesCheckoutEvidence, validStoredTarget } from './checkoutEvidence.ts';
 import { resumeCheckout } from './checkoutReplay.ts';
 import { issueCheckoutReturn, readCheckoutReturn } from './checkoutReturn.ts';
@@ -1107,6 +1108,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
         quantity?: unknown;
         saleCurrency?: unknown;
         promoCode?: unknown;
+        promoQuote?: { discountMinor?: unknown; netMinor?: unknown } | null;
         targetPayload?: unknown;
         giftMessage?: unknown;
         paymentMethodChoice?: unknown;
@@ -1122,8 +1124,11 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           ? (body.saleCurrency.trim().toUpperCase() as WalletCurrency)
           : ('' as WalletCurrency);
       const quantity = body.quantity === undefined ? 1 : typeof body.quantity === 'number' ? body.quantity : NaN;
-      const promoRaw =
-        typeof body.promoCode === 'string' ? body.promoCode.trim().toUpperCase() : '';
+      const promoRaw = checkoutPromoCode(body.promoCode);
+      if (!promoRaw && (body.promoCode !== undefined || body.promoQuote !== undefined)) {
+        res.status(400).json({ code: 'invalid_promo', error: 'Code promotionnel invalide.' });
+        return;
+      }
       const paymentMethodChoice = sanitizePaymentMethodChoice(body.paymentMethodChoice);
       const giftMessage =
         typeof body.giftMessage === 'string' ? body.giftMessage.trim().slice(0, 140) : '';
@@ -1152,6 +1157,10 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           return;
         }
 
+        if (promoRaw && (!promo || promo.id !== promoRaw || promo.code !== promoRaw)) {
+          res.status(400).json({ code: 'invalid_promo', error: 'Ce code promotionnel est indisponible.' });
+          return;
+        }
         const { targetPayloadJson } = checkoutTarget(body.targetPayload, item);
         const quote = computeStripeProductQuote({
           item,
@@ -1162,6 +1171,14 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           settings,
           config,
         });
+
+        // The client quote can only veto a changed price. All amounts come from the server.
+        if (body.promoQuote !== undefined &&
+            (body.promoQuote?.discountMinor !== Math.round(quote.discountAmount * 100) ||
+             body.promoQuote?.netMinor !== Math.round(quote.netProductAmount * 100))) {
+          res.status(409).json({ code: 'promo_changed', error: 'La remise ou le prix a changé. Vérifiez le nouveau montant.' });
+          return;
+        }
 
         const txId = buildDeterministicStripeTxId('client_product', uid, idempotencyKey);
         const internalRef = buildInternalStripeRef('client_product', txId);

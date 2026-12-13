@@ -1005,6 +1005,12 @@ test('computeStripeProductQuote computes Card vs USDC 1.5% estimated fees and pr
     }), { code: 'invalid_quantity' });
   }
 
+  assert.throws(() => computeStripeProductQuote({
+    item, quantity: 1, saleCurrency: 'USD', paymentMethodChoice: 'card', settings, config: cfg,
+    promo: {id:'SMALL',code:'SMALL',discountType:'percent',discountValue:0.001,
+      currency:'USD',minOrderAmount:0,maxUses:1,usedCount:0,active:true,expiresAtIso:''},
+  }), {code:'invalid_promo'});
+
   const cardQuote = computeStripeProductQuote({
     item,
     quantity: 1,
@@ -1208,6 +1214,7 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
     maxQuantity: 10,
   });
 
+  let couponFixture = false;
   let activeMode: 'test' | 'live' = 'test';
   let cryptoAccountEnabled = true;
   let hexzCalls = 0;
@@ -1274,7 +1281,7 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
         appUrl: 'https://e-topup.test',
       }),
       requireVerifiedUser: (req: StripeAuthenticatedRequest, _res, next) => {
-        req.userUid = activeMode === 'live' ? 'demo-product' : 'uid-client-1';
+        req.userUid = couponFixture ? 'demo-coupon' : activeMode === 'live' ? 'demo-product' : 'uid-client-1';
         req.userEmail = 'client@e-topup.test';
         req.userName = 'Client Test';
         req.userToken = 'tok-user-1';
@@ -1334,6 +1341,27 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
       assert.equal((await invalid.json() as {code:string}).code,'invalid_target_payload');
       assert.equal(sessionCounter,0);
     }
+    couponFixture = true;
+    txStore.promos.set('SAVE', {id:'SAVE',code:'SAVE',currency:'USD',active:true,discountType:'percent',
+      discountValue:10,minOrderAmount:0,maxUses:1,usedCount:0,expiresAtIso:''});
+    const couponRequest=(change:object)=>fetch(baseUrl+'/api/stripe/product-checkout-session',{
+      method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({catalogItemId:'ff-520',quantity:1,saleCurrency:'USD',paymentMethodChoice:'card',
+        targetPayload:{playerId:'987654321'},...change}),
+    });
+    for(const promoCode of ['MISSING','SA/VE',false,null]){
+      const result=await couponRequest({promoCode});
+      assert.equal(result.status,400);
+      assert.equal((await result.json() as {code:string}).code,'invalid_promo');
+    }
+    for(const promoQuote of [{discountMinor:101,netMinor:900},{discountMinor:100,netMinor:901},null]){
+      const result=await couponRequest({promoCode:'save',promoQuote});
+      assert.equal(result.status,409);
+      assert.equal((await result.json() as {code:string}).code,'promo_changed');
+    }
+    assert.equal(sessionCounter,0);
+    assert.equal(txStore.transactions.size,0);
+    couponFixture = false;
     // 1. Guest checkout validates email & targetPayload before creating Stripe session
     const badGuestRes = await fetch(`${baseUrl}/api/stripe/guest/checkout-session`, {
       method: 'POST',
@@ -1780,6 +1808,16 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
     assert.equal(doubleApproveRes.status, 409);
     assert.equal(hexzCalls, 1);
 
+    couponFixture=true;
+    const beforePromo=sessionCounter;
+    const accepted=await couponRequest({promoCode:'save',promoQuote:{discountMinor:100,netMinor:900},
+      idempotencyKey:'discount_test_01'});
+    assert.equal(accepted.status,201);
+    const discounted=await accepted.json() as {quote:{netProductAmount:number;discountAmount:number}};
+    assert.equal(discounted.quote.netProductAmount,9);
+    assert.equal(discounted.quote.discountAmount,1);
+    assert.equal(sessionCounter,beforePromo+1);
+    couponFixture=false;
     failCreation=true;
     const count=txStore.transactions.size;
     for(const path of ['guest/checkout-session','checkout-session','product-checkout-session']){

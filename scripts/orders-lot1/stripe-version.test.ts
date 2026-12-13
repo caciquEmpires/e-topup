@@ -109,3 +109,26 @@ test('guarded trial preserves the Stripe predicates and fails closed on schema d
   assert.throws(()=>stripeGuardTrial(original.replace('function isValidStripeTransaction(data)', 'function changed(data)')));
   assert.throws(()=>stripeGuardTrial(original.replace('&& isValidStripeTransaction(incoming())\n        && incoming().ownerUid == existing().ownerUid','&& false')));
 });
+
+test('REST checkout never substitutes a different coupon or coerces malformed terms',async t=>{
+  const coupon={
+    code:{stringValue:'SAVE'},currency:{stringValue:'ALL'},active:{booleanValue:true},
+    discountType:{stringValue:'percent'},discountValue:{doubleValue:12.5},
+    maxUses:{integerValue:'1'},usedCount:{integerValue:'0'},minOrderAmount:{integerValue:'0'}
+  };
+  let fields:Record<string,unknown>=coupon;
+  const reads=t.mock.method(globalThis,'fetch',async ()=>Response.json({fields}));
+  const adapter=store();
+  for(const code of ['SA/VE','SA VE','ßAVE','A'.repeat(41)])
+    assert.equal(await adapter.getPromoCodeForUser(code,'fixture'),null);
+  assert.equal(reads.mock.callCount(),0);
+  const valid=await adapter.getPromoCodeForUser(' save ','fixture');
+  assert.equal(valid?.discountValue,12.5);
+  assert.equal(valid?.code,'SAVE');
+  for(const change of [{code:{stringValue:'OTHER'}},{currency:{stringValue:'EUR'}},
+    {discountType:{stringValue:'unknown'}},{active:{stringValue:'true'}},
+    {discountValue:{stringValue:'12.5'}},{expiresAtIso:{nullValue:null}},{usedCount:{integerValue:'1'}}]){
+    fields={...coupon,...change};
+    assert.equal(await adapter.getPromoCodeForUser('SAVE','fixture'),null);
+  }
+});

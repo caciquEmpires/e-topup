@@ -50,4 +50,6 @@ for(const currency of ['USD','DOP','HTG']){
   couponChecks.push('PASS coupon refusals '+currency,'PASS last coupon race '+currency);
 }
 verify('finance-emulator',[...couponFlags,'--combined-trial','--coupons'],couponChecks);
-console.log('EXPERIMENT ONLY',total,'financial groups, 68 rejected checkout mutations, 3 last coupon races');
+const percentChecks=couponChecks.map(label=>label.replace('coupon','percent'));
+verify('finance-emulator',[...couponFlags,'--combined-trial','--percent-coupons'],percentChecks);
+console.log('EXPERIMENT ONLY',total,'financial groups, 68 rejected checkout mutations, 6 last coupon races');

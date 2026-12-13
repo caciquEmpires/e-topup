@@ -1,3 +1,4 @@
+import { checkoutPromoCode, readCheckoutPromo } from '../utils/checkoutPromo.ts';
 import { assertManualFulfillmentReview, assertRefundReview, creditBalance, refundBalance, sameManualDeposit } from '../utils/financialReview';
 import type { User } from 'firebase/auth';
 import {
@@ -2102,13 +2103,13 @@ export async function submitDepositRequest(params: {
 }
 
 export async function lookupPromoCode(codeRaw: string): Promise<PromoCode | null> {
-  const code = codeRaw.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-  if (code.length < 2 || code.length > 40) return null;
+  const code = checkoutPromoCode(codeRaw);
+  if (!code) return null;
   try {
     const snap = await getDoc(doc(db, 'promoCodes', code));
     recordFirestoreRead('promoCodes', 1, 'lookupPromoCode');
     if (!snap.exists()) return null;
-    return mapPromoCodeDoc(snap.id, snap.data() as Record<string, unknown>);
+    return readCheckoutPromo(code, snap.data());
   } catch {
     return null;
   }
@@ -2141,8 +2142,8 @@ export async function createClientOrderAtomic(params: {
   existingRefundStatus?: string;
   existingHexzProductId?: string;
 }> {
-  const promoCode = typeof params.promo?.code === 'string' ? params.promo.code.trim().toUpperCase() : '';
-  if (params.promo && !/^[A-Z0-9_-]{2,40}$/.test(promoCode)) {
+  const promoCode = checkoutPromoCode(params.promo?.code);
+  if (params.promo && !promoCode) {
     throw new CheckoutValidationError('PROMO_INVALID', 'Code promotionnel invalide.');
   }
   const attemptKey = params.idempotencyKey || generateCheckoutIdempotencyKey();
@@ -2247,19 +2248,7 @@ export async function createClientOrderAtomic(params: {
         throw new CheckoutValidationError('INVALID_PROFILE', 'Profil client absent ou incohérent.');
       }
       const serverProfile = mapClientProfileDoc(clientSnap.id, profileData);
-      // Display defaults and type coercion must never authorize a redemption.
-      const stored = promoSnap?.data();
-      if (promoCode && (!stored || stored.code !== promoCode || stored.active !== true ||
-          !['fixed', 'percent'].includes(stored.discountType) ||
-          !Number.isFinite(stored.discountValue) || stored.discountValue <= 0 ||
-          !Number.isFinite(stored.minOrderAmount) || stored.minOrderAmount < 0 ||
-          (stored.currency !== 'ALL' && stored.currency !== params.saleCurrency) ||
-          !Number.isSafeInteger(stored.usedCount) || !Number.isSafeInteger(stored.maxUses) ||
-          stored.maxUses > 1000000 ||
-          ('expiresAtIso' in stored && (typeof stored.expiresAtIso !== 'string' || stored.expiresAtIso.length > 64)))) {
-        throw new CheckoutValidationError('PROMO_INVALID', 'Ce code promotionnel est indisponible.');
-      }
-      const serverPromo = promoSnap && stored ? mapPromoCodeDoc(promoSnap.id, stored) : null;
+      const serverPromo = readCheckoutPromo(promoCode, promoSnap?.data());
 
       const validated = validateServerOrderTransactionInputs({
         serverItem,
@@ -3845,6 +3834,7 @@ export async function createStripeProductCheckoutSession(
     quantity: number;
     saleCurrency: WalletCurrency;
     promoCode?: string;
+    promoQuote?: { discountMinor: number; netMinor: number };
     targetPayload?: Record<string, string>;
     giftMessage?: string;
     paymentMethodChoice?: 'card' | 'crypto';
@@ -3863,7 +3853,8 @@ export async function createStripeProductCheckoutSession(
       catalogItemId: params.catalogItemId,
       quantity: params.quantity,
       saleCurrency: params.saleCurrency,
-      promoCode: params.promoCode || undefined,
+      promoCode: params.promoCode,
+      promoQuote: params.promoQuote,
       targetPayload: params.targetPayload,
       giftMessage: params.giftMessage || undefined,
       paymentMethodChoice: params.paymentMethodChoice ?? 'card',

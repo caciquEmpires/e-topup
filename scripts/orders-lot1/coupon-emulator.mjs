@@ -2,15 +2,17 @@
 // All purchases use the real client transaction with a simulated identity.
 import assert from 'node:assert/strict';
 
-export async function checkCoupon({seed,client,input,now,currency,wallet,profile,bucket,unchanged}){
-  const code='LAST'+currency;
+export async function checkCoupon({percent,seed,client,input,now,currency,wallet,profile,bucket,unchanged}){
+  const code=(percent?'PERCENT':'LAST')+currency;
+  const discountAmount=percent?0.25:1;
+  const totalAmount=2-discountAmount;
   const ref=seed.doc('promoCodes/'+code);
-  const promo={code,active:true,currency,discountType:'fixed',discountValue:1,minOrderAmount:2,
+  const promo={code,active:true,currency,discountType:percent?'percent':'fixed',discountValue:percent?12.5:1,minOrderAmount:2,
     usedCount:0,maxUses:1,lastOrderId:'',createdAt:now,updatedAt:now};
   const keys=[input.idempotencyKey,'second'+currency];
   const ids=keys.map(key=>'ord-'+input.uid.slice(0,8)+'-'+key);
   const buy=idempotencyKey=>client.createClientOrderAtomic({...input,idempotencyKey,
-    promo:{code:code.toLowerCase()},discountAmount:1,totalAmount:1});
+    promo:{code:code.toLowerCase()},discountAmount,totalAmount});
   async function absent(id){
     for(const path of ['clientOrders/'+id,'clientLedger/'+id,'clientNotifications/notif-'+id])
       assert.equal((await seed.doc(path).get()).exists,false);
@@ -23,7 +25,13 @@ export async function checkCoupon({seed,client,input,now,currency,wallet,profile
     assert.deepEqual((await ref.get()).data(),invalid);
     await unchanged();
   }
-  console.log('PASS coupon refusals',currency);
+  if(percent){
+    await ref.set({...promo,discountValue:10});
+    await assert.rejects(buy(keys[0]),{code:'PRICE_CHANGED'});
+    assert.equal((await ref.get()).data().usedCount,0);
+    await unchanged();
+  }
+  console.log(percent?'PASS percent refusals':'PASS coupon refusals',currency);
   await ref.set(promo);
   const results=await Promise.allSettled(keys.map(buy));
   if(results.every(r=>r.status==='rejected' && r.reason.code==='permission-denied' &&
@@ -31,7 +39,7 @@ export async function checkCoupon({seed,client,input,now,currency,wallet,profile
     await unchanged();
     await absent(ids[1]);
     assert.deepEqual((await ref.get()).data(),promo);
-    console.log('BLOCKED coupon',currency,'expression limit, no changes');
+    console.log(percent?'BLOCKED percent':'BLOCKED coupon',currency,'expression limit, no changes');
     process.exitCode=2;
     return;
   }
@@ -55,12 +63,12 @@ export async function checkCoupon({seed,client,input,now,currency,wallet,profile
   assert.equal(saved.lastOrderId,winner.orderId);
   const order=await client.read('clientOrders/'+winner.orderId);
   assert.equal(order.promoCode,code);
-  assert.equal(order.discountAmount,1);
-  assert.equal(order.totalAmount,1);
+  assert.equal(order.discountAmount,discountAmount);
+  assert.equal(order.totalAmount,totalAmount);
   assert.equal(order.fulfillmentStatus,'EN_ATTENTE');
-  assert.equal((await client.read('clientLedger/'+winner.orderId)).amount,1);
+  assert.equal((await client.read('clientLedger/'+winner.orderId)).amount,totalAmount);
   assert.equal((await client.read('clientNotifications/notif-'+winner.orderId)).kind,'order');
-  assert.equal((await client.read(wallet)).balance,8);
+  assert.equal((await client.read(wallet)).balance,9-totalAmount);
   assert.equal((await client.read(profile))[bucket],101);
-  console.log('PASS last coupon race',currency);
+  console.log(percent?'PASS last percent race':'PASS last coupon race',currency);
 }

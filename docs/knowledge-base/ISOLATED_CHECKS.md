@@ -487,7 +487,7 @@ La variante réunit les essais fidélité et Stripe. Elle conserve le contrôle 
 
 Exiger sur chaque base les 185 contrôles, les 48 supplémentaires avec opérateur fictif et les 51 groupes financiers. Pour le premier achat en USD, DOP et HTG, contrôler le passage de 9 à 7, les 102 points, la notification, la livraison en attente, le reçu identique au rejeu et une seule écriture comptable. Les 68 mutations négatives en USD retirent tour à tour 59 clés obligatoires, ajoutent un champ imprévu aux cinq documents, altèrent trois fois le message cadeau et appliquent une remise sans code. Chaque refus exige une erreur de permission sans dépassement du plafond et un état inchangé.
 
-Ces preuves sur données synthétiques ne démontrent pas l’équivalence de toutes les autorisations. Avant toute décision sur les règles, compléter les contrôles des coupons en pourcentage, du parrainage qualifié et des documents historiques. Aucun résultat expérimental ne valide A4.
+Ces preuves sur données synthétiques ne démontrent pas l’équivalence de toutes les autorisations. Avant toute décision sur les règles, compléter les contrôles du parrainage qualifié et des documents historiques. Aucun résultat expérimental ne valide A4.
 
 ### SEC-02 — Confidentialité des erreurs Firestore
 
@@ -495,7 +495,7 @@ Exécuter `node --import tsx --test src/utils/firestoreErrors.test.ts`. Vérifie
 
 ### MKT-03 — Dernier coupon et concurrence
 
-Les deux commandes verify-combined exécutent aussi trois scénarios hors des 51 groupes. Pour isoler ces contrôles sur base nommée, comparer les commandes suivantes.
+Les deux commandes verify-combined exécutent aussi six scénarios hors des 51 groupes, trois par type de remise. Pour isoler ces contrôles sur base nommée, comparer les commandes suivantes.
 
 ```sh
 node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --named --combined-trial --coupons
@@ -505,3 +505,9 @@ node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --named --coupons
 Dans chaque devise, refuser huit documents invalides, expirés ou épuisés avant écriture. Sur un coupon à usage unique et remise fixe, lancer deux commandes distinctes. Exiger une seule commande payée, un solde de 8 après un débit de 1, une notification, 101 points et un compteur de 1 rattaché à la commande gagnante. Une écriture concurrente peut être refusée par les règles ou par le contrôle du quota du coupon. Tout dépassement de la limite d’expressions invalide cette preuve. Le rejeu gagnant conserve le reçu et la nouvelle tentative perdante doit être refusée avec PROMO_INVALID. Vérifier l’absence de commande, mouvement et notification pour le perdant.
 
 Le scénario de référence signale le code 2 si les deux achats atteignent le plafond sans mutation. Conserver le résultat séparé du score A4. Les tests de campagne couvrent aussi les identifiants incorrects avant toute lecture et les types invalides avant conversion.
+
+### MKT-04 — Remises en pourcentage et confirmation du montant
+
+Comparer les deux commandes MKT-03 en remplaçant `--coupons` par `--percent-coupons`. Dans chaque devise, passer de 12,5 % à 10 % après confirmation et vérifier PRICE_CHANGED sans débit. Restaurer 12,5 % sur 2 unités. Exiger une remise de 0,25, un débit de 1,75, un solde de 7,25 et un seul coupon consommé malgré deux commandes concurrentes. Vérifier la reprise du reçu et le refus de la commande perdante. La variante expérimentale reste distincte des règles du dépôt.
+
+Sur doubles HTTP et REST, exécuter `stripeTopup.test.ts` et `stripe-version.test.ts` avec les transports isolés. Un code mal formé, introuvable ou incohérent ne doit pas créer de session. Le client connecté transmet dans promoQuote la remise et le montant net en centièmes. Seul le serveur calcule le prix. Toute divergence avec cette confirmation entraîne un refus 409 avant création de session. Un produit à 10 USD avec coupon de 10 % doit donner 9 USD nets avant frais dans la réponse simulée. Les clients historiques qui omettent promoQuote restent compatibles, sans comparaison du montant affiché. Les contrôles ne prouvent ni le paiement réel ni la consommation du coupon à la clôture Stripe.

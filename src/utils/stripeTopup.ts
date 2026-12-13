@@ -615,7 +615,7 @@ export function computeStripeProductQuote(params: {
   let discountAmount = 0;
   if (params.promo) {
     const check = validateAndComputePromo(subtotal, params.promo, saleCurrency);
-    if (!check.valid) {
+    if (!check.valid || !Number.isFinite(check.discountAmount) || check.discountAmount <= 0) {
       throw new StripeTopupValidationError(
         'Ce code promo n’est pas applicable à cette commande.',
         400,

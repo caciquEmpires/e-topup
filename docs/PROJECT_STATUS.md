@@ -93,3 +93,5 @@ Le 13 décembre 2026, O-13 aligne la confirmation du paiement sur le statut enre
 Le 13 décembre 2026, les 51 groupes financiers et 68 refus de mutations passent sur les bases locale par défaut et nommée avec une variante expérimentale unique. Les règles du dépôt restent inchangées. O-07 et A4 demeurent ouverts. SEC-02 protège les messages du gestionnaire Firestore partagé.
 
 Le 13 décembre 2026, MKT-03 refuse les coupons incohérents avant le débit. Dernière utilisation concurrente vérifiée avec la variante expérimentale en USD, DOP et HTG sur les deux bases locales. Le scénario positif reste bloqué sous règles de référence.
+
+Le 13 décembre 2026, MKT-04 unifie la lecture des coupons de la boutique, du portefeuille et du paiement direct. Une offre introuvable ou un montant différent de la confirmation interrompt le paiement direct avant la création de session. Le parcours client historique sans confirmation chiffrée reste compatible.

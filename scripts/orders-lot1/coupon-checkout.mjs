@@ -1,3 +1,4 @@
+import { checkoutPromoCode, readCheckoutPromo } from '../../src/utils/checkoutPromo.ts';
 import {DEFAULT_STORE_SETTINGS} from '../../src/data/clientDefaults.ts';
 // Exercise the historical wallet transaction without importing a Firebase client.
 import assert from 'node:assert/strict';
@@ -69,7 +70,7 @@ export async function couponCheckout(promo,quote){
     DEFAULT_STORE_SETTINGS,db:{},doc:(_,name,key)=>name+'/'+key,runTransaction,buildDeterministicOrderId,
     validateServerOrderTransactionInputs,CheckoutValidationError,evaluateReferralBonusEligibility,
     getClientLoyaltyPointsByCurrency,matchesStoredTarget,TargetError,validateTarget,serverTimestamp:()=>1,
-    mapPromoCodeDoc:load('function mapPromoCodeDoc(',{tsToIso:()=>''}),
+    checkoutPromoCode,readCheckoutPromo,
     mapPublicCatalogDoc:(_,data)=>data,mapStoreSettingsDoc:data=>data,mapClientProfileDoc:(_,data)=>data,
     clamp:load('function clamp(',{}),sanitizeId:x=>x,recordFirestoreError:noop,
     recordFirestoreRead:noop,recordFirestoreWrite:noop,isFirestoreQuotaError:()=>false,

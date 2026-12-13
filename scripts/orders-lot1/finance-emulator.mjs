@@ -29,11 +29,12 @@ const databaseId=named?'etopup-fixtures':'(default)';
 const authDelivery=named && mode==='--auth-delivery';
 const guarded=mode==='--stripe-guard-trial';
 const stripeExperiment=guarded || mode==='--stripe-trial';
-const coupons=mode==='--coupons';
+const percent=mode==='--percent-coupons';
+const coupons=percent || mode==='--coupons';
 const checkout=coupons || mode==='--checkout' || mode==='--checkout-trial';
 const profiles=mode==='--profiles' || mode==='--profiles-trial';
 assert.ok(authDelivery || stripeExperiment || checkout || profiles || mode===undefined || mode==='--loyalty' || mode==='--loyalty-trial');
-if(combined)assert.ok([undefined,'--checkout','--coupons','--profiles','--loyalty'].includes(mode));
+if(combined)assert.ok([undefined,'--checkout','--coupons','--percent-coupons','--profiles','--loyalty'].includes(mode));
 const originalAccess=!!mode && !stripeExperiment;
 const trial=(combined && originalAccess) || mode==='--checkout-trial' || mode==='--loyalty-trial' || mode==='--profiles-trial';
 let limits=0;
@@ -184,7 +185,7 @@ try{
         await denied(other.createClientOrderAtomic(input));
         if(coupons){
           const {checkCoupon}=await import('./coupon-emulator.mjs');
-          await checkCoupon({seed,client,input,now,currency,wallet,profile,bucket,unchanged});
+          await checkCoupon({percent,seed,client,input,now,currency,wallet,profile,bucket,unchanged});
           continue;
         }
         const originalProfile=(await seed.doc(profile).get()).data();
