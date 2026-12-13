@@ -373,3 +373,15 @@ node -r ./scripts/orders-lot1/loopback-only.cjs -r ./scripts/orders-lot1/http-me
 Réutiliser la même clé valide pour le portefeuille et, séparément, pour une commande produit. Une session ouverte et impayée, conforme au devis et au propriétaire, rend la même référence avec une nouvelle preuve de retour. Vérifier le refus 409 si le montant, le destinataire ou les métadonnées divergent, ainsi que pour une session terminée. Une lecture impossible doit donner 503 sans nouvelle session. En cas de conflit de création, la réponse ne doit jamais présenter comme enregistrée une session dont l’écriture a échoué.
 
 Avec --audit, la recette Stripe vérifie aussi dans chaque devise la recherche REST limitée à un résultat avec propriétaire et bornes identiques sur le nom du document. Tester document présent, absent et accès refusé. Ne pas extrapoler à la base nommée ni au parcours invité. Les formulaires connectés conservent en mémoire une clé par demande en attente. Tester la réutilisation après erreur et le renouvellement après redirection, changement de compte ou de contenu. Le rechargement de page efface cette mémoire. Deux demandes simultanées avant enregistrement dépendent aussi de l’idempotence du prestataire, non exercée ici.
+
+### STR-08 — concordance du paiement et destinataire
+
+Depuis la racine, sous Node 22, exécuter les doubles locaux et les tests de sérialisation.
+
+```sh
+node -r ./scripts/orders-lot1/loopback-only.cjs -r ./scripts/orders-lot1/http-memory.cjs --import tsx --test src/utils/stripeTopup.test.ts scripts/orders-lot1/checkout-evidence.test.ts
+```
+
+Comparer la session et la transaction avant le passage à VERIFIE_STRIPE. Huit écarts portefeuille et huit écarts produit doivent donner HTTP 409 sans modification du document préchargé. Une session ancienne dont les métadonnées requises manquent doit rester en revue manuelle. Ne pas compléter une preuve absente par une valeur par défaut.
+
+Pour les produits, contrôler le schéma du catalogue, les choix autorisés, les champs obligatoires et la longueur après encodage JSON. Vérifier les limites 400 et 401 caractères avec échappement. Le serveur refuse les données trop longues avant toute création de session, sur les deux parcours. Avant une livraison automatique simulée, tester une destination incomplète, absente, invalide ou incompatible avec le catalogue. Le double fournisseur doit rester à zéro appel dans les quatre cas. Conserver les tests positifs, dont la validation manuelle en simulation.

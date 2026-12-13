@@ -69,3 +69,5 @@ Le 12 décembre 2026, les décisions manuelles Stripe contrôlent la référence
 Le 13 décembre 2026, les six commandes produit réussissent sur une variante locale de la mise à jour Stripe. Le contrôle des champs interdits reste non concluant. Le routeur signale la limite Firestore sans relance. STR-05 reste bloqué avec les règles de référence et A4 reste ouvert.
 
 Le 13 décembre 2026, le serveur Starter contrôle la reprise des paiements connectés par clé, propriétaire, devis et session. Les contrôles HTTP utilisent des doubles et la lecture REST est vérifiée sur émulateur local. Les blocages financiers A4 subsistent.
+
+Le 13 décembre 2026, STR-08 contrôle les métadonnées de paiement et évite la troncature du destinataire produit. Les refus et parcours positifs sont vérifiés sur doubles. Les anciennes sessions avec preuves insuffisantes restent à examiner manuellement. A4 demeure ouvert.

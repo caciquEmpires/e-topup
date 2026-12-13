@@ -1,9 +1,9 @@
+import { checkoutTarget, matchesCheckoutEvidence, validStoredTarget } from './checkoutEvidence.ts';
 import { resumeCheckout } from './checkoutReplay.ts';
 import { issueCheckoutReturn, readCheckoutReturn } from './checkoutReturn.ts';
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import Stripe from 'stripe';
 import type {
-  PublicCatalogItem,
   StripeAdminOverview,
   StripeAdminTxStatus,
   StripeCheckoutMethodChoice,
@@ -125,34 +125,6 @@ function sanitizePaymentMethodChoice(raw: unknown): StripeCheckoutMethodChoice {
   return raw === 'crypto' ? 'crypto' : 'card';
 }
 
-function sanitizeTargetPayloadInput(
-  raw: unknown,
-  item: PublicCatalogItem
-): { targetPayload?: Record<string, string>; targetPayloadJson: string } {
-  let cleanObj: Record<string, string> | undefined;
-  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-    const clean: Record<string, string> = {};
-    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-      if (typeof v === 'string' && v.trim()) {
-        clean[k.trim().slice(0, 48)] = v.trim().slice(0, 160);
-      }
-    }
-    if (Object.keys(clean).length > 0) {
-      cleanObj = clean;
-    }
-  }
-  if (item.requiresTarget && (!cleanObj || Object.keys(cleanObj).length === 0)) {
-    throw new StripeTopupValidationError(
-      'Veuillez renseigner les informations du compte ou joueur cible pour ce produit.',
-      400,
-      'missing_target_payload'
-    );
-  }
-  return {
-    targetPayload: cleanObj,
-    targetPayloadJson: cleanObj ? JSON.stringify(cleanObj).slice(0, 480) : '',
-  };
-}
 
 function isStripeUnsupportedCryptoError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
@@ -238,6 +210,7 @@ function reconstructTxFromStripeSession(
     return null;
   }
 
+  if (meta.etpTarget && meta.etpTarget.length > 500) return null;
   const flow = rawFlow as StripeTransactionFlow;
   const quantity = meta.etpQty === undefined ? undefined : Number(meta.etpQty);
   if (quantity !== undefined && (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 500)) {
@@ -303,7 +276,7 @@ function reconstructTxFromStripeSession(
       ...(meta.etpUnitP ? { unitPrice: Math.max(0, Number(meta.etpUnitP) || 0) } : {}),
       ...(meta.etpPromo ? { promoCode: meta.etpPromo.slice(0, 40) } : {}),
       ...(meta.etpDisc ? { discountAmount: Math.max(0, Number(meta.etpDisc) || 0) } : {}),
-      ...(meta.etpTarget ? { targetPayloadJson: meta.etpTarget.slice(0, 500) } : {}),
+      ...(meta.etpTarget ? { targetPayloadJson: meta.etpTarget } : {}),
       ...(meta.etpGiftMsg ? { giftMessage: meta.etpGiftMsg.slice(0, 140) } : {}),
       requestedCurrency: cur,
       requestedAmount: reqAmt,
@@ -1182,7 +1155,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           return;
         }
 
-        const { targetPayloadJson } = sanitizeTargetPayloadInput(body.targetPayload, item);
+        const { targetPayloadJson } = checkoutTarget(body.targetPayload, item);
         const quote = computeStripeProductQuote({
           item,
           quantity,
@@ -1229,7 +1202,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           etpUnitP: String(quote.unitPrice),
           ...(quote.promoCode ? { etpPromo: quote.promoCode.slice(0, 40) } : {}),
           ...(quote.discountAmount > 0 ? { etpDisc: String(quote.discountAmount) } : {}),
-          ...(targetPayloadJson ? { etpTarget: targetPayloadJson.slice(0, 480) } : {}),
+          ...(targetPayloadJson ? { etpTarget: targetPayloadJson } : {}),
           ...(giftMessage ? { etpGiftMsg: giftMessage.slice(0, 140) } : {}),
           etpCustEmail: email.slice(0, 254),
           etpCustName: clientName.slice(0, 120),
@@ -1434,7 +1407,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
         return;
       }
 
-      const { targetPayloadJson } = sanitizeTargetPayloadInput(body.targetPayload, item);
+      const { targetPayloadJson } = checkoutTarget(body.targetPayload, item);
       const quote = computeStripeProductQuote({
         item,
         quantity,
@@ -1475,7 +1448,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
         etpHexzId: quote.hexzProductId.slice(0, 128),
         etpQty: String(quote.quantity),
         etpUnitP: String(quote.unitPrice),
-        ...(targetPayloadJson ? { etpTarget: targetPayloadJson.slice(0, 480) } : {}),
+        ...(targetPayloadJson ? { etpTarget: targetPayloadJson } : {}),
         ...(giftMessage ? { etpGiftMsg: giftMessage.slice(0, 140) } : {}),
         etpCustEmail: guestEmail,
         etpCustName: guestName,
@@ -1927,6 +1900,11 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           return;
         }
 
+        if (!matchesCheckoutEvidence(tx, session)) {
+          res.status(409).json({error:'Les détails du paiement ne correspondent pas à la transaction.'});
+          return;
+        }
+
         const evalRes = evaluateStripeSessionForAdmin({
           session,
           expectedTotalChargeUsd: tx.totalChargeUsd,
@@ -2110,6 +2088,11 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           return;
         }
 
+        // The order document must preserve the entire destination, including on manual fulfillment.
+        if (!validStoredTarget(tx.targetPayloadJson)) {
+          res.status(409).json({error:'Vérifiez le destinataire avant la livraison.'});
+          return;
+        }
         // LIVE product checkout (client_product or guest_product)
         const orderId = `stord-${tx.id}`.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 120);
         const receiptNumber = tx.internalRef || `ETP-STR-${tx.id.slice(-6).toUpperCase()}`;
@@ -2132,12 +2115,12 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           tx.hexzProductId
         ) {
           let targetPayload: Record<string, string> | undefined;
-          if (tx.targetPayloadJson) {
-            try {
-              targetPayload = JSON.parse(tx.targetPayloadJson) as Record<string, string>;
-            } catch {
-              targetPayload = undefined;
-            }
+          try {
+            if (!catItem || catItem.hexzProductId !== tx.hexzProductId) throw new Error();
+            targetPayload = checkoutTarget(tx.targetPayloadJson ? JSON.parse(tx.targetPayloadJson) : undefined, catItem).targetPayload;
+          } catch {
+            res.status(409).json({error:'Vérifiez le produit et le destinataire avant la livraison.'});
+            return;
           }
           hexzResult = await deps.triggerLiveHexzOrder({
             orderId,

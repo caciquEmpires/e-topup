@@ -679,7 +679,7 @@ export class StarterTierFirestoreStripeStore implements StripeCheckoutStore {
       hexzReferenceCode: (hexzReferenceCode || '').slice(0, 128),
       giftCardCode: (deliveredCodes || []).join(' · ').slice(0, 400),
       deliveredCodes: (deliveredCodes || []).slice(0, 50),
-      targetPayloadJson: (tx.targetPayloadJson || '').slice(0, 400),
+      targetPayloadJson: tx.targetPayloadJson || '',
       giftMessage: (tx.giftMessage || '').slice(0, 140),
       fulfillmentError: (fulfillmentError || '').slice(0, 300),
       loyaltyPointsEarned: 0,

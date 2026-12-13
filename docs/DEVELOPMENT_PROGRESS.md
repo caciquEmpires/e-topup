@@ -322,3 +322,9 @@ Départ GitHub develop `b9ba00c8fb9a6e637de7ff2fc9a0e61752558994`, copie propre 
 Départ GitHub develop `17c99e29c7a1e2c1d7f369df77c961c603e13eb0`, copie propre et main ancêtre. STR-07 lie la reprise portefeuille et produit au propriétaire, au devis et à la session ouverte. Conservation temporaire de la clé sur erreur dans les formulaires connectés. Contrôles sur doubles HTTP et vérification de la lecture REST sur émulateur en USD, DOP et HTG. Le rechargement du navigateur, la base nommée et les appels simultanés au prestataire restent hors preuve.
 
 `node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit` sur les sources modifiées, empreinte SHA-256 `80ab916e663e69b01fb31af48b29471272cec98748ad2704e27449dfb44c5587`. TypeScript, lint, 206 tests, 185 contrôles originaux et 48 supplémentaires avec opérateur fictif réussis. Build Vite/PWA réussi séparément. Audit financier de référence, 24 groupes réussis et 24 bloqués (code 2). A4 en cours, 23/24.
+
+### 13 décembre 2026 — A4, concordance des preuves et destination
+
+Départ GitHub develop `e6888474511800a2f54b5be3e5577a57f5b98751`, copie propre et main ancêtre. STR-08 vérifié sur doubles. Seize divergences de session refusées sans changement de transaction, quatre destinations invalides bloquées avant livraison et contrôle de la longueur JSON à 400 et 401 caractères. Aucun appel réel.
+
+`node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit` sur les sources modifiées, empreinte SHA-256 `ca3cbbb2aa7b24dfc2b30e0fe5c7e29a67596c674536de0f0bf0be8b2dcd81c9`. TypeScript, lint, 208 tests, 185 contrôles originaux et 48 supplémentaires avec opérateur fictif réussis. Build Vite/PWA réussi séparément. Audit financier de référence, 24 groupes réussis et 24 bloqués (code 2). A4 en cours, 23/24.

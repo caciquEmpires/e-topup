@@ -1308,6 +1308,16 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
     assert.equal(sessionCounter,0);
     assert.equal(txStore.transactions.size,0);
 
+    for (const path of ['guest/checkout-session','product-checkout-session']) {
+      const invalid = await fetch(baseUrl+'/api/stripe/'+path, {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({guestEmail:'demo@example.test',catalogItemId:'ff-520',quantity:1,
+          saleCurrency:'USD',paymentMethodChoice:'card',targetPayload:{playerId:'1'.repeat(161)}}),
+      });
+      assert.equal(invalid.status,400);
+      assert.equal((await invalid.json() as {code:string}).code,'invalid_target_payload');
+      assert.equal(sessionCounter,0);
+    }
     // 1. Guest checkout validates email & targetPayload before creating Stripe session
     const badGuestRes = await fetch(`${baseUrl}/api/stripe/guest/checkout-session`, {
       method: 'POST',
@@ -1547,6 +1557,26 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
     assert.equal(txStore.liveOrders.length, 0);
 
     // Verify & Approve TEST wallet topup -> strictly simulated (NO real wallet credit)
+    const checkMismatch = async (txId:string, sessionId:string, changes:Record<string,unknown>[]) => {
+      const original = sessionsById.get(sessionId)!;
+      const before = structuredClone(txStore.transactions.get(txId));
+      for (const patch of changes) {
+        const metadata = {...(original.metadata as Record<string,string>), ...patch};
+        sessionsById.set(sessionId,{...original,metadata});
+        const refusal = await fetch(baseUrl+'/api/admin/stripe/verify-session',{
+          method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({txId}),
+        });
+        assert.equal(refusal.status,409);
+        assert.deepEqual(txStore.transactions.get(txId),before);
+        assert.equal(hexzCalls,0);
+        assert.equal(txStore.liveWalletCredits.length,0);
+      }
+      sessionsById.set(sessionId,original);
+    };
+    await checkMismatch(topupJson.txId,topupJson.sessionId,[
+      {etpUid:'different'},{etpFlow:'guest_product'},{etpCur:'USD'},{etpReqAmt:'2000'},
+      {etpReqAmt:undefined},{etpTotUsd:'0'},{etpMethod:'crypto'},{etpRef:'different'},
+    ]);
     const verifyTopupTest = await fetch(`${baseUrl}/api/admin/stripe/verify-session`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1652,6 +1682,10 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
       payment_status: 'paid',
     });
 
+    await checkMismatch(liveProdJson.txId,liveProdJson.sessionId,[
+      {etpCatId:'another'},{etpTarget:'{}'},{etpHexzId:'another'},{etpQty:'1.5'},
+      {etpUnitP:'1'},{etpDisc:'1'},{etpPromo:'different'},{etpGiftMsg:'different'},
+    ]);
     await fetch(`${baseUrl}/api/admin/stripe/verify-session`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1690,6 +1724,13 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
     assert.equal(hexzCalls,0);
     assert.equal(txStore.liveOrders.length,0);
 
+    for(const targetPayloadJson of ['{"playerId":', '{"wrong":"demo"}', '', 'null']) {
+      txStore.transactions.set(liveProdJson.txId,{...initialTx,targetPayloadJson});
+      assert.equal((await decision('approve',liveProdJson.txId)).status,409);
+      assert.equal(hexzCalls,0);
+      assert.equal(txStore.liveOrders.length,0);
+    }
+    txStore.transactions.set(liveProdJson.txId,initialTx);
     const approveLiveRes = await fetch(`${baseUrl}/api/admin/stripe/approve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
