@@ -95,3 +95,5 @@ Le 13 décembre 2026, les 51 groupes financiers et 68 refus de mutations passent
 Le 13 décembre 2026, MKT-03 refuse les coupons incohérents avant le débit. Dernière utilisation concurrente vérifiée avec la variante expérimentale en USD, DOP et HTG sur les deux bases locales. Le scénario positif reste bloqué sous règles de référence.
 
 Le 13 décembre 2026, MKT-04 unifie la lecture des coupons de la boutique, du portefeuille et du paiement direct. Une offre introuvable ou un montant différent de la confirmation interrompt le paiement direct avant la création de session. Le parcours client historique sans confirmation chiffrée reste compatible.
+
+Le 16 décembre 2026, MKT-05 protège l’attribution du bonus et respecte un montant nul. La commande avec parrain qualifié dépasse le budget Firestore dans les trois devises, même en essai combiné. A4 reste à 27/51, 23 jalons sur 24 validés. Version candidate en attente.

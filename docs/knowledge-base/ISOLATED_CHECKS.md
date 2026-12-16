@@ -511,3 +511,15 @@ Le scénario de référence signale le code 2 si les deux achats atteignent le p
 Comparer les deux commandes MKT-03 en remplaçant `--coupons` par `--percent-coupons`. Dans chaque devise, passer de 12,5 % à 10 % après confirmation et vérifier PRICE_CHANGED sans débit. Restaurer 12,5 % sur 2 unités. Exiger une remise de 0,25, un débit de 1,75, un solde de 7,25 et un seul coupon consommé malgré deux commandes concurrentes. Vérifier la reprise du reçu et le refus de la commande perdante. La variante expérimentale reste distincte des règles du dépôt.
 
 Sur doubles HTTP et REST, exécuter `stripeTopup.test.ts` et `stripe-version.test.ts` avec les transports isolés. Un code mal formé, introuvable ou incohérent ne doit pas créer de session. Le client connecté transmet dans promoQuote la remise et le montant net en centièmes. Seul le serveur calcule le prix. Toute divergence avec cette confirmation entraîne un refus 409 avant création de session. Un produit à 10 USD avec coupon de 10 % doit donner 9 USD nets avant frais dans la réponse simulée. Les clients historiques qui omettent promoQuote restent compatibles, sans comparaison du montant affiché. Les contrôles ne prouvent ni le paiement réel ni la consommation du coupon à la clôture Stripe.
+
+### MKT-05 — commande avec parrain qualifié, hors grille A4
+
+Avec le JAR épinglé et les transports locaux uniquement, exécuter séparément sur la base jetable nommée.
+
+```sh
+node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --named --referral-checkout
+node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --named --combined-trial --referral-checkout
+node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --named --combined-trial --profiles
+```
+
+Le 16 décembre, refus de lecture du profil privé, du code divergent et de la saisie avec barre oblique vérifiés. Rattachement préchargé pour isoler la commande. Taux fictifs de 1, commande de 2, seuil de 1 et bonus de 10 points USD. Les deux premiers essais rendent 2 en USD, DOP et HTG à la limite des 1 000 expressions. Les deux profils, le portefeuille, les deux notifications, la commande et le journal restent inchangés. Crédit de 7 à 17 points et rejeu encore à prouver sur émulateur. Le troisième essai rend 0 avec 15 contrôles expérimentaux. Le rattachement seul ne prouve pas le versement. Conserver le contrôle des documents historiques avant toute décision sur les règles.

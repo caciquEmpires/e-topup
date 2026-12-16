@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import {stripTypeScriptTypes} from 'node:module';
 import {buildDeterministicOrderId,CheckoutValidationError,validateServerOrderTransactionInputs}
   from '../../src/utils/checkoutSecurity.ts';
-import {getClientLoyaltyPointsByCurrency,evaluateReferralBonusEligibility} from '../../src/utils/clientMath.ts';
+import {getClientLoyaltyPointsByCurrency,evaluateReferralBonusEligibility,referralOwner,validReferralCode} from '../../src/utils/clientMath.ts';
 import {matchesStoredTarget,TargetError,validateTarget} from '../../src/utils/checkoutTarget.ts';
 
 const source=readFileSync(new URL('../../src/services/clientFirestore.ts',import.meta.url),'utf8');
@@ -68,7 +68,7 @@ export async function couponCheckout(promo,quote){
     },
     increment:n=>(previous=0)=>previous+n,
     DEFAULT_STORE_SETTINGS,db:{},doc:(_,name,key)=>name+'/'+key,runTransaction,buildDeterministicOrderId,
-    validateServerOrderTransactionInputs,CheckoutValidationError,evaluateReferralBonusEligibility,
+    validateServerOrderTransactionInputs,CheckoutValidationError,evaluateReferralBonusEligibility,referralOwner,validReferralCode,
     getClientLoyaltyPointsByCurrency,matchesStoredTarget,TargetError,validateTarget,serverTimestamp:()=>1,
     checkoutPromoCode,readCheckoutPromo,
     mapPublicCatalogDoc:(_,data)=>data,mapStoreSettingsDoc:data=>data,mapClientProfileDoc:(_,data)=>data,

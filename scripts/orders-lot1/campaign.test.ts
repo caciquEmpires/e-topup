@@ -290,7 +290,7 @@ test('referral uses only the public mapping and credits once on concurrent check
     const quote=await (await f.send()).json();
     const {rows,buy,reads}=await couponCheckout(f.store.get(f.sale).promo,quote);
     Object.assign(rows.get('clients/demo'),{referredByUid:'CODE',createdAtIso:new Date().toISOString()});
-    rows.set('referralCodes/CODE',{ownerUid:'sponsor'});
+    rows.set('referralCodes/CODE',{code:'CODE',ownerUid:'sponsor'});
     rows.set('clients/sponsor',{loyaltyPointsUsd:7});
     const [order]=await Promise.all([buy('same'),buy('same')]);
     assert.ok(reads.includes('referralCodes/CODE'));
@@ -302,13 +302,48 @@ test('referral uses only the public mapping and credits once on concurrent check
   } finally {f.close();}
 });
 
+test('invalid referral mappings cannot redirect credit or consume the reward',async()=>{
+  const f=await fixture();
+  try {
+    const quote=await (await f.send()).json();
+    for(const mapping of [undefined,{ownerUid:'sponsor'},{code:'OTHER',ownerUid:'sponsor'},
+      ...['demo',' sponsor ',['sponsor'],'bad/path','x'.repeat(129)].map(ownerUid=>({code:'CODE',ownerUid}))]){
+      const {rows,buy}=await couponCheckout(f.store.get(f.sale).promo,quote);
+      Object.assign(rows.get('clients/demo'),{referredByUid:'CODE',createdAtIso:new Date().toISOString()});
+      if(mapping)rows.set('referralCodes/CODE',mapping);
+      rows.set('clients/sponsor',{loyaltyPointsUsd:7});
+      const order=await buy('invalid');
+      assert.deepEqual(rows.get('clients/sponsor'),{loyaltyPointsUsd:7});
+      assert.equal(rows.get('clients/demo').referralRewarded,false);
+      assert.equal(rows.has('clientNotifications/notif-ref-'+order.orderId),false);
+      assert.equal(rows.get('clientWallets/demo_USD').balance,38.75);
+    }
+  } finally {f.close();}
+});
+
+test('an explicit zero bonus never falls back to ten points or consumes the referral',async()=>{
+  const f=await fixture();
+  try {
+    const quote=await (await f.send()).json();
+    const {rows,buy,reads}=await couponCheckout(f.store.get(f.sale).promo,quote);
+    Object.assign(rows.get('clients/demo'),{referredByUid:'CODE',createdAtIso:new Date().toISOString()});
+    rows.get('storeSettings/public').referralBonusUsd=0;
+    rows.set('referralCodes/CODE',{code:'CODE',ownerUid:'sponsor'});
+    const order=await buy('zero');
+    assert.equal(reads.includes('referralCodes/CODE'),false);
+    assert.equal(rows.get('clients/demo').referralRewarded,false);
+    assert.equal(rows.has('clientNotifications/notif-ref-'+order.orderId),false);
+    assert.equal(rows.get('clientWallets/demo_USD').balance,38.75);
+  } finally {f.close();}
+});
+
 test('missing sponsor rolls back the purchase and below-threshold orders skip the lookup',async()=>{
   const f=await fixture();
   try {
     const quote=await (await f.send()).json();
     const {rows,buy,reads}=await couponCheckout(f.store.get(f.sale).promo,quote);
     Object.assign(rows.get('clients/demo'),{referredByUid:'CODE',createdAtIso:new Date().toISOString()});
-    rows.set('referralCodes/CODE',{ownerUid:'missing'});
+    rows.set('referralCodes/CODE',{code:'CODE',ownerUid:'missing'});
     const before=structuredClone(rows);
     await assert.rejects(buy('missing'),/Missing target/);
     assert.deepEqual(rows,before);

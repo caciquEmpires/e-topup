@@ -41,6 +41,8 @@ import {
   computeLoyaltyPointsEarned,
   computeRetailPricesFromUsdCost,
   evaluateReferralBonusEligibility,
+  referralOwner,
+  validReferralCode,
   generateReferralCode,
   getClientLoyaltyPointsByCurrency,
   getDeviceSessionMetadata,
@@ -2000,16 +2002,18 @@ export async function claimReferralCodeForClient(
   uid: string,
   referralCodeInput: string
 ): Promise<void> {
-  const code = clamp(referralCodeInput.toUpperCase(), 32).replace(/[^A-Z0-9_-]/g, '');
-  if (!code || code.length < 4) {
+  const raw = referralCodeInput.trim();
+  if (!validReferralCode(raw)) {
     throw new Error('Code de parrainage invalide.');
   }
+  const code = raw.toUpperCase();
   const refSnap = await getDoc(doc(db, 'referralCodes', code));
   if (!refSnap.exists()) {
     throw new Error('Code de parrainage introuvable. Vérifiez que votre parrain a activé son compte.');
   }
-  const ownerUid = String(refSnap.data()?.ownerUid ?? '');
-  if (!ownerUid || ownerUid === uid) {
+  const ownerUid = referralOwner(code, refSnap.data());
+  if (!ownerUid) throw new Error('Code de parrainage invalide.');
+  if (ownerUid === uid) {
     throw new Error('Vous ne pouvez pas utiliser votre propre code de parrainage.');
   }
   const path = `clients/${uid}`;
@@ -2287,13 +2291,11 @@ export async function createClientOrderAtomic(params: {
       // The buyer can read the referral code, never the sponsor's private profile.
       // The atomic update below requires an existing sponsor and uses increment.
       let qualifiedSponsorUid = '';
-      if (referralEval.eligible && referralEval.bonusUsdPoints > 0) {
+      if (referralEval.eligible && referralEval.bonusUsdPoints > 0 && validReferralCode(serverProfile.referredByUid)) {
         const refDoc = await tx.get(doc(db, 'referralCodes', serverProfile.referredByUid));
         totalReads += 1;
-        const ownerUid = refDoc.data()?.ownerUid;
-        if (typeof ownerUid === 'string' && ownerUid.trim() && ownerUid.trim() !== params.uid) {
-          qualifiedSponsorUid = ownerUid.trim();
-        }
+        const ownerUid = referralOwner(serverProfile.referredByUid, refDoc.data());
+        if (ownerUid && ownerUid !== params.uid) qualifiedSponsorUid = ownerUid;
       }
 
       const productId = clamp(liveItem.hexzProductId, 128);
@@ -2391,7 +2393,7 @@ export async function createClientOrderAtomic(params: {
           lastReferralOrderId: orderId,
           updatedAt: serverTimestamp(),
         });
-        const minUsdLabel = serverSettings.referralMinOrderUsd || 10;
+        const minUsdLabel = serverSettings.referralMinOrderUsd ?? 10;
         const winDaysLabel = serverSettings.referralWindowDays || 7;
         tx.set(doc(db, 'clientNotifications', sanitizeId(`notif-ref-${orderId}`)), {
           ownerUid: qualifiedSponsorUid,

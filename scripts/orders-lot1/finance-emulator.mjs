@@ -31,10 +31,11 @@ const guarded=mode==='--stripe-guard-trial';
 const stripeExperiment=guarded || mode==='--stripe-trial';
 const percent=mode==='--percent-coupons';
 const coupons=percent || mode==='--coupons';
-const checkout=coupons || mode==='--checkout' || mode==='--checkout-trial';
+const referrals=mode==='--referral-checkout';
+const checkout=referrals || coupons || mode==='--checkout' || mode==='--checkout-trial';
 const profiles=mode==='--profiles' || mode==='--profiles-trial';
 assert.ok(authDelivery || stripeExperiment || checkout || profiles || mode===undefined || mode==='--loyalty' || mode==='--loyalty-trial');
-if(combined)assert.ok([undefined,'--checkout','--coupons','--percent-coupons','--profiles','--loyalty'].includes(mode));
+if(combined)assert.ok([undefined,'--checkout','--referral-checkout','--coupons','--percent-coupons','--profiles','--loyalty'].includes(mode));
 const originalAccess=!!mode && !stripeExperiment;
 const trial=(combined && originalAccess) || mode==='--checkout-trial' || mode==='--loyalty-trial' || mode==='--profiles-trial';
 let limits=0;
@@ -183,6 +184,11 @@ try{
           assert.deepEqual(await client.read(profile),before);
         };
         await denied(other.createClientOrderAtomic(input));
+        if(referrals){
+          const {checkReferral}=await import('./referral-emulator.mjs');
+          await checkReferral({seed,client,input,now,currency,wallet,profile,id,denied});
+          continue;
+        }
         if(coupons){
           const {checkCoupon}=await import('./coupon-emulator.mjs');
           await checkCoupon({percent,seed,client,input,now,currency,wallet,profile,bucket,unchanged});
@@ -265,7 +271,7 @@ try{
           return true;
         };
         const code='SPONSOR'+currency;
-        await seed.doc('referralCodes/'+code).create({ownerUid:'sponsor'+currency,createdAt:now});
+        await seed.doc('referralCodes/'+code).create({code,ownerUid:'sponsor'+currency,createdAt:now});
         await seed.doc('clients/sponsor'+currency).create({uid:'sponsor'+currency,loyaltyPointsUsd:7});
         assert.equal((await client.read('referralCodes/'+code)).ownerUid,'sponsor'+currency);
         await denied(client.read('clients/sponsor'+currency));
@@ -273,7 +279,7 @@ try{
         const linked=await checkUpdate('referral',()=>client.claimReferralCodeForClient(uid,code.toLowerCase()));
         if(linked){
           assert.equal((await client.read(profile)).referredByUid,code);
-          await seed.doc('referralCodes/SECOND'+currency).create({ownerUid:'second',createdAt:now});
+          await seed.doc('referralCodes/SECOND'+currency).create({code:'SECOND'+currency,ownerUid:'second',createdAt:now});
           await denied(client.claimReferralCodeForClient(uid,'SECOND'+currency));
           console.log('PASS referral link and refusal to replace',currency);
         }
