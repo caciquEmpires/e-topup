@@ -1,3 +1,4 @@
+import {Timestamp} from 'firebase/firestore';
 import { checkoutPromoCode, readCheckoutPromo } from '../../src/utils/checkoutPromo.ts';
 import {DEFAULT_STORE_SETTINGS} from '../../src/data/clientDefaults.ts';
 // Exercise the historical wallet transaction without importing a Firebase client.
@@ -38,7 +39,11 @@ export async function couponCheckout(promo,quote){
           assert.equal(writing,false);
           assert.ok(!key.startsWith('clients/') || key==='clients/demo','Private client read');
           reads.push(key);
-          return {id:key.split('/')[1],exists:()=>draft.has(key),data:()=>draft.get(key)};
+          const row=draft.get(key);
+          // Structured cloning preserves Dates but drops SDK Timestamp methods.
+          const snapshot=key==='clients/demo' && row?.createdAt instanceof Date
+            ? {...row,createdAt:Timestamp.fromDate(row.createdAt)} : row;
+          return {id:key.split('/')[1],exists:()=>draft.has(key),data:()=>snapshot};
         },
         set(key,data){writing=true;assert.ok(!draft.has(key));draft.set(key,data);},
         update(key,data){
@@ -67,7 +72,7 @@ export async function couponCheckout(promo,quote){
       return {empty:rows.get(name+'/'+key[2])?.ownerUid!==owner[2]};
     },
     increment:n=>(previous=0)=>previous+n,
-    DEFAULT_STORE_SETTINGS,db:{},doc:(_,name,key)=>name+'/'+key,runTransaction,buildDeterministicOrderId,
+    Timestamp,DEFAULT_STORE_SETTINGS,db:{},doc:(_,name,key)=>name+'/'+key,runTransaction,buildDeterministicOrderId,
     validateServerOrderTransactionInputs,CheckoutValidationError,evaluateReferralBonusEligibility,referralOwner,validReferralCode,
     getClientLoyaltyPointsByCurrency,matchesStoredTarget,TargetError,validateTarget,serverTimestamp:()=>1,
     checkoutPromoCode,readCheckoutPromo,

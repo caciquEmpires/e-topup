@@ -15,8 +15,9 @@ const require=createRequire(import.meta.url);
 const proto=require('../../node_modules/@google-cloud/firestore/build/protos/firestore_v1_proto_api.js').google.firestore.v1;
 
 const [java,jar,mode]=process.argv.slice(2);
-const combined=mode==='--combined-trial' || mode==='--combined-operator-trial';
-const guardedOperator=mode==='--combined-operator-trial' || mode==='--stripe-guard-operator-trial';
+const referral=mode==='--referral-trial' || mode==='--referral-operator-trial';
+const combined=referral || mode==='--combined-trial' || mode==='--combined-operator-trial';
+const guardedOperator=mode==='--referral-operator-trial' || mode==='--combined-operator-trial' || mode==='--stripe-guard-operator-trial';
 const guarded=mode==='--stripe-guard-trial' || guardedOperator;
 const trial=combined || mode==='--loyalty-trial' || guarded;
 assert.ok(mode===undefined || mode==='--synthetic-operator' || trial);
@@ -273,7 +274,8 @@ const tempRules=join(dir,'firestore.rules');
 try {
   if(trial || operator){
     let local=readFileSync('firestore.rules','utf8');
-    if(combined)local=(await import('./loyalty-trial.mjs')).combinedTrial(local);
+    if(referral)local=(await import('./loyalty-trial.mjs')).referralTrial(local);
+    else if(combined)local=(await import('./loyalty-trial.mjs')).combinedTrial(local);
     if(operator){
       const simulated=local.replace(/function isAdmin\(\) \{[^}]+\}/,block=>
         block.replace(/'[^'\s]+@[^'\s]+'/g,"'demoOperator@example.test'"));

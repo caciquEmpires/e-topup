@@ -289,7 +289,7 @@ test('referral uses only the public mapping and credits once on concurrent check
   try {
     const quote=await (await f.send()).json();
     const {rows,buy,reads}=await couponCheckout(f.store.get(f.sale).promo,quote);
-    Object.assign(rows.get('clients/demo'),{referredByUid:'CODE',createdAtIso:new Date().toISOString()});
+    Object.assign(rows.get('clients/demo'),{referredByUid:'CODE',createdAt:new Date()});
     rows.set('referralCodes/CODE',{code:'CODE',ownerUid:'sponsor'});
     rows.set('clients/sponsor',{loyaltyPointsUsd:7});
     const [order]=await Promise.all([buy('same'),buy('same')]);
@@ -302,6 +302,27 @@ test('referral uses only the public mapping and credits once on concurrent check
   } finally {f.close();}
 });
 
+test('display defaults never qualify incomplete legacy referrals for a bonus',async()=>{
+  const f=await fixture();
+  try {
+    const quote=await (await f.send()).json();
+    for(const change of [{createdAt:undefined},{createdAt:null},{createdAt:new Date().toISOString()},
+      {createdAt:new Date(0)},{createdAt:new Date(Date.now()+86400000)},
+      {referralRewarded:undefined},{referralRewarded:0},{referralRewarded:null},{referredByUid:['CODE']}]){
+      const {rows,buy,reads}=await couponCheckout(f.store.get(f.sale).promo,quote);
+      Object.assign(rows.get('clients/demo'),{referredByUid:'CODE',createdAt:new Date(),
+        createdAtIso:new Date().toISOString(),referralRewarded:false},change);
+      rows.set('referralCodes/CODE',{code:'CODE',ownerUid:'sponsor'});
+      rows.set('clients/sponsor',{loyaltyPointsUsd:7});
+      const order=await buy('legacy');
+      assert.ok(!reads.some(path=>path.startsWith('referralCodes/')));
+      assert.deepEqual(rows.get('clients/sponsor'),{loyaltyPointsUsd:7});
+      assert.equal(rows.has('clientNotifications/notif-ref-'+order.orderId),false);
+      assert.equal(rows.get('clientWallets/demo_USD').balance,38.75);
+    }
+  } finally {f.close();}
+});
+
 test('invalid referral mappings cannot redirect credit or consume the reward',async()=>{
   const f=await fixture();
   try {
@@ -309,7 +330,7 @@ test('invalid referral mappings cannot redirect credit or consume the reward',as
     for(const mapping of [undefined,{ownerUid:'sponsor'},{code:'OTHER',ownerUid:'sponsor'},
       ...['demo',' sponsor ',['sponsor'],'bad/path','x'.repeat(129)].map(ownerUid=>({code:'CODE',ownerUid}))]){
       const {rows,buy}=await couponCheckout(f.store.get(f.sale).promo,quote);
-      Object.assign(rows.get('clients/demo'),{referredByUid:'CODE',createdAtIso:new Date().toISOString()});
+      Object.assign(rows.get('clients/demo'),{referredByUid:'CODE',createdAt:new Date()});
       if(mapping)rows.set('referralCodes/CODE',mapping);
       rows.set('clients/sponsor',{loyaltyPointsUsd:7});
       const order=await buy('invalid');
@@ -326,7 +347,7 @@ test('an explicit zero bonus never falls back to ten points or consumes the refe
   try {
     const quote=await (await f.send()).json();
     const {rows,buy,reads}=await couponCheckout(f.store.get(f.sale).promo,quote);
-    Object.assign(rows.get('clients/demo'),{referredByUid:'CODE',createdAtIso:new Date().toISOString()});
+    Object.assign(rows.get('clients/demo'),{referredByUid:'CODE',createdAt:new Date()});
     rows.get('storeSettings/public').referralBonusUsd=0;
     rows.set('referralCodes/CODE',{code:'CODE',ownerUid:'sponsor'});
     const order=await buy('zero');
@@ -342,7 +363,7 @@ test('missing sponsor rolls back the purchase and below-threshold orders skip th
   try {
     const quote=await (await f.send()).json();
     const {rows,buy,reads}=await couponCheckout(f.store.get(f.sale).promo,quote);
-    Object.assign(rows.get('clients/demo'),{referredByUid:'CODE',createdAtIso:new Date().toISOString()});
+    Object.assign(rows.get('clients/demo'),{referredByUid:'CODE',createdAt:new Date()});
     rows.set('referralCodes/CODE',{code:'CODE',ownerUid:'missing'});
     const before=structuredClone(rows);
     await assert.rejects(buy('missing'),/Missing target/);

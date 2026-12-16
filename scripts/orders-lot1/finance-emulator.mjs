@@ -44,7 +44,6 @@ assert.equal(createHash('sha256').update(readFileSync(jar)).digest('hex'),
   '9b6498b7f62714d67f48f59b3818883cd682dbcd46b9f59511de81c97bb5166c');
 const host='127.0.0.1',projectId='demo-finance-audit';
 const raw=readFileSync('firestore.rules','utf8');
-if(experiment)assert.ok(referrals || profiles || mode==='--loyalty' || mode==='--checkout');
 const original=experiment?referralTrial(raw):combined?combinedTrial(raw):raw;
 const simulated=original.replace(/function isAdmin\(\) \{[^}]+\}/,block=>
   block.replace(/'[^'\s]+@[^'\s]+'/g,"'demoOperator@example.test'"));

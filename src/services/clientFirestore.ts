@@ -2279,10 +2279,12 @@ export async function createClientOrderAtomic(params: {
         if (error instanceof TargetError) throw new CheckoutValidationError('INVALID_TARGET', error.message);
         throw error;
       }
+      // Display defaults must never reopen a referral window or infer an unpaid bonus.
+      const referralCode = typeof profileData.referredByUid === 'string' ? profileData.referredByUid : '';
       const referralEval = evaluateReferralBonusEligibility({
-        referredByUid: serverProfile.referredByUid,
-        referralRewarded: serverProfile.referralRewarded,
-        accountCreatedAtMs: Date.parse(serverProfile.createdAtIso),
+        referredByUid: referralCode,
+        referralRewarded: profileData.referralRewarded !== false,
+        accountCreatedAtMs: profileData.createdAt instanceof Timestamp ? profileData.createdAt.toMillis() : NaN,
         orderCreatedAtMs: Date.now(),
         orderTotalAmount: validated.serverTotalAmount,
         orderCurrency: params.saleCurrency,
@@ -2291,10 +2293,10 @@ export async function createClientOrderAtomic(params: {
       // The buyer can read the referral code, never the sponsor's private profile.
       // The atomic update below requires an existing sponsor and uses increment.
       let qualifiedSponsorUid = '';
-      if (referralEval.eligible && referralEval.bonusUsdPoints > 0 && validReferralCode(serverProfile.referredByUid)) {
-        const refDoc = await tx.get(doc(db, 'referralCodes', serverProfile.referredByUid));
+      if (referralEval.eligible && referralEval.bonusUsdPoints > 0 && validReferralCode(referralCode)) {
+        const refDoc = await tx.get(doc(db, 'referralCodes', referralCode));
         totalReads += 1;
-        const ownerUid = referralOwner(serverProfile.referredByUid, refDoc.data());
+        const ownerUid = referralOwner(referralCode, refDoc.data());
         if (ownerUid && ownerUid !== params.uid) qualifiedSponsorUid = ownerUid;
       }
 

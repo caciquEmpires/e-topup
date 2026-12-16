@@ -101,3 +101,5 @@ Le 16 décembre 2026, MKT-05 protège l’attribution du bonus et respecte un mo
 Le 16 décembre 2026, LOY-02 impose une nouvelle confirmation si le montant de conversion a changé. La reprise transactionnelle est vérifiée dans les trois devises sur la variante expérimentale. LOY-01 bloque toujours les six conversions positives sur les règles originales. A4 reste ouvert.
 
 Le 16 décembre 2026, le parrainage qualifié passe sur une variante locale distincte des règles originales. Rejeu, second achat et profil historique partiel vérifiés sur émulateur. Les preuves expérimentales restent hors grille. A4 et la version candidate restent en attente.
+
+Le 16 décembre 2026, MKT-06 empêche une date d’affichage de rouvrir la période de parrainage. La suite expérimentale intégrée passe sur base nommée. La version candidate reste en attente de la validation des 24 scénarios financiers bloqués sur les règles originales.
