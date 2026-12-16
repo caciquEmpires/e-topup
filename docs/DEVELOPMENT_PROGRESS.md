@@ -406,3 +406,9 @@ Départ GitHub `291ccfe011c0d9b1439cc641cdef4fac96dec84a`. La boutique, le porte
 Départ GitHub `66128e83e7b9106388565502ff147f7193c5b667`. La saisie rejette les codes mal formés avant conversion en majuscules. La commande exige la concordance du code public et un propriétaire valide distinct de l’acheteur. Les anciens documents sans champ code ne donnent pas de bonus. Le seuil et le bonus respectent une valeur explicite de zéro. Sur doubles, les correspondances incohérentes laissent la commande manuelle aboutir sans consommer le parrainage.
 
 `node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named` sur empreinte source `1afa0c6366f75d72dba96ce1fa4998398cdcb34683cffaea0137d33c1aa4d26e`. TypeScript, lint des règles, 231 tests, 185 contrôles des règles et 48 contrôles supplémentaires avec opérateur fictif réussis. Compilation Vite réussie. Audit financier officiel en sortie 2, 27/51 réussites et 24 blocages. Le nouveau scénario hors grille échoue également sur la variante combinée dans les trois devises. A4 reste ouvert, 23/24.
+
+### 16 décembre 2026 — LOY-02, conversion au montant confirmé
+
+Départ GitHub `8b2d3943fb8e36c8370db6c238f927cb7a89fbd5`. La transaction relit le profil, le portefeuille et le taux public à chaque tentative. Elle exige un profil actif du propriétaire et un crédit identique à la confirmation après arrondi. Le taux absent garde la valeur historique de 100 points par unité. Un taux présent invalide interrompt la conversion.
+
+`node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named` sur empreinte source `73d6c76ce09b313f1b5eab69f6c18757150c855f53b29d50c6a2d3f1ea6eb68f`. TypeScript, lint des règles, 232 tests, 185 contrôles des règles et 48 contrôles supplémentaires avec opérateur fictif réussis. Vite réussi. Audit en sortie 2, 27/51 scénarios officiels réussis et 24 bloqués. Six reprises sur changement de taux vérifiées séparément avec la variante combinée. A4 ouvert, 23/24.

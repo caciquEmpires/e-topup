@@ -27,7 +27,7 @@ test('two simultaneous loyalty conversions reject the stale snapshot', async () 
   const results = await Promise.allSettled([convert(input), convert(input)]);
   assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
   assert.equal(rows.get('clients/demo').loyaltyPointsUsd, 50);
-  assert.equal(rows.get('clientWallets/demo_USD').balance, 12);
+  assert.equal(rows.get('clientWallets/demo_USD').balance, 10.5);
   assert.equal([...rows].filter(([k,v]) => k.startsWith('clientLedger/') && v.type === 'LOYALTY_CONVERSION').length, 1);
 });
 
@@ -50,7 +50,7 @@ test('legacy manual refund and conversion ledger reconcile into a private immuta
   const report=walletReport(actor,policy,[statement],false,100);
   assert.equal(report[0].status,'matched',JSON.stringify(report));
   const csv=walletReport(actor,policy,[statement],true,100);
-  assert.ok(csv.includes('USD,10.00,9.00,0.00,19.00,19.00,0.00,matched,'));
+  assert.ok(csv.includes('USD,10.00,7.50,0.00,17.50,17.50,0.00,matched,'));
   assert.doesNotMatch(csv,/demo|order1|R1|fixture/);
   assert.deepEqual(statement,before);
   statement.entries.reverse();
@@ -180,4 +180,33 @@ test('loyalty credits reject malformed or overflowing balances before any points
       currentCurrencyLoyaltyPoints:100,pointsToRedeem:50}));
     assert.deepEqual(rows,before);
   }
+});
+
+test('loyalty requires the active owner and the confirmed credit at the current rate',async()=>{
+  const input={uid:'demo',currency:'USD',currentWalletBalance:10,currentCurrencyLoyaltyPoints:100,
+    pointsToRedeem:50,settings:{loyaltyRedeemPtsPerUnit:100}};
+  for(const change of [{uid:'another'},{accountStatus:'SUSPENDU'},{accountStatus:'SUPPRESSION_DEMANDEE'},
+    {accountStatus:undefined}]){
+    const {rows,convert,writes}=fixture();
+    Object.assign(rows.get('clients/demo'),change);
+    await assert.rejects(convert(input),/Profil indisponible/);
+    assert.equal(writes.length,0);
+  }
+  for(const rate of [50,200,0,-1,null,'100',true,NaN,Infinity]){
+    const {rows,convert,writes}=fixture();
+    rows.set('storeSettings/public',{loyaltyRedeemPtsPerUnit:rate});
+    const before=structuredClone(rows);
+    await assert.rejects(convert(input),/Taux de conversion/);
+    assert.deepEqual(rows,before);
+    assert.equal(writes.length,0);
+  }
+  const {rows,convert}=fixture();
+  const settings={loyaltyRedeemPtsPerUnit:200};
+  await assert.rejects(convert({...input,settings}),/Taux de conversion/);
+  rows.set('storeSettings/public',settings);
+  assert.equal(await convert({...input,settings}),0.25);
+  assert.equal(rows.get('clientWallets/demo_USD').balance,10.25);
+  assert.equal(rows.get('clients/demo').loyaltyPointsUsd,50);
+  const id=rows.get('clientWallets/demo_USD').lastTxId;
+  assert.equal(rows.get('clientLedger/'+id).amount,0.25);
 });

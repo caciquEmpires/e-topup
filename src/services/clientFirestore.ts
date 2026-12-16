@@ -2500,9 +2500,25 @@ export async function convertLoyaltyPointsAtomic(params: {
   const walletRef = doc(db, 'clientWallets', walletId);
   try {
     await runTransaction(db, async (batch) => {
-      const client = (await batch.get(clientRef)).data();
-      const wallet = (await batch.get(walletRef)).data();
-      if (!client || !wallet || wallet.ownerUid !== params.uid || wallet.currency !== params.currency ||
+      const [profileSnapshot, walletSnapshot, settingsSnapshot] = await Promise.all([
+        batch.get(clientRef),
+        batch.get(walletRef),
+        batch.get(doc(db, 'storeSettings', 'public')),
+      ]);
+      const client = profileSnapshot.data();
+      const wallet = walletSnapshot.data();
+      if (!client || client.uid !== params.uid || client.accountStatus !== 'ACTIF') {
+        throw new Error('Profil indisponible pour cette conversion.');
+      }
+      // Recheck the confirmed amount on every retry, including when settings were deleted.
+      const settings = settingsSnapshot.data();
+      const rate = settings?.loyaltyRedeemPtsPerUnit;
+      if ((settings && Object.hasOwn(settings, 'loyaltyRedeemPtsPerUnit') &&
+          (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0)) ||
+          computeLoyaltyConversionCredit(params.pointsToRedeem, params.currency, settings) !== creditAmount) {
+        throw new Error('Taux de conversion modifié ou invalide. Actualisez avant de confirmer.');
+      }
+      if (!wallet || wallet.ownerUid !== params.uid || wallet.currency !== params.currency ||
           !Number.isSafeInteger(params.pointsToRedeem) || !Number.isFinite(creditAmount) ||
           !Number.isFinite(wallet.balance) || wallet.balance !== params.currentWalletBalance ||
           !Number.isSafeInteger(client[bucketField]) || client[bucketField] !== params.currentCurrencyLoyaltyPoints) {
@@ -2536,7 +2552,7 @@ export async function convertLoyaltyPointsAtomic(params: {
     });
     return creditAmount;
   } catch (err) {
-    if (err instanceof Error && /Solde ou points modifiés|Montant invalide/.test(err.message)) throw err;
+    if (err instanceof Error && /Solde ou points modifiés|Montant invalide|Taux de conversion modifié|Profil indisponible pour cette conversion/.test(err.message)) throw err;
     handleFirestoreError(err, OperationType.WRITE, `clientLedger/${txId}`);
   }
 }

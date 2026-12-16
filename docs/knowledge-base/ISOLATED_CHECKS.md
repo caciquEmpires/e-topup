@@ -523,3 +523,17 @@ node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --named --combined-tri
 ```
 
 Le 16 décembre, refus de lecture du profil privé, du code divergent et de la saisie avec barre oblique vérifiés. Rattachement préchargé pour isoler la commande. Taux fictifs de 1, commande de 2, seuil de 1 et bonus de 10 points USD. Les deux premiers essais rendent 2 en USD, DOP et HTG à la limite des 1 000 expressions. Les deux profils, le portefeuille, les deux notifications, la commande et le journal restent inchangés. Crédit de 7 à 17 points et rejeu encore à prouver sur émulateur. Le troisième essai rend 0 avec 15 contrôles expérimentaux. Le rattachement seul ne prouve pas le versement. Conserver le contrôle des documents historiques avant toute décision sur les règles.
+
+### LOY-02 — relecture du taux de conversion
+
+Sous Node 22 et Java 21, avec le JAR vérifié, exécuter les commandes séparément.
+
+```sh
+node -r ./scripts/orders-lot1/loopback-only.cjs --import tsx --test scripts/orders-lot1/finance.test.mjs
+node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --named --loyalty
+node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --named --combined-trial --loyalty
+```
+
+Le 16 décembre, 12 tests financiers sur doubles réussis avec le calcul réel du crédit. Sur émulateur, pour 50 et 100 points en USD, DOP et HTG, contrôler les taux 50 et 200 face à une confirmation de 100, une chaîne numérique, un profil suspendu et une confirmation exagérée. Vérifier séparément le refus Firestore en simulant une lecture obsolète dans le seul client de test. Vérifier le solde, les points et l’absence d’écriture au journal.
+
+Règles originales en sortie 2 pour les six conversions positives (LOY-01). Variante combinée en sortie 0. Dans cette variante uniquement, modifier le taux après lecture et avant validation. Exiger deux tentatives puis le refus du montant périmé. Après rétablissement du taux par défaut, une seule des deux conversions concurrentes aboutit. Ces essais ne changent pas la grille A4.

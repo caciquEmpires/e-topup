@@ -1,3 +1,4 @@
+import {computeLoyaltyConversionCredit,MIN_LOYALTY_REDEEM_POINTS} from '../../src/utils/clientMath.ts';
 import {assertRefundReview,creditBalance,refundBalance,sameManualDeposit} from '../../src/utils/financialReview.ts';
 import {assertManualDepositPendingForTransition, STRIPE_GATEWAY_METHOD_ID} from '../../src/utils/stripeTopup.ts';
 import assert from 'node:assert/strict';
@@ -14,7 +15,7 @@ export function fixture() {
   const rows = new Map([
     ['clientLedger/order1',{type:'PURCHASE',direction:'DEBIT',amount:7,currency:'USD',ownerUid:'demo',
       reference:'R1',balanceBefore:17,balanceAfter:10}],
-    ['clientOrders/order1', { ...order, updatedAt:reviewed }], ['clients/demo', { loyaltyPointsUsd: 100 }],
+    ['clientOrders/order1', { ...order, updatedAt:reviewed }], ['clients/demo', { uid:'demo', accountStatus:'ACTIF', loyaltyPointsUsd: 100 }],
     ['clientWallets/demo_USD', { ownerUid: 'demo', currency: 'USD', balance: 10 }]
   ]);
   let version = 0;
@@ -43,7 +44,7 @@ export function fixture() {
   const deps = { assertRefundReview,creditBalance,refundBalance,sameManualDeposit,tsToIso:x=>x, assertManualDepositPendingForTransition, STRIPE_GATEWAY_METHOD_ID, clamp:x=>x, db: {}, doc: (_, collection, id) => collection + '/' + id, runTransaction,
     sanitizeId: x => x, roundForCurrency: x => x, serverTimestamp: () => 1, WALLET_CURRENCIES: ['USD','HTG','DOP'],
     handleFirestoreError: e => { throw e; }, OperationType: { WRITE: 1 },
-    computeLoyaltyConversionCredit: () => 2, MIN_LOYALTY_REDEEM_POINTS: 10 };
+    computeLoyaltyConversionCredit, MIN_LOYALTY_REDEEM_POINTS };
   function load(name) {
     const start = source.indexOf('export async function ' + name + '(');
     assert.ok(start >= 0);

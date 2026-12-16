@@ -326,7 +326,47 @@ try{
         currentWalletBalance:9,settings:{loyaltyRedeemPtsPerUnit:100}};
       await seed.doc(wallet).create({ownerUid:uid,currency,balance:9,createdAt:now,updatedAt:now});
       await denied(other.convertLoyaltyPointsAtomic(conversion));
-      await denied(client.convertLoyaltyPointsAtomic({...conversion,settings:{loyaltyRedeemPtsPerUnit:10}}));
+      const config=seed.doc('storeSettings/public');
+      for(const rate of [50,200,'100']){
+        await config.set({isPublic:true,loyaltyRedeemPtsPerUnit:rate});
+        await assert.rejects(client.convertLoyaltyPointsAtomic(conversion),/Taux de conversion/);
+      }
+      await config.delete();
+      await seed.doc(profile).update({accountStatus:'SUSPENDU'});
+      await assert.rejects(client.convertLoyaltyPointsAtomic(conversion),/Profil indisponible/);
+      await seed.doc(profile).update({accountStatus:'ACTIF'});
+      const inflated={...conversion,settings:{loyaltyRedeemPtsPerUnit:10}};
+      await assert.rejects(client.convertLoyaltyPointsAtomic(inflated),/Taux de conversion/);
+      // Preserve the rules-level refusal independently of the service guard.
+      // Simulate a stale settings snapshot only in the disposable SDK client.
+      const sdk=require('firebase/firestore');
+      let submitted=false;
+      const stale={...sdk,runTransaction:(db,work)=>runTransaction(db,async tx=>{
+        await work({
+          get:async ref=>ref.path==='storeSettings/public'?{data:()=>inflated.settings}:tx.get(ref),
+          update:(...args)=>tx.update(...args),
+          set:(...args)=>tx.set(...args),
+        });
+        submitted=true;
+      })};
+      const staleClient=service(name=>name==='firebase/firestore'?stale:require(name),{exports:{}},client.db);
+      await denied(staleClient.convertLoyaltyPointsAtomic(inflated));
+      assert.ok(submitted);
+      if(combined){
+        // Change the rate after all reads on attempt one. Firestore must retry
+        // the transaction and the service must reject the stale confirmation.
+        let attempts=0;
+        const changed={...sdk,runTransaction:(db,work)=>runTransaction(db,async tx=>{
+          attempts++;
+          await work(tx);
+          if(attempts===1)await config.set({isPublic:true,loyaltyRedeemPtsPerUnit:50});
+        })};
+        const retryClient=service(name=>name==='firebase/firestore'?changed:require(name),{exports:{}},client.db);
+        await assert.rejects(retryClient.convertLoyaltyPointsAtomic(conversion),/Taux de conversion/);
+        assert.equal(attempts,2);
+        await config.delete();
+      }
+      assert.equal((await seed.collection('clientLedger').where('ownerUid','==',uid).get()).size,0);
       assert.equal((await client.read(profile))[bucket],100);
       assert.equal((await client.read(wallet)).balance,9);
       const previous=limits;
