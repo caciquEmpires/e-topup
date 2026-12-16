@@ -8,7 +8,7 @@ import type {
   StripePaymentConfig,
   WalletCurrency,
 } from '../types/client.ts';
-import { roundForCurrency, WALLET_CURRENCIES } from '../utils/clientMath.ts';
+import { readActiveCurrencies, roundForCurrency, WALLET_CURRENCIES } from '../utils/clientMath.ts';
 import {
   DEFAULT_STRIPE_PAYMENT_CONFIG,
   sanitizeStripePaymentConfig,
@@ -174,11 +174,7 @@ export class FirestoreAdminStripeStore implements StripeWalletStore {
       const d = snap.data() || {};
       return {
         ...DEFAULT_STORE_SETTINGS,
-        activeCurrencies: Array.isArray(d.activeCurrencies)
-          ? (d.activeCurrencies.filter((c) =>
-              WALLET_CURRENCIES.includes(c as WalletCurrency)
-            ) as WalletCurrency[])
-          : DEFAULT_STORE_SETTINGS.activeCurrencies,
+        activeCurrencies: readActiveCurrencies(d.activeCurrencies),
         dopPerUsd: Number(d.dopPerUsd ?? DEFAULT_STORE_SETTINGS.dopPerUsd) || DEFAULT_STORE_SETTINGS.dopPerUsd,
         htgPerUsd: Number(d.htgPerUsd ?? DEFAULT_STORE_SETTINGS.htgPerUsd) || DEFAULT_STORE_SETTINGS.htgPerUsd,
         autoFulfillHexz: d.autoFulfillHexz !== false,

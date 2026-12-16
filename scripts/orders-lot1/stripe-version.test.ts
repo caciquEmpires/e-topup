@@ -132,3 +132,18 @@ test('REST checkout never substitutes a different coupon or coerces malformed te
     assert.equal(await adapter.getPromoCodeForUser('SAVE','fixture'),null);
   }
 });
+
+test('store settings distinguish legacy absence, malformed currencies and failed reads',async t=>{
+  let response=new Response(null,{status:404});
+  t.mock.method(globalThis,'fetch',async ()=>response);
+  const adapter=store();
+  assert.deepEqual((await adapter.getPublicStoreSettings()).activeCurrencies.sort(),['DOP','HTG','USD']);
+  response=Response.json({fields:{activeCurrencies:{stringValue:'USD'}}});
+  assert.deepEqual((await adapter.getPublicStoreSettings()).activeCurrencies,[]);
+  response=Response.json({fields:{activeCurrencies:{arrayValue:{values:[{stringValue:'HTG'}]}}}});
+  assert.deepEqual((await adapter.getPublicStoreSettings()).activeCurrencies,['HTG']);
+  for(const status of [403,503]){
+    response=new Response(null,{status});
+    await assert.rejects(adapter.getPublicStoreSettings(),/Paramètres de vente indisponibles/);
+  }
+});

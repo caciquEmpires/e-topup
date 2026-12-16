@@ -15,6 +15,7 @@ import {
   getPublicItemPricing,
   roundForCurrency,
   validateAndComputePromo,
+  readActiveCurrencies,
   WALLET_CURRENCIES,
 } from './clientMath.ts';
 
@@ -453,11 +454,7 @@ export function computeStripeTopupQuote(params: {
     throw new StripeTopupValidationError('Devise de portefeuille invalide.', 400, 'invalid_currency');
   }
 
-  if (
-    Array.isArray(params.settings?.activeCurrencies) &&
-    params.settings.activeCurrencies.length > 0 &&
-    !params.settings.activeCurrencies.includes(params.requestedCurrency)
-  ) {
+  if (!readActiveCurrencies(params.settings?.activeCurrencies).includes(params.requestedCurrency)) {
     throw new StripeTopupValidationError(
       `La devise ${params.requestedCurrency} est actuellement désactivée.`,
       400,
@@ -578,11 +575,7 @@ export function computeStripeProductQuote(params: {
   if (!WALLET_CURRENCIES.includes(saleCurrency)) {
     throw new StripeTopupValidationError('Devise de vente invalide.', 400, 'invalid_currency');
   }
-  if (
-    Array.isArray(params.settings?.activeCurrencies) &&
-    params.settings.activeCurrencies.length > 0 &&
-    !params.settings.activeCurrencies.includes(saleCurrency)
-  ) {
+  if (!readActiveCurrencies(params.settings?.activeCurrencies).includes(saleCurrency)) {
     throw new StripeTopupValidationError(
       `La devise ${saleCurrency} est actuellement désactivée.`,
       400,

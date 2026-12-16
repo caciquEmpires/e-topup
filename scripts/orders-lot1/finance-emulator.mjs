@@ -196,6 +196,14 @@ try{
           await checkCoupon({percent,seed,client,input,now,currency,wallet,profile,bucket,unchanged});
           continue;
         }
+        const config=seed.doc('storeSettings/public');
+        for(const activeCurrencies of [currencies.filter(c=>c!==currency),[],[currency,'BAD'],currency]){
+          await config.set({isPublic:true,activeCurrencies});
+          await assert.rejects(client.createClientOrderAtomic({...input,settings:{...input.settings,activeCurrencies:[currency]}}),
+            {code:'CURRENCY_DISABLED'});
+          await unchanged();
+        }
+        await config.delete();
         const originalProfile=(await seed.doc(profile).get()).data();
         for(const change of [null,{uid:'other'},{accountStatus:'UNKNOWN'},{accountStatus:'SUSPENDU'}]){
           if(change)await seed.doc(profile).set({...originalProfile,...change});
@@ -239,7 +247,9 @@ try{
         assert.equal(receipt.fulfillmentStatus,'EN_ATTENTE');
         assert.equal((await client.read(profile))[bucket],102);
         assert.equal((await client.read('clientNotifications/notif-'+id)).kind,'order');
+        await config.set({isPublic:true,activeCurrencies:currencies.filter(c=>c!==currency)});
         const replay=await client.createClientOrderAtomic(input);
+        await config.delete();
         assert.equal(replay.alreadyExists,true);
         assert.equal(replay.receiptNumber,result.receiptNumber);
         assert.equal((await client.read(wallet)).balance,7);

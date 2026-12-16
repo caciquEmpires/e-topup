@@ -8,6 +8,7 @@ import type {
   WalletCurrency,
 } from '../types/client';
 import {
+  readActiveCurrencies,
   computeLoyaltyPointsEarned,
   getPublicItemPricing,
   roundForCurrency,
@@ -25,6 +26,7 @@ export type CheckoutValidationErrorCode =
   | 'INVALID_TARGET'
   | 'INVALID_QUANTITY'
   | 'INVALID_PROFILE'
+  | 'CURRENCY_DISABLED'
   | 'ACCOUNT_SUSPENDED'
   | 'PRICE_CHANGED'
   | 'PROMO_INVALID'
@@ -203,6 +205,10 @@ export function validateServerOrderTransactionInputs(
       'ACCOUNT_SUSPENDED',
       'Votre compte est suspendu. Opération refusée.'
     );
+  }
+
+  if (!readActiveCurrencies(input.serverSettings.activeCurrencies).includes(input.saleCurrency)) {
+    throw new CheckoutValidationError('CURRENCY_DISABLED', 'Cette devise est désactivée. Choisissez une autre devise.');
   }
 
   const item = input.serverItem;

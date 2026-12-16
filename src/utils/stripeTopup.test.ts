@@ -998,6 +998,17 @@ test('computeStripeProductQuote computes Card vs USDC 1.5% estimated fees and pr
     maxFeeUsd: 100,
   };
 
+  for (const list of [[], ['HTG'], ['USD','EUR'], 'USD', null, ['USD','DOP','HTG','USD']]) {
+    const restricted = { ...settings, activeCurrencies: list as WalletCurrency[] };
+    assert.throws(() => computeStripeProductQuote({
+      item, quantity: 1, saleCurrency: 'USD', promo: null,
+      paymentMethodChoice: 'card', settings: restricted, config: cfg,
+    }), { code: 'currency_disabled' });
+    assert.throws(() => computeStripeTopupQuote({
+      requestedCurrency: 'USD', requestedCreditAmount: 10, settings: restricted, config: cfg,
+    }), { code: 'currency_disabled' });
+  }
+
   for (const quantity of [1.5, 501, Infinity]) {
     assert.throws(() => computeStripeProductQuote({
       item: { ...item, maxQuantity: 1000 }, quantity, saleCurrency: 'USD', promo: null,

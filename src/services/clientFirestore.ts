@@ -52,6 +52,7 @@ import {
   roundForCurrency,
   serializePricingRegionRules,
   serializeTargetSchema,
+  readActiveCurrencies,
   WALLET_CURRENCIES,
 } from '../utils/clientMath';
 import {
@@ -348,11 +349,7 @@ async function readPlatformsViaIndexWithFallback(
 function mapStoreSettingsDoc(d: Record<string, unknown>): StoreSettings {
   return {
     isPublic: d.isPublic !== false,
-    activeCurrencies: Array.isArray(d.activeCurrencies)
-      ? (d.activeCurrencies.filter((c): c is WalletCurrency =>
-          WALLET_CURRENCIES.includes(c as WalletCurrency)
-        ) as WalletCurrency[])
-      : ['HTG', 'DOP', 'USD'],
+    activeCurrencies: readActiveCurrencies(d.activeCurrencies),
     dopPerUsd: typeof d.dopPerUsd === 'number' && d.dopPerUsd > 0 ? d.dopPerUsd : 68,
     htgPerUsd: typeof d.htgPerUsd === 'number' && d.htgPerUsd > 0 ? d.htgPerUsd : 148.99,
     whatsappNumber: String(d.whatsappNumber ?? ''),

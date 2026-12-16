@@ -15,6 +15,14 @@ import { roundMoney } from './orderMath.ts';
 
 export const WALLET_CURRENCIES: readonly WalletCurrency[] = ['HTG', 'DOP', 'USD'] as const;
 
+// Older settings omitted the field. An explicit invalid list cannot grant a currency.
+export function readActiveCurrencies(value: unknown): WalletCurrency[] {
+  if (value === undefined) return [...WALLET_CURRENCIES];
+  if (!Array.isArray(value) || value.length > WALLET_CURRENCIES.length ||
+      !value.every(currency => WALLET_CURRENCIES.includes(currency))) return [];
+  return [...new Set<WalletCurrency>(value)];
+}
+
 export const DEFAULT_FX_RATES = {
   dopPerUsd: 68,
   htgPerUsd: 148.99,

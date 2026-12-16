@@ -568,3 +568,15 @@ node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named
 Sur double, neuf profils avec des données manquantes, incohérentes ou hors délai conservent la commande sans recherche du parrain ni attribution. Une date de présentation récente ne remplace jamais l’horodatage Firestore du profil. Le double reconstruit ce type après clonage. Le succès d’un achat avec profil incomplet sur double ne préjuge pas de l’autorisation Firestore.
 
 La deuxième commande vérifie l’empreinte de la variante MKT-05 puis les résultats attendus de chaque sous-suite. Le 16 décembre, sortie 0 pour 185 contrôles et 48 avec opérateur fictif, 51 scénarios financiers, 68 refus sur commande, six concurrences sur coupons, trois parcours de parrainage avec rejeu et deuxième achat, et 18 refus sur parrainage. Sans l’option finale, la commande conserve l’ancienne variante combinée. Seule la troisième commande contribue à la grille officielle.
+
+### O-14 — devises actives à la confirmation
+
+Sous Node 22 et Java 21 avec le JAR épinglé, utiliser les doubles de transport et la base nommée jetable.
+
+```sh
+node -r ./scripts/orders-lot1/loopback-only.cjs -r ./scripts/orders-lot1/http-memory.cjs --import tsx --test scripts/orders-lot1/{campaign,stripe-version}.test.ts src/utils/{checkoutSecurity,stripeTopup}.test.ts
+node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --named --referral-trial --checkout
+node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named
+```
+
+La première commande sous Bash couvre le panier avec coupon, le reçu payé, les devis de recharge et de produit et les lectures REST simulées. Distinguer une absence historique (404) des refus 403 et erreurs 503. En USD, DOP et HTG, simuler un panier encore autorisé localement puis exclure sa devise côté boutique. Tester aussi une liste vide, une entrée inconnue mélangée à une entrée valide et une chaîne. Exiger CURRENCY_DISABLED avant écriture et contrôler portefeuille, profil, commande, journal et notification. Sur variante expérimentale, désactiver ensuite la devise après paiement et récupérer le même reçu sans deuxième débit. Les essais de devis n’ouvrent aucune session externe. Le contrôle du service ne remplace pas les règles.

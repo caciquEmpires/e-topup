@@ -424,3 +424,9 @@ Départ GitHub `834409f5bdc087ee84d88762d4496eba62b00293`. La variante locale `-
 Départ GitHub `13975070434b6c2ef8a06ffcf8c06b91c1bd74f3`. Le calcul du bonus utilise le code texte, le marqueur explicitement faux et l’horodatage Firestore enregistrés. Neuf cas de profil sur doubles et régression expérimentale intégrée avec `--named --referral-trial` réussis. Les 51 réussites expérimentales restent hors grille.
 
 `node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named` sur empreinte source `104463a1fa61b693f15be8e4ca68709559ea84bb957b16259a6076e307a93e2a`. TypeScript, lint des règles, 233 tests, 185 contrôles des règles et 48 contrôles supplémentaires avec opérateur fictif réussis. Compilation Vite réussie. Sortie 2 pour l’audit officiel, 27/51 réussites et 24 blocages. A4 ouvert, 23/24.
+
+### 16 décembre 2026 — O-14, contrôle des devises actives
+
+Départ GitHub `81d90ba8a1214ef6f466968096dacfff059a462f`. La commande portefeuille vérifie la devise au moment de la transaction. Les devis de recharge et de produit respectent une liste vide ou invalide. Une lecture REST refusée ne rétablit plus les devises par défaut. Les paramètres historiques absents conservent les trois devises. Sur émulateur nommé, douze refus avant écriture et, sur variante expérimentale, trois reçus relus après désactivation sans deuxième débit.
+
+`node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named` sur empreinte source `2b90df094dc7c98d5f71211130ce7354873c0c1fc53de368b0bed501ae90df9f`. TypeScript, lint des règles, 235 tests, 185 contrôles des règles et 48 contrôles supplémentaires avec opérateur fictif réussis. Compilation Vite réussie. Audit officiel en sortie 2 avec 27/51 réussites et 24 blocages. A4 ouvert, 23/24.

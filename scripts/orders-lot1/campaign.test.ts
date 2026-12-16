@@ -241,6 +241,29 @@ test('Une alerte pendant l’attente suspend seulement la campagne différée du
   }finally{g.close();}
 });
 
+test('wallet rechecks active currencies before debit but allows an exact paid replay',async()=>{
+  const f=await fixture();
+  try {
+    const quote=await (await f.send()).json();
+    const {rows,buy}=await couponCheckout(f.store.get(f.sale).promo,quote);
+    const settings=rows.get('storeSettings/public');
+    for(const activeCurrencies of [[],['DOP'],['USD','BAD'],null,'USD']){
+      settings.activeCurrencies=activeCurrencies;
+      const before=structuredClone(rows);
+      await assert.rejects(buy('currency'),{code:'CURRENCY_DISABLED'});
+      assert.deepEqual(rows,before);
+    }
+    settings.activeCurrencies=['USD'];
+    const first=await buy('currency');
+    rows.get('storeSettings/public').activeCurrencies=['HTG'];
+    const paid=structuredClone(rows);
+    const replay=await buy('currency');
+    assert.equal(replay.alreadyExists,true);
+    assert.equal(replay.receiptNumber,first.receiptNumber);
+    assert.deepEqual(rows,paid);
+  } finally {f.close();}
+});
+
 test('wallet replay without coupon only returns the receipt for the same purchase',async()=>{
   const f=await fixture();
   try {

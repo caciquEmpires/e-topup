@@ -8,7 +8,7 @@ import type {
   StripeTransaction,
   WalletCurrency,
 } from '../types/client.ts';
-import { parseTargetSchemaJson, roundForCurrency, WALLET_CURRENCIES } from '../utils/clientMath.ts';
+import { parseTargetSchemaJson, readActiveCurrencies, roundForCurrency, WALLET_CURRENCIES } from '../utils/clientMath.ts';
 import {
   buildFirestoreSetWrite,
   buildFirestoreUpdateWrite,
@@ -135,17 +135,14 @@ export class StarterTierFirestoreStripeStore implements StripeCheckoutStore {
       collection: 'storeSettings',
       docId: 'public',
     });
-    if (!res.ok || !res.exists || !res.data) {
-      return { ...DEFAULT_STORE_SETTINGS };
+    if (!res.ok || (res.exists && !res.data)) {
+      throw new Error('Paramètres de vente indisponibles.');
     }
+    if (!res.data) return { ...DEFAULT_STORE_SETTINGS };
     const d = res.data;
     return {
       ...DEFAULT_STORE_SETTINGS,
-      activeCurrencies: Array.isArray(d.activeCurrencies)
-        ? (d.activeCurrencies.filter((c) =>
-            WALLET_CURRENCIES.includes(c as WalletCurrency)
-          ) as WalletCurrency[])
-        : DEFAULT_STORE_SETTINGS.activeCurrencies,
+      activeCurrencies: readActiveCurrencies(d.activeCurrencies),
       dopPerUsd:
         Number(d.dopPerUsd ?? DEFAULT_STORE_SETTINGS.dopPerUsd) ||
         DEFAULT_STORE_SETTINGS.dopPerUsd,
