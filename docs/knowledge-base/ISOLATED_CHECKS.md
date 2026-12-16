@@ -537,3 +537,20 @@ node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --named --combined-tri
 Le 16 décembre, 12 tests financiers sur doubles réussis avec le calcul réel du crédit. Sur émulateur, pour 50 et 100 points en USD, DOP et HTG, contrôler les taux 50 et 200 face à une confirmation de 100, une chaîne numérique, un profil suspendu et une confirmation exagérée. Vérifier séparément le refus Firestore en simulant une lecture obsolète dans le seul client de test. Vérifier le solde, les points et l’absence d’écriture au journal.
 
 Règles originales en sortie 2 pour les six conversions positives (LOY-01). Variante combinée en sortie 0. Dans cette variante uniquement, modifier le taux après lecture et avant validation. Exiger deux tentatives puis le refus du montant périmé. Après rétablissement du taux par défaut, une seule des deux conversions concurrentes aboutit. Ces essais ne changent pas la grille A4.
+
+### MKT-05 — essai de parrainage du 16 décembre 2026
+
+Depuis la racine, sous Node 22 et Java 21, utiliser le JAR épinglé et les seules bases jetables. Exécuter successivement.
+
+```sh
+for mode in --referral-checkout --profiles --checkout --loyalty
+do
+  node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --named --referral-trial "$mode" || break
+done
+```
+
+La variante temporaire dérive de combinedTrial. SHA-256 du texte généré en mémoire `3dc4bdd9e2849283e7b0b963ce8059bfbe311c3e4646b09263ae121bbc780e82`. Les six alternatives du propriétaire et celle du parrain sont sélectionnées selon l’identité avant leur évaluation. Les comparaisons du profil acheteur et de la commande réutilisent leurs lectures après les contrôles d’existence. La seule séparation des alternatives laissait encore un dépassement au refus d’un point excédentaire.
+
+Les quatre commandes rendent 0 sur la base nommée. En USD, DOP et HTG, vérifier le passage de 7 à 17 points USD, la notification privée, le rejeu sans mutation puis un nouvel achat sans second bonus. Le parrain HTG n’a pas les champs facultatifs lastReferralOrderId, photoUrl, loyaltyPointsDop et securityPinHash. Dans chaque devise, six altérations isolées doivent être refusées sans dépasser le budget et sans modifier les sept documents suivis. Elles concernent le montant du bonus, la référence de commande, le nom, les points HTG, le marqueur de récompense et le code de rattachement.
+
+Les refus expérimentaux ne prouvent pas une équivalence générale des autorisations. Ni installation distante ni modification du fichier de règles. Conserver les commandes MKT-05 d’origine et la grille A4 séparées.

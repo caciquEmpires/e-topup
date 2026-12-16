@@ -1,5 +1,5 @@
 import {stripeConcurrency} from './stripe-concurrency.mjs';
-import {combinedTrial,prioritizeLoyalty,stripeTrial,stripeGuardTrial} from './loyalty-trial.mjs';
+import {combinedTrial,referralTrial,prioritizeLoyalty,stripeTrial,stripeGuardTrial} from './loyalty-trial.mjs';
 // Disposable Firestore instance. Only fixture setup uses the Admin SDK.
 import './loopback-only.cjs';
 import assert from 'node:assert/strict';
@@ -21,7 +21,8 @@ import {getFirestore,Timestamp} from 'firebase-admin/firestore';
 const [, ,java,jar,...options]=process.argv;
 const named=options[0]==='--named';
 if(named)options.shift();
-const combined=options[0]==='--combined-trial';
+const experiment=options[0]==='--referral-trial';
+const combined=experiment || options[0]==='--combined-trial';
 if(combined)options.shift();
 assert.ok(options.length<=1);
 const [mode]=options;
@@ -43,7 +44,8 @@ assert.equal(createHash('sha256').update(readFileSync(jar)).digest('hex'),
   '9b6498b7f62714d67f48f59b3818883cd682dbcd46b9f59511de81c97bb5166c');
 const host='127.0.0.1',projectId='demo-finance-audit';
 const raw=readFileSync('firestore.rules','utf8');
-const original=combined?combinedTrial(raw):raw;
+if(experiment)assert.ok(referrals || profiles || mode==='--loyalty' || mode==='--checkout');
+const original=experiment?referralTrial(raw):combined?combinedTrial(raw):raw;
 const simulated=original.replace(/function isAdmin\(\) \{[^}]+\}/,block=>
   block.replace(/'[^'\s]+@[^'\s]+'/g,"'demoOperator@example.test'"));
 assert.ok(simulated!==original);
@@ -144,7 +146,8 @@ try{
     await checkDelivery({admin,seed,projectId,databaseId,port});
   }
   const currencies=authDelivery?[]:['USD','DOP','HTG'];
-  if(combined)console.log('PASS combined trial only');
+  if(experiment)console.log('PASS referral trial only');
+  else if(combined)console.log('PASS combined trial only');
   else if(stripeExperiment || trial)console.log('PASS trial only');
   if(!originalAccess)await stripeConcurrency(seed,projectId,port,currencies,databaseId);
   for(const currency of currencies) for(const units of (profiles || checkout)?[0]:originalAccess?[50,100]:[0]){
@@ -186,7 +189,7 @@ try{
         await denied(other.createClientOrderAtomic(input));
         if(referrals){
           const {checkReferral}=await import('./referral-emulator.mjs');
-          await checkReferral({seed,client,input,now,currency,wallet,profile,id,denied});
+          await checkReferral({seed,client,input,now,currency,wallet,profile,id,denied,experiment,require,service});
           continue;
         }
         if(coupons){

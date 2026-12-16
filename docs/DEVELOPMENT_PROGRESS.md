@@ -412,3 +412,9 @@ Départ GitHub `66128e83e7b9106388565502ff147f7193c5b667`. La saisie rejette les
 Départ GitHub `8b2d3943fb8e36c8370db6c238f927cb7a89fbd5`. La transaction relit le profil, le portefeuille et le taux public à chaque tentative. Elle exige un profil actif du propriétaire et un crédit identique à la confirmation après arrondi. Le taux absent garde la valeur historique de 100 points par unité. Un taux présent invalide interrompt la conversion.
 
 `node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named` sur empreinte source `73d6c76ce09b313f1b5eab69f6c18757150c855f53b29d50c6a2d3f1ea6eb68f`. TypeScript, lint des règles, 232 tests, 185 contrôles des règles et 48 contrôles supplémentaires avec opérateur fictif réussis. Vite réussi. Audit en sortie 2, 27/51 scénarios officiels réussis et 24 bloqués. Six reprises sur changement de taux vérifiées séparément avec la variante combinée. A4 ouvert, 23/24.
+
+### 16 décembre 2026 — MKT-05, parrainage sur émulateur
+
+Départ GitHub `834409f5bdc087ee84d88762d4496eba62b00293`. La variante locale `--referral-trial` vérifie le crédit unique du parrain, le rejeu et une seconde commande dans les trois devises. 18 refus sans dépassement ni mutation et 68 contrôles de refus de commande réussis. Les règles originales et la variante combinée précédente restent bloquées sur les trois achats avec bonus.
+
+`node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named`, empreinte source `3b8780b07c4036f2298be1268d8c558f55c64ab667eb4ff0331e24665f479f6b`. TypeScript, lint des règles, 232 tests, 185 contrôles des règles et 48 contrôles avec opérateur fictif réussis. Audit financier en sortie 2, 27/51 réussites et 24 blocages. A4 ouvert, 23/24.

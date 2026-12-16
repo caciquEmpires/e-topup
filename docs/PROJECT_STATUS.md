@@ -99,3 +99,5 @@ Le 13 décembre 2026, MKT-04 unifie la lecture des coupons de la boutique, du po
 Le 16 décembre 2026, MKT-05 protège l’attribution du bonus et respecte un montant nul. La commande avec parrain qualifié dépasse le budget Firestore dans les trois devises, même en essai combiné. A4 reste à 27/51, 23 jalons sur 24 validés. Version candidate en attente.
 
 Le 16 décembre 2026, LOY-02 impose une nouvelle confirmation si le montant de conversion a changé. La reprise transactionnelle est vérifiée dans les trois devises sur la variante expérimentale. LOY-01 bloque toujours les six conversions positives sur les règles originales. A4 reste ouvert.
+
+Le 16 décembre 2026, le parrainage qualifié passe sur une variante locale distincte des règles originales. Rejeu, second achat et profil historique partiel vérifiés sur émulateur. Les preuves expérimentales restent hors grille. A4 et la version candidate restent en attente.

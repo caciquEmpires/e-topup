@@ -212,3 +212,35 @@ function purchaseFirst(expression){
   return head+separator+purchase+" (!next.diff(prev).affectedKeys().hasAny(['lastOrderId']) && ("+
     rest.slice(0,-end.length)+'))'+end;
 }
+
+// Separate in-memory experiment. Route by identity before evaluating mutually
+// exclusive alternatives. Retain the common guards and administrator fallback.
+export function referralTrial(raw){
+  const source=combinedTrial(raw);
+  const profile=source.indexOf('function profileUpdate(next, prev)');
+  const start=source.indexOf('\n          (\n            isVerifiedOwner(uid)',profile);
+  const split=source.indexOf(' ||\n          (\n            request.auth.uid != uid',start);
+  const end=source.indexOf(')) || isAdmin()',split);
+  assert.ok(profile>0 && start>profile && split>start && end>split &&
+    end<source.indexOf('allow update: if profileUpdate',profile));
+  const owner=source.slice(start,split)+'))';
+  assert.equal(owner.match(/isVerifiedOwner\(uid\)/g)?.length,6);
+  let sponsor=source.slice(split+3,end);
+  assert.ok(sponsor.includes('referralBonusUsdPts()'));
+  const guard="!next.diff(prev).affectedKeys().hasAny(['lastOrderId'])";
+  assert.ok(owner.includes(guard));
+  // Bind repeated lookups only after their existence checks.
+  let helpers='';
+  for(const [name,path] of [
+    ['rewardOrder','getAfter(/databases/$(database)/documents/clientOrders/$(next.lastReferralOrderId)).data'],
+    ['rewardBuyer','get(/databases/$(database)/documents/clients/$(request.auth.uid)).data'],
+  ]){
+    const at=sponsor.indexOf(path);
+    assert.ok(at>0 && sponsor.slice(at-3,at)==='&& ' && sponsor.endsWith(')'));
+    const terms=sponsor.slice(at,-1).replaceAll(path,'record');
+    helpers+='function '+name+'(next, prev) { let record = '+path+'; return '+terms+'; }\n      ';
+    sponsor=sponsor.slice(0,at)+name+'(next, prev))';
+  }
+  return source.slice(0,profile)+helpers+source.slice(profile,start)+'(request.auth.uid == uid ? ('+owner+') : ('+
+    guard+' && '+sponsor+'))'+source.slice(end+2);
+}
