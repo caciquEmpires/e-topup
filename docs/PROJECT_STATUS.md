@@ -105,3 +105,5 @@ Le 16 décembre 2026, le parrainage qualifié passe sur une variante locale dist
 Le 16 décembre 2026, MKT-06 empêche une date d’affichage de rouvrir la période de parrainage. La suite expérimentale intégrée passe sur base nommée. La version candidate reste en attente de la validation des 24 scénarios financiers bloqués sur les règles originales.
 
 Le 16 décembre 2026, O-14 harmonise les devises actives pour le portefeuille et les devis de paiement. Les reçus payés restent accessibles après désactivation. La validation A4 dépend toujours des 24 scénarios bloqués sur les règles originales.
+
+Le 16 décembre 2026, FIN-06 vérifie les frais du dépôt manuel à l’enregistrement. Une modification concurrente de la méthode publiée invalide le devis périmé. Le crédit reste soumis à approbation manuelle. A4 ouvert.

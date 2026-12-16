@@ -1,5 +1,5 @@
 import { checkoutPromoCode, readCheckoutPromo } from '../utils/checkoutPromo.ts';
-import { assertManualFulfillmentReview, assertRefundReview, creditBalance, refundBalance, sameManualDeposit } from '../utils/financialReview';
+import { assertManualDepositQuote, assertManualFulfillmentReview, assertRefundReview, creditBalance, refundBalance, sameManualDeposit } from '../utils/financialReview';
 import type { User } from 'firebase/auth';
 import {
   collection,
@@ -2076,29 +2076,45 @@ export async function submitDepositRequest(params: {
   if (params.method.kind === 'gateway' || params.method.id === STRIPE_GATEWAY_METHOD_ID) {
     throw new Error('Utilisez le paiement sécurisé Stripe Checkout pour cette méthode.');
   }
+  const methodId = params.method.id;
+  if (params.method.kind !== 'manual' || !/^[a-zA-Z0-9_-]{1,80}$/.test(methodId)) {
+    throw new Error('Méthode de dépôt invalide.');
+  }
   const depositId = sanitizeId(`dep-${params.uid.slice(0, 8)}-${Date.now()}`);
   const path = `clientDeposits/${depositId}`;
   try {
-    await setDoc(doc(db, 'clientDeposits', depositId), {
-      ownerUid: params.uid,
-      clientEmail: clamp(params.clientEmail, 254),
-      clientName: clamp(params.clientName, 120) || 'Client E-TOPUP',
-      methodId: clamp(params.method.id, 80),
-      methodName: clamp(params.method.nameFr, 80),
-      currency: params.method.currency,
-      grossAmount: params.grossAmount,
-      feeAmount: params.feeAmount,
-      netCreditAmount: params.netCreditAmount,
-      paymentRef: clamp(params.paymentRef, 120),
-      senderName: clamp(params.senderName, 120),
-      note: clamp(params.note, 300),
-      status: 'EN_ATTENTE',
-      adminNote: '',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (tx) => {
+      const settings = await tx.get(doc(db, 'storeSettings', 'public'));
+      // Mirror the storefront fallback only for a genuinely empty visible catalogue.
+      // A failed read must never be interpreted as a missing method.
+      const fallback = DEFAULT_DEPOSIT_METHODS.find(m => m.id === methodId && m.kind === 'manual');
+      const useDefault = fallback && (await getDocsFromServer(query(
+        collection(db, 'depositMethods'), where('visibleInClient', '==', true), limit(1)
+      ))).empty;
+      const method = useDefault ? fallback : (await tx.get(doc(db, 'depositMethods', methodId))).data();
+      assertManualDepositQuote(params, method, settings.data()?.activeCurrencies);
+      tx.set(doc(db, 'clientDeposits', depositId), {
+        ownerUid: params.uid,
+        clientEmail: clamp(params.clientEmail, 254),
+        clientName: clamp(params.clientName, 120) || 'Client E-TOPUP',
+        methodId,
+        methodName: clamp(params.method.nameFr, 80),
+        currency: params.method.currency,
+        grossAmount: params.grossAmount,
+        feeAmount: params.feeAmount,
+        netCreditAmount: params.netCreditAmount,
+        paymentRef: clamp(params.paymentRef, 120),
+        senderName: clamp(params.senderName, 120),
+        note: clamp(params.note, 300),
+        status: 'EN_ATTENTE',
+        adminNote: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
     });
     return depositId;
   } catch (err) {
+    if (err instanceof Error && /Dépôt non enregistré|Montant invalide/.test(err.message)) throw err;
     handleFirestoreError(err, OperationType.CREATE, path);
   }
 }

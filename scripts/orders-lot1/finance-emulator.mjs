@@ -410,8 +410,48 @@ try{
 
       continue;
     }
-    const input={uid,clientEmail:email,clientName:'Demo',method:{id:'manual',nameFr:'Demo',currency},
+    const input={uid,clientEmail:email,clientName:'Demo',method:{id:'manual',kind:'manual',nameFr:'Demo',currency},
       grossAmount:10,feeAmount:1,netCreditAmount:9,paymentRef:'demo-'+currency,senderName:'Demo',note:''};
+    const methodRef=seed.doc('depositMethods/manual');
+    const terms={...input.method,active:true,isConfigured:true,visibleInClient:true,
+      minAmount:5,maxAmount:100,feePercent:5,feeFixed:0.5};
+    const pending=async()=> (await seed.collection('clientDeposits').where('ownerUid','==',uid).get()).size;
+    const baseline=await pending();
+    if(currency==='USD'){
+      const {DEFAULT_DEPOSIT_METHODS}=await import('../../src/data/clientDefaults.ts');
+      const method=DEFAULT_DEPOSIT_METHODS.find(m=>m.id==='bank-usd');
+      const legacy=await client.submitDepositRequest({...input,method,feeAmount:0,netCreditAmount:10});
+      const saved=await client.read('clientDeposits/'+legacy);
+      assert.equal(saved.status,'EN_ATTENTE');
+      assert.equal(saved.netCreditAmount,10);
+      await seed.doc('clientDeposits/'+legacy).delete();
+    }
+    for(const change of [{active:false},{isConfigured:false},{kind:'gateway'},{feePercent:'5'},
+      {feeFixed:1},{accountValue:'changed'},{minAmount:11},{maxAmount:9},{currency:'OTHER'}]){
+      await methodRef.set({...terms,...change});
+      await assert.rejects(client.submitDepositRequest(input),/Dépôt non enregistré/);
+    }
+    await methodRef.set({...terms,visibleInClient:false});
+    await denied(client.submitDepositRequest(input));
+    await methodRef.set(terms);
+    await assert.rejects(client.submitDepositRequest({...input,feeAmount:0,netCreditAmount:10}),/Dépôt non enregistré/);
+    const publicConfig=seed.doc('storeSettings/public');
+    await publicConfig.set({isPublic:true,activeCurrencies:currencies.filter(c=>c!==currency)});
+    await assert.rejects(client.submitDepositRequest(input),/Dépôt non enregistré/);
+    await publicConfig.delete();
+    // Simulate a tariff change after the first transaction reads.
+    const sdk=require('firebase/firestore');
+    let attempts=0;
+    const changed={...sdk,runTransaction:(db,work)=>runTransaction(db,async tx=>{
+      attempts++;
+      await work(tx);
+      if(attempts===1)await methodRef.update({feeFixed:1});
+    })};
+    const retry=service(name=>name==='firebase/firestore'?changed:require(name),{exports:{}},client.db);
+    await assert.rejects(retry.submitDepositRequest(input),/Dépôt non enregistré/);
+    assert.equal(attempts,2);
+    assert.equal(await pending(),baseline);
+    await methodRef.set(terms);
     const id=await client.submitDepositRequest(input);
     const path='clientDeposits/'+id;
     const deposit=await operator.read(path);

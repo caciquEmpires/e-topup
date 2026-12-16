@@ -1,4 +1,6 @@
-import type { ClientOrder, ClientDeposit } from '../types/client';
+import type { ClientOrder, ClientDeposit, DepositMethod } from '../types/client';
+
+import { computeDepositBreakdown, readActiveCurrencies } from './clientMath.ts';
 
 type RecordData = Record<string, unknown>;
 
@@ -66,4 +68,28 @@ export function assertManualFulfillmentReview(order: ClientOrder, current: Recor
       codes.some((code, index) => typeof code !== 'string' || code !== reviewed[index])) {
     throw Error('Livraison bloquée. Actualisez la commande et vérifiez le paiement et le remboursement.');
   }
+}
+
+// Only create a pending request. Approval still checks the reviewed document separately.
+export function assertManualDepositQuote(
+  quote: { method: DepositMethod; grossAmount: number; feeAmount: number; netCreditAmount: number },
+  live: Partial<DepositMethod> | undefined,
+  activeCurrencies: unknown
+): void {
+  const { method, grossAmount, feeAmount, netCreditAmount } = quote;
+  const invalid = new Error('Dépôt non enregistré. Actualisez la méthode, les frais et le montant.');
+  if (!live || live.kind !== 'manual' || live.active !== true || live.visibleInClient !== true ||
+      live.isConfigured !== true || live.currency !== method.currency ||
+      !readActiveCurrencies(activeCurrencies).includes(method.currency) ||
+      live.nameFr !== method.nameFr || (live.accountValue ?? '') !== (method.accountValue ?? '')) throw invalid;
+  const { minAmount, maxAmount, feePercent, feeFixed } = live;
+  if (typeof minAmount !== 'number' || !Number.isFinite(minAmount) || minAmount < 0 ||
+      typeof maxAmount !== 'number' || !Number.isFinite(maxAmount) || maxAmount < minAmount ||
+      typeof feePercent !== 'number' || !Number.isFinite(feePercent) || feePercent < 0 || feePercent > 50 ||
+      typeof feeFixed !== 'number' || !Number.isFinite(feeFixed) || feeFixed < 0 ||
+      !Number.isFinite(grossAmount) || grossAmount < minAmount || grossAmount > maxAmount) throw invalid;
+  const expected = computeDepositBreakdown(grossAmount, { currency: method.currency, feePercent, feeFixed });
+  if (expected.grossAmount !== grossAmount || expected.feeAmount !== feeAmount ||
+      expected.netCreditAmount !== netCreditAmount || netCreditAmount <= 0 ||
+      cents(grossAmount) - cents(feeAmount) !== cents(netCreditAmount)) throw invalid;
 }

@@ -580,3 +580,17 @@ node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named
 ```
 
 La première commande sous Bash couvre le panier avec coupon, le reçu payé, les devis de recharge et de produit et les lectures REST simulées. Distinguer une absence historique (404) des refus 403 et erreurs 503. En USD, DOP et HTG, simuler un panier encore autorisé localement puis exclure sa devise côté boutique. Tester aussi une liste vide, une entrée inconnue mélangée à une entrée valide et une chaîne. Exiger CURRENCY_DISABLED avant écriture et contrôler portefeuille, profil, commande, journal et notification. Sur variante expérimentale, désactiver ensuite la devise après paiement et récupérer le même reçu sans deuxième débit. Les essais de devis n’ouvrent aucune session externe. Le contrôle du service ne remplace pas les règles.
+
+### FIN-06 — devis de dépôt manuel
+
+Sous Node 22 et Java 21, avec le JAR épinglé, sur doubles et base nommée jetable uniquement.
+
+```sh
+node -r ./scripts/orders-lot1/loopback-only.cjs --import tsx --test scripts/orders-lot1/finance.test.mjs
+node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --named --referral-trial
+node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named
+```
+
+Pour USD, DOP et HTG, tester les méthodes désactivées, non configurées, masquées ou de type passerelle, les frais invalides ou modifiés, le changement de compte, les bornes, la devise incohérente, le net falsifié et la devise désactivée. Modifier les frais fixes après lecture. Exiger deux tentatives, le refus du devis périmé et aucune demande supplémentaire. Rétablir les conditions, créer une demande en attente et vérifier une seule approbation concurrente ainsi que le rejet séparé.
+
+En USD, vérifier aussi la méthode historique par défaut quand la liste visible est vide. La requête de présence limitée à un document est relancée à chaque tentative mais reste extérieure au suivi transactionnel du SDK. Une première publication simultanée dans un catalogue vide pourrait donc être manquée. Les documents de méthode publiée et de paramètres lus par la transaction sont suivis. Le contrôle du service ne remplace ni les règles ni la vérification manuelle du justificatif.

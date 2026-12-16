@@ -430,3 +430,9 @@ Départ GitHub `13975070434b6c2ef8a06ffcf8c06b91c1bd74f3`. Le calcul du bonus ut
 Départ GitHub `81d90ba8a1214ef6f466968096dacfff059a462f`. La commande portefeuille vérifie la devise au moment de la transaction. Les devis de recharge et de produit respectent une liste vide ou invalide. Une lecture REST refusée ne rétablit plus les devises par défaut. Les paramètres historiques absents conservent les trois devises. Sur émulateur nommé, douze refus avant écriture et, sur variante expérimentale, trois reçus relus après désactivation sans deuxième débit.
 
 `node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named` sur empreinte source `2b90df094dc7c98d5f71211130ce7354873c0c1fc53de368b0bed501ae90df9f`. TypeScript, lint des règles, 235 tests, 185 contrôles des règles et 48 contrôles supplémentaires avec opérateur fictif réussis. Compilation Vite réussie. Audit officiel en sortie 2 avec 27/51 réussites et 24 blocages. A4 ouvert, 23/24.
+
+### 16 décembre 2026 — FIN-06, validation du devis de dépôt manuel
+
+Départ GitHub `e40ac02ec732461c4936333f9eadcfd68f3f4734`. Vérification de la méthode publiée, de la devise, des frais et du net avant création en attente. Sur émulateur nommé, 13 refus par devise, dont un changement de frais pendant la transaction. Approbation concurrente, rejet et méthode par défaut USD vérifiés. La première publication concurrente dans un catalogue vide reste une limite de la détection du mode historique.
+
+`node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named` sur empreinte source `28ec88f6bc09cf0d822bd95041985b8355b7c8916c1f5c0418af229cd798b902`. TypeScript, lint des règles, 236 tests, 185 contrôles des règles et 48 contrôles supplémentaires avec opérateur fictif réussis. Compilation Vite réussie. Audit officiel en sortie 2 avec 27/51 réussites et 24 blocages. A4 ouvert, 23/24.

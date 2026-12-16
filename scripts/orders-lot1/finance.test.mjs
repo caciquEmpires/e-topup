@@ -210,3 +210,22 @@ test('loyalty requires the active owner and the confirmed credit at the current 
   const id=rows.get('clientWallets/demo_USD').lastTxId;
   assert.equal(rows.get('clientLedger/'+id).amount,0.25);
 });
+
+test('manual deposit quote uses the current fees, bounds and exact cents',async()=>{
+  const {assertManualDepositQuote}=await import('../../src/utils/financialReview.ts');
+  const method={id:'demo',nameFr:'Demo',currency:'USD',kind:'manual',active:true,isConfigured:true,
+    visibleInClient:true,minAmount:1.15,maxAmount:10,feePercent:5,feeFixed:0.04};
+  const quote={method,grossAmount:1.15,feeAmount:0.10,netCreditAmount:1.05};
+  const check=(values,live=method,currencies=['USD'])=>assertManualDepositQuote(values,live,currencies);
+  check(quote);
+  check({...quote,grossAmount:10,feeAmount:0.54,netCreditAmount:9.46});
+  for(const change of [{grossAmount:1.151},{grossAmount:NaN},{feeAmount:'0.10'},
+    {netCreditAmount:1.06},{feeAmount:0,netCreditAmount:1.15}]){
+    assert.throws(()=>check({...quote,...change}),/Dépôt non enregistré/);
+  }
+  for(const change of [{feePercent:51},{feeFixed:-1},{minAmount:NaN},{maxAmount:Infinity},
+    {feePercent:'5'},{active:'true'},{visibleInClient:false},{isConfigured:false}]){
+    assert.throws(()=>check(quote,{...method,...change}),/Dépôt non enregistré/);
+  }
+  assert.throws(()=>check(quote,method,[]),/Dépôt non enregistré/);
+});
