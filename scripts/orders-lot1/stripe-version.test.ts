@@ -1,3 +1,4 @@
+import {referenceRules} from './reference-rules.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {StarterTierFirestoreStripeStore, StripeWriteConflict} from '../../src/server/stripeRestStore.ts';
@@ -41,9 +42,8 @@ test('product order pins the exact server revision and never retries a conflict'
 });
 
 test('Stripe emulator variant is reversible and confined to its update predicate',async()=>{
-  const {readFileSync}=await import('node:fs');
   const {stripeTrial}=await import('./loyalty-trial.mjs');
-  const original=readFileSync('firestore.rules','utf8');
+  const original=referenceRules();
   const variant=stripeTrial(original);
   const start=original.indexOf('allow update: if ',original.indexOf('match /stripeTransactions/{txId}'));
   const end=original.indexOf(';',start);
@@ -89,9 +89,8 @@ test('a competing create never returns a fabricated successful checkout',async t
 });
 
 test('guarded trial preserves the Stripe predicates and fails closed on schema drift',async()=>{
-  const {readFileSync}=await import('node:fs');
   const {stripeTrial,stripeGuardTrial}=await import('./loyalty-trial.mjs');
-  const original=readFileSync('firestore.rules','utf8');
+  const original=referenceRules();
   const bound=stripeTrial(original);
   const guarded=stripeGuardTrial(original);
   // Reverse both moves independently, including the false branch of each guard.
