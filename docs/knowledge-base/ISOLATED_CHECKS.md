@@ -594,3 +594,16 @@ node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named
 Pour USD, DOP et HTG, tester les méthodes désactivées, non configurées, masquées ou de type passerelle, les frais invalides ou modifiés, le changement de compte, les bornes, la devise incohérente, le net falsifié et la devise désactivée. Modifier les frais fixes après lecture. Exiger deux tentatives, le refus du devis périmé et aucune demande supplémentaire. Rétablir les conditions, créer une demande en attente et vérifier une seule approbation concurrente ainsi que le rejet séparé.
 
 En USD, vérifier aussi la méthode historique par défaut quand la liste visible est vide. La requête de présence limitée à un document est relancée à chaque tentative mais reste extérieure au suivi transactionnel du SDK. Une première publication simultanée dans un catalogue vide pourrait donc être manquée. Les documents de méthode publiée et de paramètres lus par la transaction sont suivis. Le contrôle du service ne remplace ni les règles ni la vérification manuelle du justificatif.
+
+### FIN-07 — reprise d’une demande de dépôt manuel
+
+Sous Node 22 et Java 21, avec le JAR épinglé, utiliser les données synthétiques de la base nommée jetable.
+
+```sh
+node scripts/orders-lot1/finance-emulator.mjs java "$JAR" --named
+node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named
+```
+
+Dans chaque devise, simuler la perte de la réponse après validation, puis la perte simultanée de la réponse et de la relecture serveur. Dans ce dernier cas, exiger une erreur avant de récupérer la même demande au retour de la connexion. Vérifier une seule création pour deux envois simultanés. Refuser un autre utilisateur, une clé invalide, les champs trop longs et les modifications de référence, d’expéditeur, de note ou de montants. Une nouvelle tentative après approbation conserve le crédit unique. Une demande rejetée reste clôturée.
+
+Le formulaire garde en mémoire une seule tentative par saisie et compte. Le verrou empêche deux envois simultanés du formulaire. Le service utilise la même clé après une erreur et confirme uniquement une demande identique en attente ou approuvée, relue directement sur le serveur. La clé est effacée après succès et ne survit pas à un rechargement. Les essais SDK couvrent le service, sans test graphique du formulaire. La référence de paiement ne constitue pas un identifiant unique entre plusieurs sessions.

@@ -436,3 +436,9 @@ Départ GitHub `81d90ba8a1214ef6f466968096dacfff059a462f`. La commande portefeui
 Départ GitHub `e40ac02ec732461c4936333f9eadcfd68f3f4734`. Vérification de la méthode publiée, de la devise, des frais et du net avant création en attente. Sur émulateur nommé, 13 refus par devise, dont un changement de frais pendant la transaction. Approbation concurrente, rejet et méthode par défaut USD vérifiés. La première publication concurrente dans un catalogue vide reste une limite de la détection du mode historique.
 
 `node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named` sur empreinte source `28ec88f6bc09cf0d822bd95041985b8355b7c8916c1f5c0418af229cd798b902`. TypeScript, lint des règles, 236 tests, 185 contrôles des règles et 48 contrôles supplémentaires avec opérateur fictif réussis. Compilation Vite réussie. Audit officiel en sortie 2 avec 27/51 réussites et 24 blocages. A4 ouvert, 23/24.
+
+### 16 décembre 2026 — FIN-07, reprise du dépôt manuel
+
+Départ GitHub `4857aae24d84f755fa80fd4fa46f5c0c99f2957f`. Le formulaire conserve la clé de la tentative tant que la demande reste identique et non confirmée. Sur émulateur nommé, réponse perdue, lecture indisponible puis rétablie, soumissions concurrentes, demande divergente et reprise après décision vérifiées en USD, DOP et HTG. Aucun crédit supplémentaire.
+
+`node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named` sur empreinte source `66cc179c751dae4d332b9e5ab63617ba58eaea3eb53773a37127521b4196b408`. TypeScript, lint des règles, 236 tests, 185 contrôles des règles et 48 contrôles supplémentaires avec opérateur fictif réussis. Vite réussi. Audit officiel en sortie 2 avec 27/51 réussites et 24 blocages. A4 ouvert, 23/24.

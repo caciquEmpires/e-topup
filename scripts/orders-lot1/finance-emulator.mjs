@@ -452,8 +452,37 @@ try{
     assert.equal(attempts,2);
     assert.equal(await pending(),baseline);
     await methodRef.set(terms);
-    const id=await client.submitDepositRequest(input);
+    const submission={...input,idempotencyKey:'submit-'+currency};
+    for(const change of [{idempotencyKey:'invalid/key'},{paymentRef:'x'.repeat(121)},
+      {senderName:'x'.repeat(121)},{note:'x'.repeat(301)}]){
+      await assert.rejects(client.submitDepositRequest({...submission,...change}),/informations de dépôt invalides/);
+    }
+    // Simulate a lost acknowledgement after Firestore has committed.
+    const lost={...sdk,runTransaction:async(db,work)=>{
+      await runTransaction(db,work);
+      throw Error('Simulated lost response');
+    }};
+    const offline={...lost,getDocFromServer:async()=>{throw Error('Simulated offline read');}};
+    const disconnected=service(name=>name==='firebase/firestore'?offline:require(name),{exports:{}},client.db);
+    const uncertain={...submission,idempotencyKey:'uncertain-'+currency,paymentRef:'uncertain'};
+    await assert.rejects(disconnected.submitDepositRequest(uncertain),/Simulated lost response/);
+    assert.equal(await pending(),baseline+1);
+    const recovered=await client.submitDepositRequest(uncertain);
+    assert.equal(await pending(),baseline+1);
+    assert.equal((await client.read('clientDeposits/'+recovered)).paymentRef,'uncertain');
+    await seed.doc('clientDeposits/'+recovered).delete();
+    const interrupted=service(name=>name==='firebase/firestore'?lost:require(name),{exports:{}},client.db);
+    const id=await interrupted.submitDepositRequest(submission);
     const path='clientDeposits/'+id;
+    const saved=(await seed.doc(path).get()).data();
+    assert.equal(await client.submitDepositRequest(submission),id);
+    for(const change of [{paymentRef:'changed'},{senderName:'changed'},{note:'changed'},
+      {grossAmount:20,feeAmount:1.5,netCreditAmount:18.5}]){
+      await assert.rejects(client.submitDepositRequest({...submission,...change}),/autre demande/);
+    }
+    await denied(other.submitDepositRequest(submission));
+    assert.deepEqual((await seed.doc(path).get()).data(),saved);
+    assert.equal(await pending(),baseline+1);
     const deposit=await operator.read(path);
     assert.equal(deposit.status,'EN_ATTENTE');
     await denied(other.read(path));
@@ -466,9 +495,18 @@ try{
     assert.equal((await client.read('clientLedger/'+credited.lastTxId)).amount,9);
     assert.equal((await client.read('clientNotifications/notif-'+credited.lastTxId)).kind,'deposit');
     await assert.rejects(operator.rejectClientDepositAdmin(deposit,''),/rejeté/);
-    const rejected='clientDeposits/'+await client.submitDepositRequest({...input,paymentRef:'second'});
+    assert.equal(await client.submitDepositRequest(submission),id);
+    assert.equal((await client.read(path)).status,'APPROUVE');
+    const secondInput={...input,paymentRef:'second',idempotencyKey:'second-'+currency};
+    const [one,two]=await Promise.all([client.submitDepositRequest(secondInput),client.submitDepositRequest(secondInput)]);
+    assert.equal(one,two);
+    assert.equal(await pending(),baseline+2);
+    const rejected='clientDeposits/'+one;
     const second=await operator.read(rejected);
     await operator.rejectClientDepositAdmin(second,'Demo');
+    await assert.rejects(client.submitDepositRequest(secondInput),/clôturée/);
+    assert.equal((await client.read(rejected)).status,'REJETE');
+    assert.equal(await pending(),baseline+2);
     await assert.rejects(operator.approveClientDepositAtomic(second,''),/approuvé/);
     assert.equal((await client.read(wallet)).balance,9);
     console.log('PASS deposit',currency);

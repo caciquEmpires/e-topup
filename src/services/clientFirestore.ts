@@ -6,6 +6,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   getDocsFromServer,
   documentId,
@@ -2072,6 +2073,7 @@ export async function submitDepositRequest(params: {
   paymentRef: string;
   senderName: string;
   note: string;
+  idempotencyKey?: string;
 }): Promise<string> {
   if (params.method.kind === 'gateway' || params.method.id === STRIPE_GATEWAY_METHOD_ID) {
     throw new Error('Utilisez le paiement sécurisé Stripe Checkout pour cette méthode.');
@@ -2080,7 +2082,27 @@ export async function submitDepositRequest(params: {
   if (params.method.kind !== 'manual' || !/^[a-zA-Z0-9_-]{1,80}$/.test(methodId)) {
     throw new Error('Méthode de dépôt invalide.');
   }
-  const depositId = sanitizeId(`dep-${params.uid.slice(0, 8)}-${Date.now()}`);
+  const key = params.idempotencyKey ?? generateCheckoutIdempotencyKey();
+  if (!/^[a-zA-Z0-9_-]{8,48}$/.test(key) || params.paymentRef.trim().length > 120 ||
+      params.senderName.trim().length > 120 || params.note.trim().length > 300) {
+    throw new Error('Référence ou informations de dépôt invalides.');
+  }
+  const depositId = sanitizeId(`dep-${params.uid.slice(0, 8)}-${key}`);
+  const depositRef = doc(db, 'clientDeposits', depositId);
+  const request = {
+    ownerUid: params.uid,
+    clientEmail: clamp(params.clientEmail, 254),
+    clientName: clamp(params.clientName, 120) || 'Client E-TOPUP',
+    methodId,
+    methodName: clamp(params.method.nameFr, 80),
+    currency: params.method.currency,
+    grossAmount: params.grossAmount,
+    feeAmount: params.feeAmount,
+    netCreditAmount: params.netCreditAmount,
+    paymentRef: clamp(params.paymentRef, 120),
+    senderName: clamp(params.senderName, 120),
+    note: clamp(params.note, 300),
+  };
   const path = `clientDeposits/${depositId}`;
   try {
     await runTransaction(db, async (tx) => {
@@ -2093,19 +2115,8 @@ export async function submitDepositRequest(params: {
       ))).empty;
       const method = useDefault ? fallback : (await tx.get(doc(db, 'depositMethods', methodId))).data();
       assertManualDepositQuote(params, method, settings.data()?.activeCurrencies);
-      tx.set(doc(db, 'clientDeposits', depositId), {
-        ownerUid: params.uid,
-        clientEmail: clamp(params.clientEmail, 254),
-        clientName: clamp(params.clientName, 120) || 'Client E-TOPUP',
-        methodId,
-        methodName: clamp(params.method.nameFr, 80),
-        currency: params.method.currency,
-        grossAmount: params.grossAmount,
-        feeAmount: params.feeAmount,
-        netCreditAmount: params.netCreditAmount,
-        paymentRef: clamp(params.paymentRef, 120),
-        senderName: clamp(params.senderName, 120),
-        note: clamp(params.note, 300),
+      tx.set(depositRef, {
+        ...request,
         status: 'EN_ATTENTE',
         adminNote: '',
         createdAt: serverTimestamp(),
@@ -2114,6 +2125,20 @@ export async function submitDepositRequest(params: {
     });
     return depositId;
   } catch (err) {
+    // A second create cannot overwrite a pending deposit. Resolve an uncertain
+    // first commit from the server only, never from the local Firestore cache.
+    if (params.idempotencyKey) {
+      const saved = await getDocFromServer(depositRef).catch(() => undefined);
+      const data = saved?.data();
+      if (data) {
+        if ((data.kind !== undefined && data.kind !== 'manual') ||
+            !Object.entries(request).every(([field, value]) => data[field] === value)) {
+          throw new Error('Cette référence correspond à une autre demande de dépôt.');
+        }
+        if (data.status === 'EN_ATTENTE' || data.status === 'APPROUVE') return depositId;
+        throw new Error('Cette demande de dépôt est clôturée. Vérifiez son historique.');
+      }
+    }
     if (err instanceof Error && /Dépôt non enregistré|Montant invalide/.test(err.message)) throw err;
     handleFirestoreError(err, OperationType.CREATE, path);
   }

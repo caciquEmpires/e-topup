@@ -222,6 +222,8 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
   const [paymentRef, setPaymentRef] = useState('');
   const [senderName, setSenderName] = useState('');
   const [note, setNote] = useState('');
+  const [depositAttempt] = useState(createCheckoutAttempt);
+  const depositLock = React.useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [depositMsg, setDepositMsg] = useState<string | null>(null);
   const [depositErr, setDepositErr] = useState<string | null>(null);
@@ -334,6 +336,7 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
 
   const handleSubmitDeposit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (depositLock.current) return;
     setDepositMsg(null);
     setDepositErr(null);
 
@@ -385,9 +388,10 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
       return;
     }
 
+    depositLock.current = true;
     setSubmitting(true);
     try {
-      await submitDepositRequest({
+      const request = {
         uid: user.uid,
         clientEmail: user.email || profile?.email || '',
         clientName: profile?.displayName || user.displayName || 'Client E-TOPUP',
@@ -398,7 +402,14 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
         paymentRef: paymentRef.trim(),
         senderName: resolvedSender,
         note: note.trim(),
+      };
+      // Exclude display metadata and refresh timestamps from the pending attempt.
+      const idempotencyKey = depositAttempt.keyFor(user.uid, {
+        methodId: selectedMethod.id, currency: selectedMethod.currency,
+        ...breakdown, paymentRef: request.paymentRef, senderName: resolvedSender, note: request.note,
       });
+      await submitDepositRequest({ ...request, idempotencyKey });
+      depositAttempt.clear();
       setGrossAmountInput('');
       setPaymentRef('');
       setNote('');
@@ -406,6 +417,7 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
     } catch (err) {
       setDepositErr(err instanceof Error ? err.message : 'Erreur lors de la soumission.');
     } finally {
+      depositLock.current = false;
       setSubmitting(false);
     }
   };

@@ -107,3 +107,5 @@ Le 16 décembre 2026, MKT-06 empêche une date d’affichage de rouvrir la péri
 Le 16 décembre 2026, O-14 harmonise les devises actives pour le portefeuille et les devis de paiement. Les reçus payés restent accessibles après désactivation. La validation A4 dépend toujours des 24 scénarios bloqués sur les règles originales.
 
 Le 16 décembre 2026, FIN-06 vérifie les frais du dépôt manuel à l’enregistrement. Une modification concurrente de la méthode publiée invalide le devis périmé. Le crédit reste soumis à approbation manuelle. A4 ouvert.
+
+Le 16 décembre 2026, FIN-07 protège la nouvelle tentative de dépôt manuel dans le même formulaire. Les contrôles du service passent sur émulateur dans les trois devises. Aucun rapprochement automatique entre sessions. A4 reste ouvert.
