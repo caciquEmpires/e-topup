@@ -1,3 +1,4 @@
+import {listenLocal} from './listen-local.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import express from 'express';
@@ -7,7 +8,7 @@ import {buildHexzOrderNote} from '../../src/utils/hexzBinding.ts';
 import {normalizeHexzOrder} from '../../src/utils/hexzApi.ts';
 import type {FirestoreRestCommitWrite} from '../../src/utils/firestoreRest.ts';
 
-function fixture(beforeCreate = async () => {}) {
+async function fixture(beforeCreate = async () => {}) {
   const app=express();
   const version='2026-12-13T09:00:00.123456Z';
   const order:Record<string,unknown>={ownerUid:'demo',paymentStatus:'PAYE',refundStatus:'AUCUN',
@@ -50,7 +51,7 @@ function fixture(beforeCreate = async () => {}) {
       return {ok:flags.create,data:flags.create?{id:'link',status:'completed',note:payload.note}:null};
     }
   });
-  const server=app.listen(0,'127.0.0.1',()=>{});
+  const server = await listenLocal(app);
   const address=server.address();assert.ok(address && typeof address!=='string');
   const post=(action='fulfill',id='ord',token='fixture')=>fetch(
     'http://127.0.0.1:'+address.port+'/api/client/orders/'+id+'/'+action,
@@ -60,7 +61,7 @@ function fixture(beforeCreate = async () => {}) {
 }
 
 test('a failed lookup never turns into a second creation, even with only a reference',async()=>{
-  const f=fixture();
+  const f=await fixture();
   try {
     f.flags.lookup=false;
     for(const field of ['hexzOrderId','hexzReferenceCode']){
@@ -74,7 +75,7 @@ test('a failed lookup never turns into a second creation, even with only a refer
 });
 
 test('pending refunds, mismatched products, malformed targets and stale versions stop before creation',async()=>{
-  const f=fixture();
+  const f=await fixture();
   try {
     const initial={...f.order};
     for(const change of [{refundStatus:'DEMANDE'},{paymentStatus:'REMBOURSE'},{fulfillmentStatus:'LIVRE'},
@@ -94,7 +95,7 @@ test('pending refunds, mismatched products, malformed targets and stale versions
 });
 
 test('manual mode and unavailable settings do not create supplier orders',async()=>{
-  const f=fixture();
+  const f=await fixture();
   try {
     f.flags.enabled=false;
     assert.equal((await (await f.post()).json()).manualFulfillment,true);
@@ -106,7 +107,7 @@ test('manual mode and unavailable settings do not create supplier orders',async(
 });
 
 test('delivery keeps the original key and destination, and only returns codes after a versioned write',async()=>{
-  const f=fixture();
+  const f=await fixture();
   try {
     const response=await f.post();
     assert.equal(response.status,200);
@@ -126,7 +127,7 @@ test('delivery keeps the original key and destination, and only returns codes af
 });
 
 test('uncertain creation and unrelated supplier responses expose no codes and leave the order untouched',async()=>{
-  const f=fixture();
+  const f=await fixture();
   try {
     f.flags.create=false;
     assert.equal((await f.post()).status,503);
@@ -144,7 +145,7 @@ test('overlapping requests on one instance create only once and release the guar
   let enter!:()=>void, release!:()=>void;
   const started=new Promise<void>(resolve=>{enter=resolve;});
   const ready=new Promise<void>(resolve=>{release=resolve;});
-  const f=fixture(async()=>{enter();await ready;});
+  const f=await fixture(async()=>{enter();await ready;});
   try {
     const first=f.post();
     await started;
@@ -158,7 +159,7 @@ test('overlapping requests on one instance create only once and release the guar
 });
 
 test('delivery and sync require a verified identity before reading an order',async()=>{
-  const f=fixture();
+  const f=await fixture();
   try {
     for(const action of ['fulfill','sync']){
       for(const token of ['','invalid'])assert.equal((await f.post(action,'ord',token)).status,401);

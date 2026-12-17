@@ -1,3 +1,4 @@
+import {listenLocal} from './listen-local.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
@@ -48,7 +49,7 @@ function fixture(){
 }
 test('delegation enforces MFA, scope, eligibility, policy versions, explicit denies and immediate revocation',async()=>{
   const {app,store,db}=fixture();
-  const server=app.listen(0,'127.0.0.1',()=>{});
+  const server = await listenLocal(app);
   try{
     const address=server.address();assert.ok(address&&typeof address!=='string');
     const root='http://127.0.0.1:'+address.port;

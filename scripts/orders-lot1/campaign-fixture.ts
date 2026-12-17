@@ -1,3 +1,4 @@
+import {listenLocal} from './listen-local.ts';
 import assert from 'node:assert/strict';
 import express from 'express';
 import type {Auth} from 'firebase-admin/auth';
@@ -45,7 +46,7 @@ export async function fixture(realTime=false) {
   const app=express();
   app.use('/studio',contentRouter(auth,db,assets));
   app.use('/campaigns',campaignRouter(auth,db,realTime?undefined:clock));
-  const server=app.listen(0,'127.0.0.1',()=>{});
+  const server = await listenLocal(app);
   const address=server.address();assert.ok(address&&typeof address!=='string');
   const root='http://127.0.0.1:'+address.port;
   const headers={authorization:'Bearer fixture','content-type':'application/json'};

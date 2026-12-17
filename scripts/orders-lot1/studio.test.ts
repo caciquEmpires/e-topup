@@ -1,3 +1,4 @@
+import {listenLocal} from './listen-local.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -81,7 +82,7 @@ test('Express CMS uses current server grants, compare-and-set and minimal audit 
   const auth={verifyIdToken:async()=>({uid:actor.uid,email_verified:true})} as unknown as Auth;
   const app=express();
   app.use(contentRouter(auth,db,assets));
-  const server=app.listen(0,'127.0.0.1',()=>{});
+  const server = await listenLocal(app);
   try {
     const addr=server.address();assert.ok(addr&&typeof addr!=='string');
     const url='http://127.0.0.1:'+addr.port+'/';

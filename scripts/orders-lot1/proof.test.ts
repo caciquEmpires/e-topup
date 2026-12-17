@@ -1,3 +1,4 @@
+import {listenLocal} from './listen-local.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fixture,event,orderPath,grant,policy} from './proof-fixture.ts';
@@ -49,7 +50,7 @@ test('review conflict on Express with explicit denials, verified resolution and 
   const auth={verifyIdToken:async()=>({uid:'reader',email_verified:true})} as unknown as Auth;
   const app=express();
   app.use(incidentRouter(auth,db));
-  const server=app.listen(0,'127.0.0.1',()=>{});
+  const server = await listenLocal(app);
   try {
     const addr=server.address();assert.ok(addr&&typeof addr!=='string');
     const url='http://127.0.0.1:'+addr.port+'/'+caseId;
@@ -126,7 +127,7 @@ test('Express returns a private history and receipt only for the current rights 
   const auth={verifyIdToken:async()=>({uid:'reader',email_verified:true})} as unknown as Auth;
   const app=express();
   app.use(createOrdersRouter(auth,createOrdersStore(db),randomBytes(32)));
-  const server=app.listen(0,'127.0.0.1',()=>{});
+  const server = await listenLocal(app);
   try {
     const addr=server.address();assert.ok(addr&&typeof addr!=='string');
     const url='http://127.0.0.1:'+addr.port+'/'+event.orderId+'?scope=';
@@ -164,7 +165,7 @@ test('Rappel différé lié à la session et à la version, quota et révocation
     const auth={verifyIdToken:async()=>({uid:'reader',email_verified:true})} as unknown as Auth;
     const app=express();
     app.use(incidentRouter(auth,db));
-    const server=app.listen(0,'127.0.0.1',()=>{});
+    const server = await listenLocal(app);
     t.after(()=>{server.close(()=>{});});
     const addr=server.address();assert.ok(addr&&typeof addr!=='string');
     const url='http://127.0.0.1:'+addr.port+'/'+path.split('/')[1];

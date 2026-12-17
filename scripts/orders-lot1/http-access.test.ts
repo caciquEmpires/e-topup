@@ -1,3 +1,4 @@
+import {listenLocal} from './listen-local.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
@@ -39,7 +40,7 @@ test('private supplier preview rechecks grants and draft revision after supplier
     during();
     return {changes:[{reference:'private',available:true}],next:null};
   }));
-  const server=app.listen(0,'127.0.0.1',()=>{});
+  const server = await listenLocal(app);
   try {
     const addr=server.address();
     assert.ok(addr && typeof addr!=='string');
@@ -76,7 +77,7 @@ test('supply snapshot locks revision and generation, exact offer only, denies ex
     during();
     return {changes:[{reference:'private',available:true}],next:duplicate&&!cursor?'more':null};
   }));
-  const server=app.listen(0,'127.0.0.1',()=>{});
+  const server = await listenLocal(app);
   try {
     const addr=server.address();
     assert.ok(addr&&typeof addr!=='string');

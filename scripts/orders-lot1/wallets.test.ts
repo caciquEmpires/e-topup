@@ -1,3 +1,4 @@
+import {listenLocal} from './listen-local.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
@@ -46,7 +47,7 @@ test('authenticated Express report, protected CSV, immediate revocation and no p
   const policy = financePolicy('demo');
   const app = express();
   app.use('/finance',fixtureFinance(auth,async () => ({policy,statements:demoWallets()})));
-  const server = app.listen(0,'127.0.0.1',() => {});
+  const server = await listenLocal(app);
   try {
     const addr = server.address();
     assert.ok(addr && typeof addr !== 'string');
