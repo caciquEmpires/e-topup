@@ -14,7 +14,9 @@ import { createHash } from 'node:crypto';
 const require=createRequire(import.meta.url);
 const proto=require('../../node_modules/@google-cloud/firestore/build/protos/firestore_v1_proto_api.js').google.firestore.v1;
 
-const [java,jar,mode]=process.argv.slice(2);
+const [java,jar,mode,dbFlag,...extra]=process.argv.slice(2);
+assert.ok(extra.length===0 && (dbFlag===undefined || dbFlag==='--default'));
+const databaseId=dbFlag==='--default'?'(default)':'etopup-fixtures';
 const referral=mode==='--referral-trial' || mode==='--referral-operator-trial';
 const combined=referral || mode==='--combined-trial' || mode==='--combined-operator-trial';
 const guardedOperator=mode==='--referral-operator-trial' || mode==='--combined-operator-trial' || mode==='--stripe-guard-operator-trial';
@@ -55,7 +57,7 @@ const router=root+'impl/firestore/CloudFirestoreV1Router';
 const keys=root+'firestore/FirestoreEmulatorMetadataKeys',ctx='io/grpc/Context';
 const source='com/google/firebase/rules/v1/Source', file='com/google/firebase/rules/v1/File';
 const prefix='com/google/firestore/v1/';
-const project='demo-et-isolated', database='projects/'+project+'/databases/etopup-fixtures/documents';
+const project='demo-et-isolated', database='projects/'+project+'/databases/'+databaseId+'/documents';
 const exception='com/google/cloud/datastore/core/exception/DatastoreException';
 const errorCode='com/google/apphosting/datastore/DatastoreV3Pb$Error$ErrorCode';
 

@@ -446,3 +446,7 @@ Départ GitHub `4857aae24d84f755fa80fd4fa46f5c0c99f2957f`. Le formulaire conserv
 ## 16 décembre 2026 · A4 validé en isolation
 
 Base ddba43a5a2882f13e98e799e970b3fbb2228ffbe. [Candidate 1e386271d7dc1994545c960cf39bbacc84665485 et recette](knowledge-base/A4.md). 24/24 sur la proposition séparée. Référence inchangée à 27/51, candidate à 51/51 sur deux bases, 185 contrôles, 48 opérateur, 68 refus, six courses coupons, 239 tests, Chromium, Auth Emulator, TypeScript, ESLint et Vite/PWA réussis. La validation isolée ne vaut ni approbation Studio ni autorisation de déployer.
+
+### A4 · vérification indépendante des deux bases
+
+Sur la révision 2cefd4b9d9060d1ebd8b321e5fd777258628b393, correction du choix de base du routeur embarqué. Les deux suites referralTrial passent, ainsi que 198 contrôles directs sur chaque base et les parcours RBAC+ sous émulateurs. [Preuves et limites](knowledge-base/A4.md). Aucun point supplémentaire.

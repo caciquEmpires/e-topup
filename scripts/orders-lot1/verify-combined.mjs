@@ -30,8 +30,10 @@ function verify(script,args,expected) {
   assert.equal(readFileSync('firestore.rules','utf8'),source);
   console.log('EXPERIMENT ONLY',label,'OK');
 }
-verify('embedded-rules',[mode],['PASS TRIAL 185']);
-verify('embedded-rules',['--'+variant+'-operator-trial'],['PASS TRIAL OPERATOR 48']);
+// The embedded router historically targets the named database.
+const dbArgs=flag?[]:['--default'];
+verify('embedded-rules',[mode,...dbArgs],['PASS TRIAL 185']);
+verify('embedded-rules',['--'+variant+'-operator-trial',...dbArgs],['PASS TRIAL OPERATOR 48']);
 let total=0;
 for(const [name,checks] of Object.entries(scenarios)){
   const args=flag?[flag]:[];
