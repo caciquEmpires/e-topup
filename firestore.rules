@@ -8,7 +8,7 @@ service cloud.firestore {
     }
 
     function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.matches('^[a-zA-Z0-9_\\-]{1,128}$');
     }
 
     function incoming() {
@@ -54,7 +54,7 @@ service cloud.firestore {
     }
 
     function isNonNegNum(val) {
-      return (val is int || val is float) && val >= 0;
+      return val is number && val >= 0;
     }
 
     function isValidWalletCurrency(val) {
@@ -426,27 +426,27 @@ service cloud.firestore {
         && data.uid is string && data.uid == uid && isValidId(data.uid)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
-        && isOptionalString(data, 'photoUrl', 500)
-        && isOptionalString(data, 'phone', 40)
-        && isOptionalString(data, 'country', 80)
+        && (data.get('photoUrl','') == '' || (data.photoUrl is string && data.photoUrl.size() <= 500))
+        && (data.get('phone','') == '' || (data.phone is string && data.phone.size() <= 40))
+        && (data.get('country','') == '' || (data.country is string && data.country.size() <= 80))
         && data.language in ['fr', 'es']
         && data.theme in ['dark', 'light']
         && isValidWalletCurrency(data.preferredCurrency)
         && data.referralCode is string && data.referralCode.size() >= 4 && data.referralCode.size() <= 32
-        && isOptionalString(data, 'referredByUid', 128)
+        && (data.get('referredByUid','') == '' || (data.referredByUid is string && data.referredByUid.size() <= 128))
         && data.referralRewarded is bool
         && data.loyaltyPoints is int && data.loyaltyPoints >= 0 && data.loyaltyPoints <= 10000000
         && isOptionalNonNegativeInt(data, 'loyaltyPointsUsd', 100000000)
         && isOptionalNonNegativeInt(data, 'loyaltyPointsDop', 100000000)
         && isOptionalNonNegativeInt(data, 'loyaltyPointsHtg', 100000000)
-        && isOptionalString(data, 'lastOrderId', 128)
-        && isOptionalString(data, 'lastReferralOrderId', 128)
-        && isOptionalString(data, 'lastLoyaltyTxId', 128)
-        && isOptionalString(data, 'lastLoyaltyCurrency', 12)
+        && (data.get('lastOrderId','') == '' || (data.lastOrderId is string && data.lastOrderId.size() <= 128))
+        && (data.get('lastReferralOrderId','') == '' || (data.lastReferralOrderId is string && data.lastReferralOrderId.size() <= 128))
+        && (data.get('lastLoyaltyTxId','') == '' || (data.lastLoyaltyTxId is string && data.lastLoyaltyTxId.size() <= 128))
+        && (data.get('lastLoyaltyCurrency','') == '' || (data.lastLoyaltyCurrency is string && data.lastLoyaltyCurrency.size() <= 12))
         && data.hasSecurityPin is bool
-        && isOptionalString(data, 'securityPinHash', 160)
+        && (data.get('securityPinHash','') == '' || (data.securityPinHash is string && data.securityPinHash.size() <= 160))
         && data.accountStatus in ['ACTIF', 'SUPPRESSION_DEMANDEE', 'SUSPENDU']
-        && isOptionalString(data, 'deletionReason', 300)
+        && (data.get('deletionReason','') == '' || (data.deletionReason is string && data.deletionReason.size() <= 300))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -472,12 +472,11 @@ service cloud.firestore {
     }
 
     function isValidClientWallet(data) {
-      return data.keys().hasAll(['ownerUid', 'currency', 'balance', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['ownerUid', 'currency', 'balance', 'lastTxId', 'createdAt', 'updatedAt'])
-        && data.ownerUid is string && isValidId(data.ownerUid)
+      return data.keys().hasOnly(['ownerUid', 'currency', 'balance', 'lastTxId', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerUid)
         && isValidWalletCurrency(data.currency)
         && isNonNegNum(data.balance)
-        && isOptionalString(data, 'lastTxId', 128)
+        && (data.get('lastTxId','') == '' || (data.lastTxId is string && data.lastTxId.size() <= 128))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -514,13 +513,7 @@ service cloud.firestore {
     }
 
     function isValidClientOrder(data) {
-      return data.keys().hasAll([
-          'ownerUid', 'receiptNumber', 'clientEmail', 'clientName', 'catalogItemId',
-          'category', 'brand', 'productName', 'region', 'quantity', 'unitPrice',
-          'discountAmount', 'totalAmount', 'saleCurrency', 'paymentMethod', 'paymentStatus',
-          'fulfillmentStatus', 'loyaltyPointsEarned', 'refundStatus', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
+      return data.keys().hasOnly([
           'ownerUid', 'receiptNumber', 'clientEmail', 'clientName', 'catalogItemId',
           'category', 'brand', 'productName', 'region', 'hexzProductId', 'quantity',
           'unitPrice', 'promoCode', 'discountAmount', 'totalAmount', 'saleCurrency',
@@ -529,53 +522,49 @@ service cloud.firestore {
           'giftMessage', 'fulfillmentError', 'loyaltyPointsEarned', 'refundStatus',
           'refundReason', 'createdAt', 'updatedAt'
         ])
-        && data.ownerUid is string && isValidId(data.ownerUid)
+        && isValidId(data.ownerUid)
         && data.receiptNumber is string && data.receiptNumber.size() >= 3 && data.receiptNumber.size() <= 64
         && data.clientEmail is string && data.clientEmail.size() >= 3 && data.clientEmail.size() <= 254
         && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120
-        && data.catalogItemId is string && isValidId(data.catalogItemId)
+        && isValidId(data.catalogItemId)
         && data.category in ['topup_game', 'gift_cards']
         && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80
         && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 140
         && data.region is string && data.region.size() >= 1 && data.region.size() <= 80
-        && isOptionalString(data, 'hexzProductId', 128)
+        && (data.get('hexzProductId','') == '' || (data.hexzProductId is string && data.hexzProductId.size() <= 128))
         && data.quantity is int && data.quantity >= 1 && data.quantity <= 500
         && isNonNegNum(data.unitPrice)
-        && isOptionalString(data, 'promoCode', 40)
+        && (data.get('promoCode','') == '' || (data.promoCode is string && data.promoCode.size() <= 40))
         && isNonNegNum(data.discountAmount)
         && isNonNegNum(data.totalAmount)
         && isValidWalletCurrency(data.saleCurrency)
         && data.paymentMethod in ['WALLET', 'STRIPE']
         && data.paymentStatus in ['PAYE', 'ANNULE', 'REMBOURSE']
         && data.fulfillmentStatus in ['EN_ATTENTE', 'EN_COURS', 'LIVRE', 'ECHEC']
-        && isOptionalString(data, 'hexzOrderId', 128)
-        && isOptionalString(data, 'hexzReferenceCode', 128)
-        && isOptionalString(data, 'giftCardCode', 400)
+        && (data.get('hexzOrderId','') == '' || (data.hexzOrderId is string && data.hexzOrderId.size() <= 128))
+        && (data.get('hexzReferenceCode','') == '' || (data.hexzReferenceCode is string && data.hexzReferenceCode.size() <= 128))
+        && (data.get('giftCardCode','') == '' || (data.giftCardCode is string && data.giftCardCode.size() <= 400))
         && (!('deliveredCodes' in data) || (
           data.deliveredCodes is list
           && data.deliveredCodes.size() <= 50
           && (data.deliveredCodes.size() == 0 || data.deliveredCodes[0] is string)
         ))
-        && isOptionalString(data, 'targetPayloadJson', 400)
-        && isOptionalString(data, 'giftMessage', 140)
-        && isOptionalString(data, 'fulfillmentError', 300)
+        && (data.get('targetPayloadJson','') == '' || (data.targetPayloadJson is string && data.targetPayloadJson.size() <= 400))
+        && (data.get('giftMessage','') == '' || (data.giftMessage is string && data.giftMessage.size() <= 140))
+        && (data.get('fulfillmentError','') == '' || (data.fulfillmentError is string && data.fulfillmentError.size() <= 300))
         && data.loyaltyPointsEarned is int && data.loyaltyPointsEarned >= 0 && data.loyaltyPointsEarned <= 1000000
         && data.refundStatus in ['AUCUN', 'DEMANDE', 'APPROUVE', 'REJETE']
-        && isOptionalString(data, 'refundReason', 300)
+        && (data.get('refundReason','') == '' || (data.refundReason is string && data.refundReason.size() <= 300))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     function isValidClientLedgerEntry(data) {
-      return data.keys().hasAll([
+      return data.keys().hasOnly([
           'ownerUid', 'currency', 'type', 'direction', 'amount',
           'balanceBefore', 'balanceAfter', 'reference', 'descriptionFr', 'descriptionEs', 'createdAt'
         ])
-        && data.keys().hasOnly([
-          'ownerUid', 'currency', 'type', 'direction', 'amount',
-          'balanceBefore', 'balanceAfter', 'reference', 'descriptionFr', 'descriptionEs', 'createdAt'
-        ])
-        && data.ownerUid is string && isValidId(data.ownerUid)
+        && isValidId(data.ownerUid)
         && isValidWalletCurrency(data.currency)
         && data.type in ['DEPOSIT', 'PURCHASE', 'REFUND', 'FEE', 'LOYALTY_CONVERSION', 'REFERRAL_BONUS', 'ADMIN_ADJUSTMENT']
         && data.direction in ['CREDIT', 'DEBIT']
@@ -589,20 +578,17 @@ service cloud.firestore {
     }
 
     function isValidClientNotification(data) {
-      return data.keys().hasAll([
-          'ownerUid', 'kind', 'titleFr', 'titleEs', 'bodyFr', 'bodyEs', 'read', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
+      return data.keys().hasOnly([
           'ownerUid', 'kind', 'titleFr', 'titleEs', 'bodyFr', 'bodyEs', 'read', 'linkView', 'createdAt', 'updatedAt'
         ])
-        && data.ownerUid is string && isValidId(data.ownerUid)
+        && isValidId(data.ownerUid)
         && data.kind in ['order', 'deposit', 'refund', 'loyalty', 'security', 'promo']
         && data.titleFr is string && data.titleFr.size() >= 1 && data.titleFr.size() <= 120
         && data.titleEs is string && data.titleEs.size() >= 1 && data.titleEs.size() <= 120
         && data.bodyFr is string && data.bodyFr.size() >= 1 && data.bodyFr.size() <= 360
         && data.bodyEs is string && data.bodyEs.size() >= 1 && data.bodyEs.size() <= 360
         && data.read is bool
-        && isOptionalString(data, 'linkView', 40)
+        && (data.get('linkView','') == '' || (data.linkView is string && data.linkView.size() <= 40))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -665,7 +651,11 @@ service cloud.firestore {
           'hexzTriggered', 'createdOrderId', 'createdHexzOrderId',
           'createdAt', 'updatedAt'
         ])
-        && data.internalRef is string && data.internalRef.size() >= 3 && data.internalRef.size() <= 64
+        && data.status in [
+          'EN_ATTENTE_PAIEMENT', 'EN_ATTENTE_VERIF', 'VERIFIE_STRIPE',
+          'APPROUVE', 'REJETE', 'ANNULE', 'EXPIRE', 'ECHEC', 'REMBOURSE'
+        ]
+        ? data.internalRef is string && data.internalRef.size() >= 3 && data.internalRef.size() <= 64
         && data.flow in ['wallet_topup', 'client_product', 'guest_product']
         && data.stripeMode in ['test', 'live']
         && data.livemode is bool
@@ -707,10 +697,6 @@ service cloud.firestore {
         && isOptionalNonNegativeNumber(data, 'conversionFeeUsd')
         && isOptionalNonNegativeNumber(data, 'netMerchantUsd')
         && isOptionalNonNegativeNumber(data, 'exchangeRate')
-        && data.status in [
-          'EN_ATTENTE_PAIEMENT', 'EN_ATTENTE_VERIF', 'VERIFIE_STRIPE',
-          'APPROUVE', 'REJETE', 'ANNULE', 'EXPIRE', 'ECHEC', 'REMBOURSE'
-        ]
         && isOptionalString(data, 'verificationMessage', 300)
         && isOptionalString(data, 'adminNote', 300)
         && isOptionalString(data, 'verifiedAtIso', 64)
@@ -723,7 +709,7 @@ service cloud.firestore {
         && isOptionalString(data, 'createdOrderId', 128)
         && isOptionalString(data, 'createdHexzOrderId', 128)
         && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+        && data.updatedAt is timestamp : false;
     }
 
     // Plafond de points de fidélité 1% par devise (100 pts = 1 unité dans la même devise) :
@@ -745,7 +731,7 @@ service cloud.firestore {
       let s = exists(settingsPath) ? get(settingsPath).data : {};
       let perUnit = s.get('loyaltyRedeemPtsPerUnit', 100);
       return isValidWalletCurrency(currency)
-        ? (points / (perUnit > 0 ? perUnit : 100) + 0.02)
+        ? (float(points) / (perUnit > 0 ? perUnit : 100) + 0.02)
         : 0;
     }
 
@@ -1011,15 +997,17 @@ service cloud.firestore {
             && incoming().hexzTriggered == false
           )
         );
-      allow update: if isValidId(txId)
+      function stripeUpdate(next, prev) {
+        return isValidId(txId)
         && isAdmin()
-        && isValidStripeTransaction(incoming())
-        && incoming().ownerUid == existing().ownerUid
-        && incoming().flow == existing().flow
-        && incoming().stripeMode == existing().stripeMode
-        && incoming().livemode == existing().livemode
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time;
+        && next.ownerUid == prev.ownerUid
+        && next.flow == prev.flow
+        && next.stripeMode == prev.stripeMode
+        && next.livemode == prev.livemode
+        && next.createdAt == prev.createdAt
+        && next.updatedAt == request.time ? isValidStripeTransaction(next) : false;
+      }
+      allow update: if stripeUpdate(incoming(), existing());
       allow delete: if false;
     }
 
@@ -1038,27 +1026,31 @@ service cloud.firestore {
         && incoming().code == codeId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isValidId(codeId)
+      function cachedcouponUpdate(next, prev) { let row = getAfter(/databases/$(database)/documents/clientOrders/$(next.lastOrderId)).data; return row.ownerUid == request.auth.uid
+            && row.promoCode == prev.code
+            && row.createdAt == request.time; }
+      function couponUpdate(next, prev) {
+        return next is map ? (isValidId(codeId)
         && isVerifiedUser()
-        && isValidPromoCode(incoming())
-        && incoming().code == existing().code
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
+        && isValidPromoCode(next)
+        && next.code == prev.code
+        && next.createdAt == prev.createdAt
+        && next.updatedAt == request.time
         && (
-          isAdmin() ||
+          
           (
-            existing().active == true
-            && incoming().usedCount == existing().usedCount + 1
-            && incoming().usedCount <= existing().maxUses
-            && incoming().diff(existing()).affectedKeys().hasOnly(['usedCount', 'lastOrderId', 'updatedAt'])
-            && isValidId(incoming().lastOrderId)
-            && !exists(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId))
-            && existsAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId))
-            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.ownerUid == request.auth.uid
-            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.promoCode == existing().code
-            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.createdAt == request.time
-          )
-        );
+            prev.active == true
+            && next.usedCount == prev.usedCount + 1
+            && next.usedCount <= prev.maxUses
+            && next.diff(prev).affectedKeys().hasOnly(['usedCount', 'lastOrderId', 'updatedAt'])
+            && isValidId(next.lastOrderId)
+            && !exists(/databases/$(database)/documents/clientOrders/$(next.lastOrderId))
+            && existsAfter(/databases/$(database)/documents/clientOrders/$(next.lastOrderId))
+            && cachedcouponUpdate(next, prev)
+          ) || isAdmin()
+        )) : false;
+      }
+      allow update: if couponUpdate(incoming(), existing());
       allow delete: if isValidId(codeId) && isAdmin();
     }
 
@@ -1095,192 +1087,198 @@ service cloud.firestore {
         && incoming().hasSecurityPin == false
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isValidId(uid)
-        && isVerifiedUser()
-        && isValidClientProfile(incoming(), uid)
-        && incoming().uid == existing().uid
-        && incoming().email == existing().email
-        && incoming().referralCode == existing().referralCode
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && (
-          isAdmin() ||
-          (
-            isVerifiedOwner(uid)
-            && loyaltyBucketsUnchanged(existing(), incoming())
-            && incoming().referredByUid == existing().referredByUid
-            && incoming().referralRewarded == existing().referralRewarded
-            && incoming().accountStatus == existing().accountStatus
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName', 'phone', 'country', 'language', 'theme', 'preferredCurrency', 'updatedAt'
-            ])
-          ) ||
-          (
-            isVerifiedOwner(uid)
-            && loyaltyBucketsUnchanged(existing(), incoming())
-            && incoming().referredByUid == existing().referredByUid
-            && incoming().referralRewarded == existing().referralRewarded
-            && incoming().accountStatus == existing().accountStatus
-            && incoming().diff(existing()).affectedKeys().hasOnly(['hasSecurityPin', 'securityPinHash', 'updatedAt'])
-          ) ||
-          (
-            isVerifiedOwner(uid)
-            && existing().referredByUid == ''
-            && incoming().referredByUid != ''
-            && incoming().referredByUid != uid
-            && incoming().referredByUid != existing().referralCode
-            && isValidId(incoming().referredByUid)
-            && exists(/databases/$(database)/documents/referralCodes/$(incoming().referredByUid))
-            && get(/databases/$(database)/documents/referralCodes/$(incoming().referredByUid)).data.ownerUid != uid
-            && loyaltyBucketsUnchanged(existing(), incoming())
-            && incoming().referralRewarded == existing().referralRewarded
-            && incoming().accountStatus == existing().accountStatus
-            && incoming().diff(existing()).affectedKeys().hasOnly(['referredByUid', 'updatedAt'])
-          ) ||
-          (
-            isVerifiedOwner(uid)
-            && existing().accountStatus == 'ACTIF'
-            && incoming().accountStatus == 'SUPPRESSION_DEMANDEE'
-            && loyaltyBucketsUnchanged(existing(), incoming())
-            && incoming().referredByUid == existing().referredByUid
-            && incoming().referralRewarded == existing().referralRewarded
-            && incoming().diff(existing()).affectedKeys().hasOnly(['accountStatus', 'deletionReason', 'updatedAt'])
-          ) ||
-          (
-            isVerifiedOwner(uid)
-            && incoming().referredByUid == existing().referredByUid
-            && incoming().accountStatus == existing().accountStatus
-            && incoming().loyaltyPoints == existing().loyaltyPoints
-            && isValidId(incoming().lastOrderId)
-            && existsAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId))
-            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.ownerUid == uid
-            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.createdAt == request.time
-            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.paymentStatus == 'PAYE'
-            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.loyaltyPointsEarned >= 0
-            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.loyaltyPointsEarned <= 1000000
+      function cachedprofileUpdate(next, prev) { let row = getAfter(/databases/$(database)/documents/clientOrders/$(next.lastOrderId)).data; return row.ownerUid == uid
+            && row.createdAt == request.time
+            && row.paymentStatus == 'PAYE'
+            && row.loyaltyPointsEarned >= 0
+            && row.loyaltyPointsEarned <= 1000000
             && (
               (
-                getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.saleCurrency == 'USD'
-                && incoming().get('loyaltyPointsUsd', 0) == existing().get('loyaltyPointsUsd', 0) + getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.loyaltyPointsEarned
-                && incoming().get('loyaltyPointsDop', 0) == existing().get('loyaltyPointsDop', 0)
-                && incoming().get('loyaltyPointsHtg', 0) == existing().get('loyaltyPointsHtg', 0)
+                row.saleCurrency == 'USD'
+                && next.get('loyaltyPointsUsd', 0) == prev.get('loyaltyPointsUsd', 0) + row.loyaltyPointsEarned
+                && next.get('loyaltyPointsDop', 0) == prev.get('loyaltyPointsDop', 0)
+                && next.get('loyaltyPointsHtg', 0) == prev.get('loyaltyPointsHtg', 0)
               ) ||
               (
-                getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.saleCurrency == 'DOP'
-                && incoming().get('loyaltyPointsDop', 0) == existing().get('loyaltyPointsDop', 0) + getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.loyaltyPointsEarned
-                && incoming().get('loyaltyPointsUsd', 0) == existing().get('loyaltyPointsUsd', 0)
-                && incoming().get('loyaltyPointsHtg', 0) == existing().get('loyaltyPointsHtg', 0)
+                row.saleCurrency == 'DOP'
+                && next.get('loyaltyPointsDop', 0) == prev.get('loyaltyPointsDop', 0) + row.loyaltyPointsEarned
+                && next.get('loyaltyPointsUsd', 0) == prev.get('loyaltyPointsUsd', 0)
+                && next.get('loyaltyPointsHtg', 0) == prev.get('loyaltyPointsHtg', 0)
               ) ||
               (
-                getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.saleCurrency == 'HTG'
-                && incoming().get('loyaltyPointsHtg', 0) == existing().get('loyaltyPointsHtg', 0) + getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.loyaltyPointsEarned
-                && incoming().get('loyaltyPointsUsd', 0) == existing().get('loyaltyPointsUsd', 0)
-                && incoming().get('loyaltyPointsDop', 0) == existing().get('loyaltyPointsDop', 0)
+                row.saleCurrency == 'HTG'
+                && next.get('loyaltyPointsHtg', 0) == prev.get('loyaltyPointsHtg', 0) + row.loyaltyPointsEarned
+                && next.get('loyaltyPointsUsd', 0) == prev.get('loyaltyPointsUsd', 0)
+                && next.get('loyaltyPointsDop', 0) == prev.get('loyaltyPointsDop', 0)
               )
             )
             && (
               (
-                incoming().referralRewarded == existing().referralRewarded
-                && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.loyaltyPointsEarned >= 1
-                && incoming().diff(existing()).affectedKeys().hasOnly([
+                next.referralRewarded == prev.referralRewarded
+                && row.loyaltyPointsEarned >= 1
+                && next.diff(prev).affectedKeys().hasOnly([
                   'loyaltyPointsUsd', 'loyaltyPointsDop', 'loyaltyPointsHtg', 'lastOrderId', 'updatedAt'
                 ])
               ) ||
               (
-                existing().referralRewarded == false
-                && incoming().referralRewarded == true
-                && existing().referredByUid != ''
-                && incoming().diff(existing()).affectedKeys().hasOnly([
+                prev.referralRewarded == false
+                && next.referralRewarded == true
+                && prev.referredByUid != ''
+                && next.diff(prev).affectedKeys().hasOnly([
                   'loyaltyPointsUsd', 'loyaltyPointsDop', 'loyaltyPointsHtg', 'referralRewarded', 'lastOrderId', 'updatedAt'
                 ])
                 && orderUsdValue(
-                  getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.totalAmount,
-                  getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.saleCurrency
+                  row.totalAmount,
+                  row.saleCurrency
                 ) > referralMinOrderUsd()
-                && request.time <= existing().createdAt + duration.value(referralWindowSeconds(), 's')
-                && exists(/databases/$(database)/documents/referralCodes/$(existing().referredByUid))
-                && existsAfter(/databases/$(database)/documents/clients/$(get(/databases/$(database)/documents/referralCodes/$(existing().referredByUid)).data.ownerUid))
-                && getAfter(/databases/$(database)/documents/clients/$(get(/databases/$(database)/documents/referralCodes/$(existing().referredByUid)).data.ownerUid)).data.get('lastReferralOrderId', '') == incoming().lastOrderId
+                && request.time <= prev.createdAt + duration.value(referralWindowSeconds(), 's')
+                && exists(/databases/$(database)/documents/referralCodes/$(prev.referredByUid))
+                && existsAfter(/databases/$(database)/documents/clients/$(get(/databases/$(database)/documents/referralCodes/$(prev.referredByUid)).data.ownerUid))
+                && getAfter(/databases/$(database)/documents/clients/$(get(/databases/$(database)/documents/referralCodes/$(prev.referredByUid)).data.ownerUid)).data.get('lastReferralOrderId', '') == next.lastOrderId
               )
-            )
-          ) ||
+            ); }
+      function rewardOrder(next, prev) { let record = getAfter(/databases/$(database)/documents/clientOrders/$(next.lastReferralOrderId)).data; return record.ownerUid == request.auth.uid
+            && record.createdAt == request.time
+            && record.paymentStatus == 'PAYE'
+            && orderUsdValue(
+              record.totalAmount,
+              record.saleCurrency
+            ) > referralMinOrderUsd()
+            && request.time <= get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.createdAt + duration.value(referralWindowSeconds(), 's')
+            && next.get('loyaltyPointsUsd', 0) == prev.get('loyaltyPointsUsd', 0) + referralBonusUsdPts()
+          ; }
+      function rewardBuyer(next, prev) { let record = get(/databases/$(database)/documents/clients/$(request.auth.uid)).data; return record.referredByUid != ''
+            && record.referralRewarded == false
+            && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referralRewarded == true
+            && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.lastOrderId == next.lastReferralOrderId
+            && exists(/databases/$(database)/documents/referralCodes/$(record.referredByUid))
+            && get(/databases/$(database)/documents/referralCodes/$(record.referredByUid)).data.ownerUid == uid
+            && existsAfter(/databases/$(database)/documents/clientOrders/$(next.lastReferralOrderId))
+            && rewardOrder(next, prev); }
+      function profileUpdate(next, prev) {
+        return next is map ? (isValidId(uid)
+        && isVerifiedUser()
+        && isValidClientProfile(next, uid)
+        && next.uid == prev.uid
+        && next.email == prev.email
+        && next.referralCode == prev.referralCode
+        && next.createdAt == prev.createdAt
+        && next.updatedAt == request.time
+        && (
+          (request.auth.uid == uid ? (
           (
             isVerifiedOwner(uid)
-            && incoming().referredByUid == existing().referredByUid
-            && incoming().referralRewarded == existing().referralRewarded
-            && incoming().accountStatus == existing().accountStatus
-            && incoming().loyaltyPoints == existing().loyaltyPoints
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            && next.referredByUid == prev.referredByUid
+            && next.accountStatus == prev.accountStatus
+            && next.loyaltyPoints == prev.loyaltyPoints
+            && isValidId(next.lastOrderId)
+            && existsAfter(/databases/$(database)/documents/clientOrders/$(next.lastOrderId))
+            && cachedprofileUpdate(next, prev)
+          ) || (!next.diff(prev).affectedKeys().hasAny(['lastOrderId']) && (
+          (
+            next.diff(prev).affectedKeys().hasOnly([
               'loyaltyPointsUsd', 'loyaltyPointsDop', 'loyaltyPointsHtg',
               'lastLoyaltyTxId', 'lastLoyaltyCurrency', 'updatedAt'
             ])
-            && isValidId(incoming().lastLoyaltyTxId)
-            && isValidWalletCurrency(incoming().lastLoyaltyCurrency)
+            && isVerifiedOwner(uid)
+            && next.referredByUid == prev.referredByUid
+            && next.referralRewarded == prev.referralRewarded
+            && next.accountStatus == prev.accountStatus
+            && next.loyaltyPoints == prev.loyaltyPoints
+            && isValidId(next.lastLoyaltyTxId)
+            && isValidWalletCurrency(next.lastLoyaltyCurrency)
             && (
               (
-                incoming().lastLoyaltyCurrency == 'USD'
-                && incoming().get('loyaltyPointsUsd', 0) >= 0
-                && existing().get('loyaltyPointsUsd', 0) - incoming().get('loyaltyPointsUsd', 0) >= 10
-                && incoming().get('loyaltyPointsDop', 0) == existing().get('loyaltyPointsDop', 0)
-                && incoming().get('loyaltyPointsHtg', 0) == existing().get('loyaltyPointsHtg', 0)
+                next.lastLoyaltyCurrency == 'USD'
+                && next.get('loyaltyPointsUsd', 0) >= 0
+                && prev.get('loyaltyPointsUsd', 0) - next.get('loyaltyPointsUsd', 0) >= 10
+                && next.get('loyaltyPointsDop', 0) == prev.get('loyaltyPointsDop', 0)
+                && next.get('loyaltyPointsHtg', 0) == prev.get('loyaltyPointsHtg', 0)
               ) ||
               (
-                incoming().lastLoyaltyCurrency == 'DOP'
-                && incoming().get('loyaltyPointsDop', 0) >= 0
-                && existing().get('loyaltyPointsDop', 0) - incoming().get('loyaltyPointsDop', 0) >= 10
-                && incoming().get('loyaltyPointsUsd', 0) == existing().get('loyaltyPointsUsd', 0)
-                && incoming().get('loyaltyPointsHtg', 0) == existing().get('loyaltyPointsHtg', 0)
+                next.lastLoyaltyCurrency == 'DOP'
+                && next.get('loyaltyPointsDop', 0) >= 0
+                && prev.get('loyaltyPointsDop', 0) - next.get('loyaltyPointsDop', 0) >= 10
+                && next.get('loyaltyPointsUsd', 0) == prev.get('loyaltyPointsUsd', 0)
+                && next.get('loyaltyPointsHtg', 0) == prev.get('loyaltyPointsHtg', 0)
               ) ||
               (
-                incoming().lastLoyaltyCurrency == 'HTG'
-                && incoming().get('loyaltyPointsHtg', 0) >= 0
-                && existing().get('loyaltyPointsHtg', 0) - incoming().get('loyaltyPointsHtg', 0) >= 10
-                && incoming().get('loyaltyPointsUsd', 0) == existing().get('loyaltyPointsUsd', 0)
-                && incoming().get('loyaltyPointsDop', 0) == existing().get('loyaltyPointsDop', 0)
+                next.lastLoyaltyCurrency == 'HTG'
+                && next.get('loyaltyPointsHtg', 0) >= 0
+                && prev.get('loyaltyPointsHtg', 0) - next.get('loyaltyPointsHtg', 0) >= 10
+                && next.get('loyaltyPointsUsd', 0) == prev.get('loyaltyPointsUsd', 0)
+                && next.get('loyaltyPointsDop', 0) == prev.get('loyaltyPointsDop', 0)
               )
             )
-            && !exists(/databases/$(database)/documents/clientLedger/$(incoming().lastLoyaltyTxId))
-            && existsAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastLoyaltyTxId))
-            && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastLoyaltyTxId)).data.ownerUid == uid
-            && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastLoyaltyTxId)).data.currency == incoming().lastLoyaltyCurrency
-            && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastLoyaltyTxId)).data.type == 'LOYALTY_CONVERSION'
-            && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastLoyaltyTxId)).data.createdAt == request.time
-            && existsAfter(/databases/$(database)/documents/clientWallets/$(uid + '_' + incoming().lastLoyaltyCurrency))
-            && getAfter(/databases/$(database)/documents/clientWallets/$(uid + '_' + incoming().lastLoyaltyCurrency)).data.lastTxId == incoming().lastLoyaltyTxId
+            && !exists(/databases/$(database)/documents/clientLedger/$(next.lastLoyaltyTxId))
+            && existsAfter(/databases/$(database)/documents/clientLedger/$(next.lastLoyaltyTxId))
+            && getAfter(/databases/$(database)/documents/clientLedger/$(next.lastLoyaltyTxId)).data.ownerUid == uid
+            && getAfter(/databases/$(database)/documents/clientLedger/$(next.lastLoyaltyTxId)).data.currency == next.lastLoyaltyCurrency
+            && getAfter(/databases/$(database)/documents/clientLedger/$(next.lastLoyaltyTxId)).data.type == 'LOYALTY_CONVERSION'
+            && getAfter(/databases/$(database)/documents/clientLedger/$(next.lastLoyaltyTxId)).data.createdAt == request.time
+            && existsAfter(/databases/$(database)/documents/clientWallets/$(uid + '_' + next.lastLoyaltyCurrency))
+            && getAfter(/databases/$(database)/documents/clientWallets/$(uid + '_' + next.lastLoyaltyCurrency)).data.lastTxId == next.lastLoyaltyTxId
           ) ||
           (
+            next.diff(prev).affectedKeys().hasOnly([
+              'displayName', 'phone', 'country', 'language', 'theme', 'preferredCurrency', 'updatedAt'
+            ])
+            && isVerifiedOwner(uid)
+            && loyaltyBucketsUnchanged(prev, next)
+            && next.referredByUid == prev.referredByUid
+            && next.referralRewarded == prev.referralRewarded
+            && next.accountStatus == prev.accountStatus
+          ) ||
+          (
+            next.diff(prev).affectedKeys().hasOnly(['hasSecurityPin', 'securityPinHash', 'updatedAt'])
+            && isVerifiedOwner(uid)
+            && loyaltyBucketsUnchanged(prev, next)
+            && next.referredByUid == prev.referredByUid
+            && next.referralRewarded == prev.referralRewarded
+            && next.accountStatus == prev.accountStatus
+          ) ||
+          (
+            next.diff(prev).affectedKeys().hasOnly(['referredByUid', 'updatedAt'])
+            && isVerifiedOwner(uid)
+            && prev.referredByUid == ''
+            && next.referredByUid != ''
+            && next.referredByUid != uid
+            && next.referredByUid != prev.referralCode
+            && isValidId(next.referredByUid)
+            && exists(/databases/$(database)/documents/referralCodes/$(next.referredByUid))
+            && get(/databases/$(database)/documents/referralCodes/$(next.referredByUid)).data.ownerUid != uid
+            && loyaltyBucketsUnchanged(prev, next)
+            && next.referralRewarded == prev.referralRewarded
+            && next.accountStatus == prev.accountStatus
+          ) ||
+          (
+            next.diff(prev).affectedKeys().hasOnly(['accountStatus', 'deletionReason', 'updatedAt'])
+            && isVerifiedOwner(uid)
+            && prev.accountStatus == 'ACTIF'
+            && next.accountStatus == 'SUPPRESSION_DEMANDEE'
+            && loyaltyBucketsUnchanged(prev, next)
+            && next.referredByUid == prev.referredByUid
+            && next.referralRewarded == prev.referralRewarded
+          )))) : (!next.diff(prev).affectedKeys().hasAny(['lastOrderId']) && 
+          (
             request.auth.uid != uid
-            && incoming().referredByUid == existing().referredByUid
-            && incoming().referralRewarded == existing().referralRewarded
-            && incoming().accountStatus == existing().accountStatus
-            && incoming().loyaltyPoints == existing().loyaltyPoints
-            && incoming().get('loyaltyPointsDop', 0) == existing().get('loyaltyPointsDop', 0)
-            && incoming().get('loyaltyPointsHtg', 0) == existing().get('loyaltyPointsHtg', 0)
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            && next.referredByUid == prev.referredByUid
+            && next.referralRewarded == prev.referralRewarded
+            && next.accountStatus == prev.accountStatus
+            && next.loyaltyPoints == prev.loyaltyPoints
+            && next.get('loyaltyPointsDop', 0) == prev.get('loyaltyPointsDop', 0)
+            && next.get('loyaltyPointsHtg', 0) == prev.get('loyaltyPointsHtg', 0)
+            && next.diff(prev).affectedKeys().hasOnly([
               'loyaltyPointsUsd', 'lastReferralOrderId', 'updatedAt'
             ])
-            && isValidId(incoming().lastReferralOrderId)
-            && incoming().lastReferralOrderId != existing().get('lastReferralOrderId', '')
+            && isValidId(next.lastReferralOrderId)
+            && next.lastReferralOrderId != prev.get('lastReferralOrderId', '')
             && exists(/databases/$(database)/documents/clients/$(request.auth.uid))
             && existsAfter(/databases/$(database)/documents/clients/$(request.auth.uid))
-            && get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referredByUid != ''
-            && get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referralRewarded == false
-            && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referralRewarded == true
-            && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.lastOrderId == incoming().lastReferralOrderId
-            && exists(/databases/$(database)/documents/referralCodes/$(get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referredByUid))
-            && get(/databases/$(database)/documents/referralCodes/$(get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referredByUid)).data.ownerUid == uid
-            && existsAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastReferralOrderId))
-            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastReferralOrderId)).data.ownerUid == request.auth.uid
-            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastReferralOrderId)).data.createdAt == request.time
-            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastReferralOrderId)).data.paymentStatus == 'PAYE'
-            && orderUsdValue(
-              getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastReferralOrderId)).data.totalAmount,
-              getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastReferralOrderId)).data.saleCurrency
-            ) > referralMinOrderUsd()
-            && request.time <= get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.createdAt + duration.value(referralWindowSeconds(), 's')
-            && incoming().get('loyaltyPointsUsd', 0) == existing().get('loyaltyPointsUsd', 0) + referralBonusUsdPts()
-          )
-        );
+            && rewardBuyer(next, prev)))) || isAdmin()
+        )) : false;
+      }
+      allow update: if profileUpdate(incoming(), existing());
       allow delete: if false;
 
       match /sessions/{sessionId} {
@@ -1331,79 +1329,83 @@ service cloud.firestore {
             && incoming().balance == 0
           )
         );
-      allow update: if isValidId(walletId)
+      function cachedwalletUpdate(next, prev) { let row = getAfter(/databases/$(database)/documents/clientOrders/$(next.lastTxId)).data; return row.ownerUid == request.auth.uid
+            && row.saleCurrency == prev.currency
+            && row.createdAt == request.time
+            && prev.balance - next.balance >= row.totalAmount - 0.02
+            && prev.balance - next.balance <= row.totalAmount + 0.02; }
+      function walletUpdate(next, prev) {
+        return next is map ? (isValidId(walletId)
         && isVerifiedUser()
-        && isValidClientWallet(incoming())
-        && incoming().ownerUid == existing().ownerUid
-        && incoming().currency == existing().currency
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
+        && isValidClientWallet(next)
+        && next.ownerUid == prev.ownerUid
+        && next.currency == prev.currency
+        && next.createdAt == prev.createdAt
+        && next.updatedAt == request.time
         && (
-          isAdmin() ||
+          
           (
-            existing().ownerUid == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastTxId', 'updatedAt'])
-            && isValidId(incoming().lastTxId)
-            && incoming().balance >= 0
-            && incoming().balance < existing().balance
-            && !exists(/databases/$(database)/documents/clientOrders/$(incoming().lastTxId))
-            && existsAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastTxId))
-            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastTxId)).data.ownerUid == request.auth.uid
-            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastTxId)).data.saleCurrency == existing().currency
-            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastTxId)).data.createdAt == request.time
-            && existing().balance - incoming().balance >= getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastTxId)).data.totalAmount - 0.02
-            && existing().balance - incoming().balance <= getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastTxId)).data.totalAmount + 0.02
+            prev.ownerUid == request.auth.uid
+            && next.diff(prev).affectedKeys().hasOnly(['balance', 'lastTxId', 'updatedAt'])
+            && isValidId(next.lastTxId)
+            && next.balance >= 0
+            && next.balance < prev.balance
+            && !exists(/databases/$(database)/documents/clientOrders/$(next.lastTxId))
+            && existsAfter(/databases/$(database)/documents/clientOrders/$(next.lastTxId))
+            && cachedwalletUpdate(next, prev)
           ) ||
           (
-            existing().ownerUid == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastTxId', 'updatedAt'])
-            && isValidId(incoming().lastTxId)
-            && incoming().balance > existing().balance
+            prev.ownerUid == request.auth.uid
+            && next.diff(prev).affectedKeys().hasOnly(['balance', 'lastTxId', 'updatedAt'])
+            && isValidId(next.lastTxId)
+            && next.balance > prev.balance
             && existsAfter(/databases/$(database)/documents/clients/$(request.auth.uid))
-            && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.lastLoyaltyTxId == incoming().lastTxId
-            && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.lastLoyaltyCurrency == existing().currency
-            && !exists(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId))
-            && existsAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId))
-            && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId)).data.ownerUid == request.auth.uid
-            && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId)).data.currency == existing().currency
-            && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId)).data.type == 'LOYALTY_CONVERSION'
-            && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId)).data.createdAt == request.time
-            && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId)).data.amount >= incoming().balance - existing().balance - 0.02
-            && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId)).data.amount <= incoming().balance - existing().balance + 0.02
+            && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.lastLoyaltyTxId == next.lastTxId
+            && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.lastLoyaltyCurrency == prev.currency
+            && !exists(/databases/$(database)/documents/clientLedger/$(next.lastTxId))
+            && existsAfter(/databases/$(database)/documents/clientLedger/$(next.lastTxId))
+            && getAfter(/databases/$(database)/documents/clientLedger/$(next.lastTxId)).data.ownerUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/clientLedger/$(next.lastTxId)).data.currency == prev.currency
+            && getAfter(/databases/$(database)/documents/clientLedger/$(next.lastTxId)).data.type == 'LOYALTY_CONVERSION'
+            && getAfter(/databases/$(database)/documents/clientLedger/$(next.lastTxId)).data.createdAt == request.time
+            && getAfter(/databases/$(database)/documents/clientLedger/$(next.lastTxId)).data.amount >= next.balance - prev.balance - 0.02
+            && getAfter(/databases/$(database)/documents/clientLedger/$(next.lastTxId)).data.amount <= next.balance - prev.balance + 0.02
             && (
               (
-                existing().currency == 'USD'
+                prev.currency == 'USD'
                 && (get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsUsd', 0)
                     - getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsUsd', 0)) >= 10
-                && incoming().balance - existing().balance <= loyaltyRedeemCap(
+                && next.balance - prev.balance <= loyaltyRedeemCap(
                   get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsUsd', 0)
                     - getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsUsd', 0),
                   'USD'
                 )
               ) ||
               (
-                existing().currency == 'DOP'
+                prev.currency == 'DOP'
                 && (get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsDop', 0)
                     - getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsDop', 0)) >= 10
-                && incoming().balance - existing().balance <= loyaltyRedeemCap(
+                && next.balance - prev.balance <= loyaltyRedeemCap(
                   get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsDop', 0)
                     - getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsDop', 0),
                   'DOP'
                 )
               ) ||
               (
-                existing().currency == 'HTG'
+                prev.currency == 'HTG'
                 && (get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsHtg', 0)
                     - getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsHtg', 0)) >= 10
-                && incoming().balance - existing().balance <= loyaltyRedeemCap(
+                && next.balance - prev.balance <= loyaltyRedeemCap(
                   get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsHtg', 0)
                     - getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsHtg', 0),
                   'HTG'
                 )
               )
             )
-          )
-        );
+          ) || isAdmin()
+        )) : false;
+      }
+      allow update: if walletUpdate(incoming(), existing());
       allow delete: if false;
     }
 
@@ -1446,98 +1448,106 @@ service cloud.firestore {
         && (existing().ownerUid == request.auth.uid || isAdmin());
       allow list: if isVerifiedUser()
         && (resource.data.ownerUid == request.auth.uid || isAdmin());
-      allow create: if isValidId(orderId)
+      function couponTerms(next) { let promo = get(/databases/$(database)/documents/promoCodes/$(next.promoCode)).data; return promo.active == true
+                && (
+                  promo.currency == 'ALL'
+                  || promo.currency == next.saleCurrency
+                )
+                && (next.unitPrice * next.quantity) + 0.01 >= promo.minOrderAmount
+                && next.discountAmount <= (
+                  promo.discountType == 'percent'
+                    ? (next.unitPrice * next.quantity * (promo.discountValue / 100.0) + 0.02)
+                    : (promo.discountValue + 0.02)
+                )
+                && existsAfter(/databases/$(database)/documents/promoCodes/$(next.promoCode))
+                && getAfter(/databases/$(database)/documents/promoCodes/$(next.promoCode)).data.lastOrderId == orderId; }
+      function cachedorderCreate(next) { let row = get(/databases/$(database)/documents/publicCatalog/$(next.catalogItemId)).data; return (
+              !('hexzProductId' in next) || next.hexzProductId == ''
+              || next.hexzProductId == row.get('hexzProductId', '')
+            )
+            && exists(/databases/$(database)/documents/publicCatalog/$(next.catalogItemId))
+            && row.published == true
+            && row.inStock == true
+            && next.unitPrice >= expectedCatalogUnitPrice(
+              row,
+              next.saleCurrency
+            ) - 0.02
+            && (
+              (!('promoCode' in next) || next.promoCode == '') ? next.discountAmount == 0 :
+              (
+                'promoCode' in next
+                && next.promoCode != ''
+                && exists(/databases/$(database)/documents/promoCodes/$(next.promoCode))
+                && couponTerms(next)
+              )
+            )
+            && next.totalAmount >= (next.unitPrice * next.quantity) - next.discountAmount - 0.02
+            && existsAfter(/databases/$(database)/documents/clientWallets/$(request.auth.uid + '_' + next.saleCurrency))
+            && getAfter(/databases/$(database)/documents/clientWallets/$(request.auth.uid + '_' + next.saleCurrency)).data.lastTxId == orderId
+            && existsAfter(/databases/$(database)/documents/clientLedger/$(orderId))
+            && getAfter(/databases/$(database)/documents/clientLedger/$(orderId)).data.ownerUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/clientLedger/$(orderId)).data.type == 'PURCHASE'; }
+      function orderCreate(next) {
+        return next is map ? (isValidId(orderId)
         && isVerifiedUser()
-        && isValidClientOrder(incoming())
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
+        && isValidClientOrder(next)
+        && next.createdAt == request.time
+        && next.updatedAt == request.time
         && (
           (
             isAdmin()
-            && incoming().paymentMethod == 'STRIPE'
-            && incoming().paymentStatus == 'PAYE'
+            && next.paymentMethod == 'STRIPE'
+            && next.paymentStatus == 'PAYE'
           ) ||
           (
-            incoming().ownerUid == request.auth.uid
-            && incoming().paymentMethod == 'WALLET'
-            && incoming().paymentStatus == 'PAYE'
-            && incoming().fulfillmentStatus in ['EN_ATTENTE', 'EN_COURS']
-            && incoming().refundStatus == 'AUCUN'
-            && incoming().loyaltyPointsEarned <= loyaltyPointsCap(incoming().totalAmount, incoming().saleCurrency)
-            && (!('hexzOrderId' in incoming()) || incoming().hexzOrderId == '')
-            && (!('hexzReferenceCode' in incoming()) || incoming().hexzReferenceCode == '')
-            && (!('giftCardCode' in incoming()) || incoming().giftCardCode == '')
-            && (!('deliveredCodes' in incoming()) || incoming().deliveredCodes.size() == 0)
-            && (
-              !('hexzProductId' in incoming()) || incoming().hexzProductId == ''
-              || incoming().hexzProductId == get(/databases/$(database)/documents/publicCatalog/$(incoming().catalogItemId)).data.get('hexzProductId', '')
-            )
-            && exists(/databases/$(database)/documents/publicCatalog/$(incoming().catalogItemId))
-            && get(/databases/$(database)/documents/publicCatalog/$(incoming().catalogItemId)).data.published == true
-            && get(/databases/$(database)/documents/publicCatalog/$(incoming().catalogItemId)).data.inStock == true
-            && incoming().unitPrice >= expectedCatalogUnitPrice(
-              get(/databases/$(database)/documents/publicCatalog/$(incoming().catalogItemId)).data,
-              incoming().saleCurrency
-            ) - 0.02
-            && (
-              ((!('promoCode' in incoming()) || incoming().promoCode == '') && incoming().discountAmount == 0) ||
-              (
-                'promoCode' in incoming()
-                && incoming().promoCode != ''
-                && exists(/databases/$(database)/documents/promoCodes/$(incoming().promoCode))
-                && get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.active == true
-                && (
-                  get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.currency == 'ALL'
-                  || get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.currency == incoming().saleCurrency
-                )
-                && (incoming().unitPrice * incoming().quantity) + 0.01 >= get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.minOrderAmount
-                && incoming().discountAmount <= (
-                  get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.discountType == 'percent'
-                    ? (incoming().unitPrice * incoming().quantity * (get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.discountValue / 100.0) + 0.02)
-                    : (get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.discountValue + 0.02)
-                )
-                && existsAfter(/databases/$(database)/documents/promoCodes/$(incoming().promoCode))
-                && getAfter(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.lastOrderId == orderId
-              )
-            )
-            && incoming().totalAmount >= (incoming().unitPrice * incoming().quantity) - incoming().discountAmount - 0.02
-            && existsAfter(/databases/$(database)/documents/clientWallets/$(request.auth.uid + '_' + incoming().saleCurrency))
-            && getAfter(/databases/$(database)/documents/clientWallets/$(request.auth.uid + '_' + incoming().saleCurrency)).data.lastTxId == orderId
-            && existsAfter(/databases/$(database)/documents/clientLedger/$(orderId))
-            && getAfter(/databases/$(database)/documents/clientLedger/$(orderId)).data.ownerUid == request.auth.uid
-            && getAfter(/databases/$(database)/documents/clientLedger/$(orderId)).data.type == 'PURCHASE'
+            next.ownerUid == request.auth.uid
+            && next.paymentMethod == 'WALLET'
+            && next.paymentStatus == 'PAYE'
+            && next.fulfillmentStatus in ['EN_ATTENTE', 'EN_COURS']
+            && next.refundStatus == 'AUCUN'
+            && next.loyaltyPointsEarned <= loyaltyPointsCap(next.totalAmount, next.saleCurrency)
+            && (!('hexzOrderId' in next) || next.hexzOrderId == '')
+            && (!('hexzReferenceCode' in next) || next.hexzReferenceCode == '')
+            && (!('giftCardCode' in next) || next.giftCardCode == '')
+            && (!('deliveredCodes' in next) || next.deliveredCodes.size() == 0)
+            && cachedorderCreate(next)
           )
-        );
-      allow update: if isValidId(orderId)
+        )) : false;
+      }
+      allow create: if orderCreate(incoming());
+      function orderUpdate(next, prev) {
+        return next is map ? (isValidId(orderId)
         && isVerifiedUser()
-        && isValidClientOrder(incoming())
-        && incoming().ownerUid == existing().ownerUid
-        && incoming().receiptNumber == existing().receiptNumber
-        && incoming().totalAmount == existing().totalAmount
-        && incoming().saleCurrency == existing().saleCurrency
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
+        && isValidClientOrder(next)
+        && next.ownerUid == prev.ownerUid
+        && next.receiptNumber == prev.receiptNumber
+        && next.totalAmount == prev.totalAmount
+        && next.saleCurrency == prev.saleCurrency
+        && next.createdAt == prev.createdAt
+        && next.updatedAt == request.time
         && (
           isAdmin() ||
           (
-            existing().ownerUid == request.auth.uid
-            && existing().paymentStatus == 'PAYE'
-            && existing().fulfillmentStatus in ['EN_ATTENTE', 'EN_COURS']
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            prev.ownerUid == request.auth.uid
+            && prev.paymentStatus == 'PAYE'
+            && prev.fulfillmentStatus in ['EN_ATTENTE', 'EN_COURS']
+            && next.diff(prev).affectedKeys().hasOnly([
               'fulfillmentStatus', 'hexzOrderId', 'hexzReferenceCode',
               'giftCardCode', 'deliveredCodes', 'fulfillmentError', 'updatedAt'
             ])
           ) ||
           (
-            existing().ownerUid == request.auth.uid
-            && existing().paymentStatus == 'PAYE'
-            && existing().refundStatus == 'AUCUN'
-            && incoming().refundStatus == 'DEMANDE'
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            prev.ownerUid == request.auth.uid
+            && prev.paymentStatus == 'PAYE'
+            && prev.refundStatus == 'AUCUN'
+            && next.refundStatus == 'DEMANDE'
+            && next.diff(prev).affectedKeys().hasOnly([
               'refundStatus', 'refundReason', 'updatedAt'
             ])
           )
-        );
+        )) : false;
+      }
+      allow update: if orderUpdate(incoming(), existing());
       allow delete: if false;
     }
 
@@ -1547,36 +1557,40 @@ service cloud.firestore {
         && (existing().ownerUid == request.auth.uid || isAdmin());
       allow list: if isVerifiedUser()
         && (resource.data.ownerUid == request.auth.uid || isAdmin());
-      allow create: if isValidId(txId)
+      function cachedledgerCreate(next) { let row = getAfter(/databases/$(database)/documents/clientOrders/$(txId)).data; return row.ownerUid == request.auth.uid
+                && row.totalAmount == next.amount
+                && row.createdAt == request.time; }
+      function ledgerCreate(next) {
+        return next is map ? (isValidId(txId)
         && isVerifiedUser()
-        && isValidClientLedgerEntry(incoming())
-        && incoming().createdAt == request.time
+        && isValidClientLedgerEntry(next)
+        && next.createdAt == request.time
         && (
-          isAdmin() ||
+          
           (
-            incoming().ownerUid == request.auth.uid
+            next.ownerUid == request.auth.uid
             && (
               (
-                incoming().type == 'PURCHASE'
-                && incoming().direction == 'DEBIT'
+                next.type == 'PURCHASE'
+                && next.direction == 'DEBIT'
                 && !exists(/databases/$(database)/documents/clientOrders/$(txId))
                 && existsAfter(/databases/$(database)/documents/clientOrders/$(txId))
-                && getAfter(/databases/$(database)/documents/clientOrders/$(txId)).data.ownerUid == request.auth.uid
-                && getAfter(/databases/$(database)/documents/clientOrders/$(txId)).data.totalAmount == incoming().amount
-                && getAfter(/databases/$(database)/documents/clientOrders/$(txId)).data.createdAt == request.time
+                && cachedledgerCreate(next)
               ) ||
               (
-                incoming().type == 'LOYALTY_CONVERSION'
-                && incoming().direction == 'CREDIT'
+                next.type == 'LOYALTY_CONVERSION'
+                && next.direction == 'CREDIT'
                 && existsAfter(/databases/$(database)/documents/clients/$(request.auth.uid))
                 && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.lastLoyaltyTxId == txId
-                && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.lastLoyaltyCurrency == incoming().currency
-                && existsAfter(/databases/$(database)/documents/clientWallets/$(request.auth.uid + '_' + incoming().currency))
-                && getAfter(/databases/$(database)/documents/clientWallets/$(request.auth.uid + '_' + incoming().currency)).data.lastTxId == txId
+                && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.lastLoyaltyCurrency == next.currency
+                && existsAfter(/databases/$(database)/documents/clientWallets/$(request.auth.uid + '_' + next.currency))
+                && getAfter(/databases/$(database)/documents/clientWallets/$(request.auth.uid + '_' + next.currency)).data.lastTxId == txId
               )
             )
-          )
-        );
+          ) || isAdmin()
+        )) : false;
+      }
+      allow create: if ledgerCreate(incoming());
       allow update, delete: if false;
     }
 
@@ -1586,27 +1600,29 @@ service cloud.firestore {
         && (existing().ownerUid == request.auth.uid || isAdmin());
       allow list: if isVerifiedUser()
         && (resource.data.ownerUid == request.auth.uid || isAdmin());
-      allow create: if isValidId(notifId)
+      function noticeCreate(next) {
+        return next is map ? (isValidId(notifId)
         && isVerifiedUser()
-        && isValidClientNotification(incoming())
+        && isValidClientNotification(next)
         && (
-          isAdmin()
-          || incoming().ownerUid == request.auth.uid
+           next.ownerUid == request.auth.uid
           || (
-            incoming().kind == 'loyalty'
-            && incoming().read == false
-            && existsAfter(/databases/$(database)/documents/clients/$(incoming().ownerUid))
+            next.kind == 'loyalty'
+            && next.read == false
+            && existsAfter(/databases/$(database)/documents/clients/$(next.ownerUid))
             && existsAfter(/databases/$(database)/documents/clients/$(request.auth.uid))
             && get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referredByUid != ''
             && exists(/databases/$(database)/documents/referralCodes/$(get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referredByUid))
-            && get(/databases/$(database)/documents/referralCodes/$(get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referredByUid)).data.ownerUid == incoming().ownerUid
+            && get(/databases/$(database)/documents/referralCodes/$(get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referredByUid)).data.ownerUid == next.ownerUid
             && get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referralRewarded == false
             && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referralRewarded == true
-            && getAfter(/databases/$(database)/documents/clients/$(incoming().ownerUid)).data.get('lastReferralOrderId', '') == getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('lastOrderId', '')
-          )
+            && getAfter(/databases/$(database)/documents/clients/$(next.ownerUid)).data.get('lastReferralOrderId', '') == getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('lastOrderId', '')
+          ) || isAdmin()
         )
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && next.createdAt == request.time
+        && next.updatedAt == request.time) : false;
+      }
+      allow create: if noticeCreate(incoming());
       allow update: if isValidId(notifId)
         && isVerifiedUser()
         && isValidClientNotification(incoming())
