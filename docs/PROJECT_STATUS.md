@@ -109,3 +109,7 @@ Le 16 décembre 2026, O-14 harmonise les devises actives pour le portefeuille et
 Le 16 décembre 2026, FIN-06 vérifie les frais du dépôt manuel à l’enregistrement. Une modification concurrente de la méthode publiée invalide le devis périmé. Le crédit reste soumis à approbation manuelle. A4 ouvert.
 
 Le 16 décembre 2026, FIN-07 protège la nouvelle tentative de dépôt manuel dans le même formulaire. Les contrôles du service passent sur émulateur dans les trois devises. Aucun rapprochement automatique entre sessions. A4 reste ouvert.
+
+## 16 décembre 2026 · A4 validé en isolation
+
+Base ddba43a5a2882f13e98e799e970b3fbb2228ffbe. [Candidate 1e386271d7dc1994545c960cf39bbacc84665485 et recette](knowledge-base/A4.md). 24/24 sur la proposition séparée. Référence inchangée à 27/51, candidate à 51/51 sur deux bases, 185 contrôles, 48 opérateur, 68 refus, six courses coupons, 239 tests, Chromium, Auth Emulator, TypeScript, ESLint et Vite/PWA réussis. La validation isolée ne vaut ni approbation Studio ni autorisation de déployer.

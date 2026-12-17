@@ -23,3 +23,7 @@
 ## Transfert AI Studio v1.0
 
 Directive propriétaire du 11 décembre 2026. Le transfert complète Development Mode 2.0. Conserver le traitement manuel, le portefeuille prioritaire, RBAC+ et les 24 jalons. Aucune transaction réelle, dépense supplémentaire, modification de main ou intervention en production.
+
+## 16 décembre 2026 · Décision du propriétaire
+
+Autorisation de consolider et versionner firestore.a4.rules séparément sur develop en isolation. Préserver firestore.rules, main, les données réelles et la production. Conserver le suivi horaire ciblé sur A4.

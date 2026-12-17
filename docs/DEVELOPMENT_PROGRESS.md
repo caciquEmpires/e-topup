@@ -1,10 +1,10 @@
 # Progression E-TOPUP Development Mode 2.0
 
-**95,8 % · 23 jalons validés sur 24**
+**100 % · 24 jalons validés sur 24 en isolation**
 
 Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point lorsque son critère est utilisable et vérifié en environnement isolé. Les travaux conçus, développés ou intégrés sans validation restent à zéro. Les simulations sont signalées. La livraison production constitue une décision ultérieure distincte.
 
-**En cours · 1 jalon**. A4, audit général, corrections, régression et candidate Google AI Studio.
+**Recette isolée terminée le 16 décembre 2026.** [Dossier A4 pour Google AI Studio](knowledge-base/A4.md). Validation hébergée et déploiement hors périmètre.
 
 | Phase | Jalons et critère principal | État |
 | --- | --- | --- |
@@ -31,7 +31,7 @@ Le dénominateur est le catalogue des jalons ci-dessous. Un jalon vaut un point 
 | 5 · Administration | A1 Rôles, permissions et périmètres multi-modules | **Validé sur fixtures**. Trois rôles temporaires sous Auth et Firestore locaux avec second facteur simulé, changement de périmètre et révocation. Reprise du compte synthétique après interruption avec conservation des refus. |
 | 5 · Administration | A2 Journal d’audit, incidents et surveillance | **Validé sur fixtures**. Journal transverse paginé, consultation des reçus, suivi des incidents et reprise explicite des campagnes différées sur API locale. |
 | 5 · Administration | A3 Sauvegarde, restauration et diagnostic | **Validé sur fixtures**. Restauration Git indépendante et aller-retour chiffré des versions CMS et de trois relevés synthétiques, diagnostic comparé. |
-| 5 · Administration | A4 Recette générale et version candidate | En cours. Premier bilan de régression et des écarts dans le registre des problèmes. |
+| 5 · Administration | A4 Recette générale et version candidate | Validé en isolation sur firestore.a4.rules, 51/51. Référence inchangée, 27/51. |
 
 ## Session du 11 décembre 2026
 
@@ -442,3 +442,7 @@ Départ GitHub `e40ac02ec732461c4936333f9eadcfd68f3f4734`. Vérification de la m
 Départ GitHub `4857aae24d84f755fa80fd4fa46f5c0c99f2957f`. Le formulaire conserve la clé de la tentative tant que la demande reste identique et non confirmée. Sur émulateur nommé, réponse perdue, lecture indisponible puis rétablie, soumissions concurrentes, demande divergente et reprise après décision vérifiées en USD, DOP et HTG. Aucun crédit supplémentaire.
 
 `node scripts/orders-lot1/verify-local.mjs java "$JAR" --audit-named` sur empreinte source `66cc179c751dae4d332b9e5ab63617ba58eaea3eb53773a37127521b4196b408`. TypeScript, lint des règles, 236 tests, 185 contrôles des règles et 48 contrôles supplémentaires avec opérateur fictif réussis. Vite réussi. Audit officiel en sortie 2 avec 27/51 réussites et 24 blocages. A4 ouvert, 23/24.
+
+## 16 décembre 2026 · A4 validé en isolation
+
+Base ddba43a5a2882f13e98e799e970b3fbb2228ffbe. [Candidate 1e386271d7dc1994545c960cf39bbacc84665485 et recette](knowledge-base/A4.md). 24/24 sur la proposition séparée. Référence inchangée à 27/51, candidate à 51/51 sur deux bases, 185 contrôles, 48 opérateur, 68 refus, six courses coupons, 239 tests, Chromium, Auth Emulator, TypeScript, ESLint et Vite/PWA réussis. La validation isolée ne vaut ni approbation Studio ni autorisation de déployer.

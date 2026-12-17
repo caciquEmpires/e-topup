@@ -8,3 +8,5 @@
 - [Architecture](../ARCHITECTURE.md) · [sécurité](../SECURITY.md) · [paiements](../PAYMENTS.md) · [fournisseurs](../SUPPLIERS.md) · [déploiement](../DEPLOYMENT.md).
 
 - [Recette isolée et contrats C5, C7, C8](ISOLATED_CHECKS.md)
+
+- [A4 · Candidate, preuves, risques et restauration pour Google AI Studio](A4.md)
