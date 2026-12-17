@@ -1,0 +1,1628 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && (
+          request.auth.token.email in ['harrysthilaire98@gmail.com', 'Harrysthilaire98@gmail.com']
+          || request.auth.token.email.lower() == 'harrysthilaire98@gmail.com'
+        );
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalNonNegativeNumber(data, field) {
+      return !(field in data) || data[field] == null || ((data[field] is int || data[field] is float) && data[field] >= 0);
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function isNonNegNum(val) {
+      return (val is int || val is float) && val >= 0;
+    }
+
+    function isValidWalletCurrency(val) {
+      return val in ['HTG', 'DOP', 'USD'];
+    }
+
+    // ==================== EXISTING MERCHANT COLLECTIONS ====================
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'shopPhone', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && isOptionalString(data, 'shopPhone', 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCatalogItem(data, userId) {
+      return data.keys().hasAll(['ownerId', 'brand', 'productName', 'currency', 'region', 'isCustom', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'brand', 'productName', 'faceValue', 'currency', 'region', 'supplierPurchasePrice', 'sellingPrice', 'isCustom', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 140
+        && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 12
+        && data.region is string && data.region.size() >= 1 && data.region.size() <= 80
+        && data.isCustom is bool
+        && isOptionalNonNegativeNumber(data, 'faceValue')
+        && isOptionalNonNegativeNumber(data, 'supplierPurchasePrice')
+        && isOptionalNonNegativeNumber(data, 'sellingPrice')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentMethod(val) {
+      return val in ['MonCash', 'NatCash', 'Virement bancaire', 'Autre'];
+    }
+
+    function isValidPaymentStatus(val) {
+      return val in ['PAYÉ', 'EN ATTENTE', 'ANNULÉ', 'REMBOURSÉ'];
+    }
+
+    function isValidWalletStatus(val) {
+      return val in ['ACTIF', 'UTILISÉ'];
+    }
+
+    function isValidGiftCardOrder(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'receiptNumber', 'customerName', 'brand', 'productName',
+          'currency', 'region', 'quantity', 'unitSellingPrice', 'extraFees',
+          'totalAmount', 'paymentMethod', 'paymentStatus', 'saleCurrency',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'receiptNumber', 'customerName', 'customerWhatsapp', 'customerEmail',
+          'customerOrderId', 'brand', 'productName', 'faceValue', 'currency', 'region', 'quantity',
+          'giftCardCode', 'supplierPurchasePrice', 'unitSellingPrice', 'extraFees', 'totalAmount',
+          'paymentMethod', 'paymentStatus', 'paymentReference', 'note',
+          'supplierOrderRef', 'supplierOrderDate', 'showSupplierRef',
+          'showRegionNotice', 'showWhatsappContact', 'showUnitBreakdown',
+          'showGiftCardCode', 'customFooterNote', 'saleCurrency', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.receiptNumber is string && data.receiptNumber.size() >= 3 && data.receiptNumber.size() <= 64
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && isOptionalString(data, 'customerWhatsapp', 40)
+        && isOptionalString(data, 'customerEmail', 254)
+        && isOptionalString(data, 'customerOrderId', 80)
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 140
+        && isOptionalNonNegativeNumber(data, 'faceValue')
+        && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 12
+        && data.region is string && data.region.size() >= 1 && data.region.size() <= 80
+        && data.quantity is int && data.quantity >= 1 && data.quantity <= 1000
+        && isOptionalString(data, 'giftCardCode', 140)
+        && isOptionalNonNegativeNumber(data, 'supplierPurchasePrice')
+        && isNonNegNum(data.unitSellingPrice)
+        && isNonNegNum(data.extraFees)
+        && isNonNegNum(data.totalAmount)
+        && isValidPaymentMethod(data.paymentMethod)
+        && isValidPaymentStatus(data.paymentStatus)
+        && isOptionalString(data, 'paymentReference', 120)
+        && isOptionalString(data, 'note', 500)
+        && isOptionalString(data, 'supplierOrderRef', 120)
+        && isOptionalString(data, 'supplierOrderDate', 64)
+        && isOptionalBool(data, 'showSupplierRef')
+        && isOptionalBool(data, 'showRegionNotice')
+        && isOptionalBool(data, 'showWhatsappContact')
+        && isOptionalBool(data, 'showUnitBreakdown')
+        && isOptionalBool(data, 'showGiftCardCode')
+        && isOptionalString(data, 'customFooterNote', 240)
+        && data.saleCurrency is string && data.saleCurrency.size() >= 1 && data.saleCurrency.size() <= 12
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWalletCard(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'receiptNumber', 'brand', 'productName',
+          'currency', 'region', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'receiptNumber', 'brand', 'productName',
+          'faceValue', 'currency', 'region', 'giftCardCode',
+          'status', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.receiptNumber is string && data.receiptNumber.size() >= 1 && data.receiptNumber.size() <= 64
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 140
+        && isOptionalNonNegativeNumber(data, 'faceValue')
+        && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 12
+        && data.region is string && data.region.size() >= 1 && data.region.size() <= 80
+        && isOptionalString(data, 'giftCardCode', 140)
+        && isValidWalletStatus(data.status)
+        && isOptionalString(data, 'notes', 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ==================== NEW STOREFRONT & CLIENT VALIDATORS ====================
+
+    function isOptionalNonNegativeInt(data, field, maxVal) {
+      return !(field in data) || (data[field] is int && data[field] >= 0 && data[field] <= maxVal);
+    }
+
+    function isValidStoreSettings(data) {
+      return data.keys().hasAll([
+          'isPublic', 'activeCurrencies', 'dopPerUsd', 'htgPerUsd', 'whatsappNumber',
+          'supportEmail', 'promoBannerActive', 'loyaltyEarnPerUsd',
+          'loyaltyRedeemPtsPerUsd', 'loyaltyRedeemPtsPerDop', 'loyaltyRedeemPtsPerHtg',
+          'referralBonusPts', 'autoFulfillHexz', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'isPublic', 'activeCurrencies', 'dopPerUsd', 'htgPerUsd', 'whatsappNumber',
+          'supportEmail', 'promoBannerActive', 'promoBannerFr', 'promoBannerEs',
+          'loyaltyCashbackPercent', 'loyaltyRedeemPtsPerUnit', 'referralBonusUsd',
+          'referralMinOrderUsd', 'referralWindowDays',
+          'loyaltyEarnPerUsd', 'loyaltyRedeemPtsPerUsd', 'loyaltyRedeemPtsPerDop',
+          'loyaltyRedeemPtsPerHtg', 'referralBonusPts', 'autoFulfillHexz',
+          'pricingPercentMargin', 'pricingFixedMarginUsd', 'pricingRoundingMode',
+          'pricingRegionRulesJson', 'lastHexzSyncAtIso', 'lastSyncTotalProducts',
+          'lastSyncTopupCount', 'lastSyncGiftCardCount', 'updatedAt'
+        ])
+        && data.isPublic is bool
+        && data.activeCurrencies is list
+        && data.activeCurrencies.size() >= 1
+        && data.activeCurrencies.size() <= 3
+        && data.activeCurrencies[0] is string
+        && data.activeCurrencies.hasOnly(['HTG', 'DOP', 'USD'])
+        && (data.dopPerUsd is int || data.dopPerUsd is float) && data.dopPerUsd > 0
+        && (data.htgPerUsd is int || data.htgPerUsd is float) && data.htgPerUsd > 0
+        && data.whatsappNumber is string && data.whatsappNumber.size() <= 40
+        && data.supportEmail is string && data.supportEmail.size() <= 254
+        && data.promoBannerActive is bool
+        && isOptionalString(data, 'promoBannerFr', 240)
+        && isOptionalString(data, 'promoBannerEs', 240)
+        && (!('loyaltyCashbackPercent' in data) || (isNonNegNum(data.loyaltyCashbackPercent) && data.loyaltyCashbackPercent <= 10))
+        && (!('loyaltyRedeemPtsPerUnit' in data) || ((data.loyaltyRedeemPtsPerUnit is int || data.loyaltyRedeemPtsPerUnit is float) && data.loyaltyRedeemPtsPerUnit > 0))
+        && (!('referralBonusUsd' in data) || (isNonNegNum(data.referralBonusUsd) && data.referralBonusUsd <= 50))
+        && (!('referralMinOrderUsd' in data) || (isNonNegNum(data.referralMinOrderUsd) && data.referralMinOrderUsd <= 1000))
+        && isOptionalNonNegativeInt(data, 'referralWindowDays', 365)
+        && isNonNegNum(data.loyaltyEarnPerUsd)
+        && (data.loyaltyRedeemPtsPerUsd is int || data.loyaltyRedeemPtsPerUsd is float) && data.loyaltyRedeemPtsPerUsd > 0
+        && (data.loyaltyRedeemPtsPerDop is int || data.loyaltyRedeemPtsPerDop is float) && data.loyaltyRedeemPtsPerDop > 0
+        && (data.loyaltyRedeemPtsPerHtg is int || data.loyaltyRedeemPtsPerHtg is float) && data.loyaltyRedeemPtsPerHtg > 0
+        && data.referralBonusPts is int && data.referralBonusPts >= 0 && data.referralBonusPts <= 5000
+        && data.autoFulfillHexz is bool
+        && (!('pricingPercentMargin' in data) || (isNonNegNum(data.pricingPercentMargin) && data.pricingPercentMargin <= 300))
+        && (!('pricingFixedMarginUsd' in data) || (isNonNegNum(data.pricingFixedMarginUsd) && data.pricingFixedMarginUsd <= 500))
+        && (!('pricingRoundingMode' in data) || data.pricingRoundingMode in ['half_dollar', 'integer', 'point_99', 'none'])
+        && isOptionalString(data, 'pricingRegionRulesJson', 4000)
+        && isOptionalString(data, 'lastHexzSyncAtIso', 64)
+        && isOptionalNonNegativeInt(data, 'lastSyncTotalProducts', 200000)
+        && isOptionalNonNegativeInt(data, 'lastSyncTopupCount', 200000)
+        && isOptionalNonNegativeInt(data, 'lastSyncGiftCardCount', 200000)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDepositMethod(data) {
+      return data.keys().hasAll([
+          'code', 'nameFr', 'nameEs', 'kind', 'currency', 'minAmount', 'maxAmount',
+          'feePercent', 'feeFixed', 'active', 'isConfigured', 'visibleInClient', 'sortOrder', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'nameFr', 'nameEs', 'kind', 'currency', 'minAmount', 'maxAmount',
+          'feePercent', 'feeFixed', 'instructionsFr', 'instructionsEs', 'accountLabel',
+          'accountValue', 'active', 'isConfigured', 'visibleInClient', 'sortOrder', 'updatedAt'
+        ])
+        && data.code is string && data.code.size() >= 2 && data.code.size() <= 40
+        && data.nameFr is string && data.nameFr.size() >= 1 && data.nameFr.size() <= 80
+        && data.nameEs is string && data.nameEs.size() >= 1 && data.nameEs.size() <= 80
+        && data.kind in ['manual', 'gateway']
+        && isValidWalletCurrency(data.currency)
+        && isNonNegNum(data.minAmount)
+        && isNonNegNum(data.maxAmount) && data.maxAmount >= data.minAmount
+        && isNonNegNum(data.feePercent) && data.feePercent <= 50
+        && isNonNegNum(data.feeFixed)
+        && isOptionalString(data, 'instructionsFr', 400)
+        && isOptionalString(data, 'instructionsEs', 400)
+        && isOptionalString(data, 'accountLabel', 80)
+        && isOptionalString(data, 'accountValue', 120)
+        && data.active is bool
+        && data.isConfigured is bool
+        && data.visibleInClient is bool
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicCatalogItem(data) {
+      return data.keys().hasAll([
+          'category', 'brand', 'productName', 'currency', 'region', 'priceUsd', 'priceDop', 'priceHtg',
+          'isPromo', 'isPopular', 'isNew', 'inStock', 'published', 'requiresTarget',
+          'acceptsGiftMessage', 'minQuantity', 'maxQuantity', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'category', 'brand', 'productName', 'badgeEmoji', 'logoUrl', 'faceValue', 'currency', 'faceCurrency', 'region',
+          'hexzProductId', 'hexzFamilyId', 'hexzSection', 'hexzType', 'priceUsd', 'priceDop', 'priceHtg',
+          'promoPriceUsd', 'promoPriceDop', 'promoPriceHtg', 'isPromo', 'isPopular', 'isNew',
+          'inStock', 'availableStock', 'published', 'customPriceOverride', 'hexzRemoved', 'requiresTarget',
+          'targetFields', 'targetSchemaJson', 'targetFieldLabelFr', 'targetFieldLabelEs', 'acceptsGiftMessage',
+          'descriptionFr', 'descriptionEs', 'instructionsFr', 'instructionsEs', 'minQuantity', 'maxQuantity',
+          'createdAt', 'updatedAt'
+        ])
+        && data.category in ['topup_game', 'gift_cards']
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 140
+        && isOptionalString(data, 'badgeEmoji', 16)
+        && isOptionalString(data, 'logoUrl', 400)
+        && isOptionalNonNegativeNumber(data, 'faceValue')
+        && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 12
+        && isOptionalString(data, 'faceCurrency', 16)
+        && data.region is string && data.region.size() >= 1 && data.region.size() <= 80
+        && isOptionalString(data, 'hexzProductId', 128)
+        && isOptionalString(data, 'hexzFamilyId', 80)
+        && isOptionalString(data, 'hexzSection', 40)
+        && isOptionalString(data, 'hexzType', 40)
+        && isNonNegNum(data.priceUsd)
+        && isNonNegNum(data.priceDop)
+        && isNonNegNum(data.priceHtg)
+        && isOptionalNonNegativeNumber(data, 'promoPriceUsd')
+        && isOptionalNonNegativeNumber(data, 'promoPriceDop')
+        && isOptionalNonNegativeNumber(data, 'promoPriceHtg')
+        && data.isPromo is bool
+        && data.isPopular is bool
+        && data.isNew is bool
+        && data.inStock is bool
+        && isOptionalNonNegativeNumber(data, 'availableStock')
+        && data.published is bool
+        && isOptionalBool(data, 'customPriceOverride')
+        && isOptionalBool(data, 'hexzRemoved')
+        && data.requiresTarget is bool
+        && (!('targetFields' in data) || (
+          data.targetFields is list
+          && data.targetFields.size() <= 8
+          && (data.targetFields.size() == 0 || data.targetFields[0] is string)
+        ))
+        && isOptionalString(data, 'targetSchemaJson', 2500)
+        && isOptionalString(data, 'targetFieldLabelFr', 100)
+        && isOptionalString(data, 'targetFieldLabelEs', 100)
+        && data.acceptsGiftMessage is bool
+        && isOptionalString(data, 'descriptionFr', 400)
+        && isOptionalString(data, 'descriptionEs', 400)
+        && isOptionalString(data, 'instructionsFr', 400)
+        && isOptionalString(data, 'instructionsEs', 400)
+        && data.minQuantity is int && data.minQuantity >= 1 && data.minQuantity <= 100
+        && data.maxQuantity is int && data.maxQuantity >= data.minQuantity && data.maxQuantity <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicPlatform(data) {
+      return data.keys().hasAll([
+          'category', 'familyId', 'brand', 'regions', 'sections', 'faceCurrencies',
+          'productCount', 'inStockCount', 'published', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'category', 'familyId', 'brand', 'logoUrl', 'badgeEmoji', 'regions', 'sections', 'faceCurrencies',
+          'productCount', 'inStockCount', 'minPriceUsd', 'minPriceDop', 'minPriceHtg', 'published', 'updatedAt'
+        ])
+        && data.category in ['topup_game', 'gift_cards']
+        && data.familyId is string && data.familyId.size() >= 1 && data.familyId.size() <= 80
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80
+        && isOptionalString(data, 'logoUrl', 400)
+        && isOptionalString(data, 'badgeEmoji', 16)
+        && data.regions is list && data.regions.size() <= 80 && (data.regions.size() == 0 || data.regions[0] is string)
+        && data.sections is list && data.sections.size() <= 10 && (data.sections.size() == 0 || data.sections[0] is string)
+        && data.faceCurrencies is list && data.faceCurrencies.size() <= 20 && (data.faceCurrencies.size() == 0 || data.faceCurrencies[0] is string)
+        && data.productCount is int && data.productCount >= 0 && data.productCount <= 20000
+        && data.inStockCount is int && data.inStockCount >= 0 && data.inStockCount <= data.productCount
+        && isOptionalNonNegativeNumber(data, 'minPriceUsd')
+        && isOptionalNonNegativeNumber(data, 'minPriceDop')
+        && isOptionalNonNegativeNumber(data, 'minPriceHtg')
+        && data.published is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminHexzItem(data) {
+      return data.keys().hasAll([
+          'publicItemId', 'hexzProductId', 'category', 'productName',
+          'inStock', 'hexzRemoved', 'lastSyncedAtIso', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'publicItemId', 'hexzProductId', 'sku', 'category', 'familyId', 'familyName',
+          'productName', 'region', 'section', 'hexzType', 'supplierPriceUsd', 'supplierCurrency',
+          'availableStock', 'inStock', 'hexzStatus', 'hexzRemoved', 'hexzUpdatedAt',
+          'priceUpdatedAt', 'lastSyncedAtIso', 'updatedAt'
+        ])
+        && data.publicItemId is string && data.publicItemId.size() >= 1 && data.publicItemId.size() <= 128
+        && data.hexzProductId is string && data.hexzProductId.size() >= 1 && data.hexzProductId.size() <= 128
+        && isOptionalString(data, 'sku', 120)
+        && data.category in ['topup_game', 'gift_cards']
+        && isOptionalString(data, 'familyId', 80)
+        && isOptionalString(data, 'familyName', 80)
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 140
+        && isOptionalString(data, 'region', 80)
+        && isOptionalString(data, 'section', 40)
+        && isOptionalString(data, 'hexzType', 40)
+        && isOptionalNonNegativeNumber(data, 'supplierPriceUsd')
+        && isOptionalString(data, 'supplierCurrency', 16)
+        && isOptionalNonNegativeNumber(data, 'availableStock')
+        && data.inStock is bool
+        && isOptionalString(data, 'hexzStatus', 40)
+        && data.hexzRemoved is bool
+        && isOptionalString(data, 'hexzUpdatedAt', 64)
+        && isOptionalString(data, 'priceUpdatedAt', 64)
+        && data.lastSyncedAtIso is string && data.lastSyncedAtIso.size() >= 4 && data.lastSyncedAtIso.size() <= 64
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPromoCode(data) {
+      return data.keys().hasAll([
+          'code', 'discountType', 'discountValue', 'currency', 'minOrderAmount',
+          'maxUses', 'usedCount', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'discountType', 'discountValue', 'currency', 'minOrderAmount',
+          'maxUses', 'usedCount', 'lastOrderId', 'active', 'expiresAtIso', 'createdAt', 'updatedAt'
+        ])
+        && data.code is string && data.code.size() >= 2 && data.code.size() <= 40
+        && data.discountType in ['percent', 'fixed']
+        && isNonNegNum(data.discountValue)
+        && data.currency in ['ALL', 'HTG', 'DOP', 'USD']
+        && isNonNegNum(data.minOrderAmount)
+        && data.maxUses is int && data.maxUses >= 1 && data.maxUses <= 1000000
+        && data.usedCount is int && data.usedCount >= 0 && data.usedCount <= data.maxUses
+        && isOptionalString(data, 'lastOrderId', 128)
+        && data.active is bool
+        && isOptionalString(data, 'expiresAtIso', 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClientProfile(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'language', 'theme', 'preferredCurrency',
+          'referralCode', 'referralRewarded', 'loyaltyPoints', 'hasSecurityPin',
+          'accountStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'photoUrl', 'phone', 'country',
+          'language', 'theme', 'preferredCurrency', 'referralCode', 'referredByUid',
+          'referralRewarded', 'loyaltyPoints', 'loyaltyPointsUsd', 'loyaltyPointsDop',
+          'loyaltyPointsHtg', 'lastOrderId', 'lastReferralOrderId', 'lastLoyaltyTxId',
+          'lastLoyaltyCurrency', 'hasSecurityPin', 'securityPinHash', 'accountStatus',
+          'deletionReason', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == uid && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && isOptionalString(data, 'photoUrl', 500)
+        && isOptionalString(data, 'phone', 40)
+        && isOptionalString(data, 'country', 80)
+        && data.language in ['fr', 'es']
+        && data.theme in ['dark', 'light']
+        && isValidWalletCurrency(data.preferredCurrency)
+        && data.referralCode is string && data.referralCode.size() >= 4 && data.referralCode.size() <= 32
+        && isOptionalString(data, 'referredByUid', 128)
+        && data.referralRewarded is bool
+        && data.loyaltyPoints is int && data.loyaltyPoints >= 0 && data.loyaltyPoints <= 10000000
+        && isOptionalNonNegativeInt(data, 'loyaltyPointsUsd', 100000000)
+        && isOptionalNonNegativeInt(data, 'loyaltyPointsDop', 100000000)
+        && isOptionalNonNegativeInt(data, 'loyaltyPointsHtg', 100000000)
+        && isOptionalString(data, 'lastOrderId', 128)
+        && isOptionalString(data, 'lastReferralOrderId', 128)
+        && isOptionalString(data, 'lastLoyaltyTxId', 128)
+        && isOptionalString(data, 'lastLoyaltyCurrency', 12)
+        && data.hasSecurityPin is bool
+        && isOptionalString(data, 'securityPinHash', 160)
+        && data.accountStatus in ['ACTIF', 'SUPPRESSION_DEMANDEE', 'SUSPENDU']
+        && isOptionalString(data, 'deletionReason', 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClientSession(data, uid) {
+      return data.keys().hasAll([
+          'ownerUid', 'deviceLabel', 'browserLabel', 'platformLabel',
+          'isPwa', 'active', 'lastSeenAtIso', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'deviceLabel', 'browserLabel', 'platformLabel',
+          'isPwa', 'active', 'lastSeenAtIso', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerUid is string && data.ownerUid == uid && isValidId(data.ownerUid)
+        && data.deviceLabel is string && data.deviceLabel.size() >= 1 && data.deviceLabel.size() <= 100
+        && data.browserLabel is string && data.browserLabel.size() >= 1 && data.browserLabel.size() <= 100
+        && data.platformLabel is string && data.platformLabel.size() >= 1 && data.platformLabel.size() <= 80
+        && data.isPwa is bool
+        && data.active is bool
+        && data.lastSeenAtIso is string && data.lastSeenAtIso.size() >= 4 && data.lastSeenAtIso.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClientWallet(data) {
+      return data.keys().hasAll(['ownerUid', 'currency', 'balance', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'currency', 'balance', 'lastTxId', 'createdAt', 'updatedAt'])
+        && data.ownerUid is string && isValidId(data.ownerUid)
+        && isValidWalletCurrency(data.currency)
+        && isNonNegNum(data.balance)
+        && isOptionalString(data, 'lastTxId', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClientDeposit(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'clientEmail', 'clientName', 'methodId', 'methodName', 'currency',
+          'grossAmount', 'feeAmount', 'netCreditAmount', 'paymentRef', 'senderName',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'clientEmail', 'clientName', 'methodId', 'methodName', 'kind', 'currency',
+          'grossAmount', 'feeAmount', 'netCreditAmount', 'paymentRef', 'senderName',
+          'note', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerUid is string && isValidId(data.ownerUid)
+        && data.clientEmail is string && data.clientEmail.size() >= 3 && data.clientEmail.size() <= 254
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120
+        && data.methodId is string && data.methodId.size() >= 1 && data.methodId.size() <= 80
+        && data.methodName is string && data.methodName.size() >= 1 && data.methodName.size() <= 80
+        && (!('kind' in data) || data.kind == 'manual')
+        && isValidWalletCurrency(data.currency)
+        && (data.grossAmount is int || data.grossAmount is float) && data.grossAmount > 0
+        && isNonNegNum(data.feeAmount)
+        && isNonNegNum(data.netCreditAmount)
+        && data.netCreditAmount <= data.grossAmount
+        && data.paymentRef is string && data.paymentRef.size() >= 2 && data.paymentRef.size() <= 120
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120
+        && isOptionalString(data, 'note', 300)
+        && data.status in ['EN_ATTENTE', 'APPROUVE', 'REJETE']
+        && isOptionalString(data, 'adminNote', 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClientOrder(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'receiptNumber', 'clientEmail', 'clientName', 'catalogItemId',
+          'category', 'brand', 'productName', 'region', 'quantity', 'unitPrice',
+          'discountAmount', 'totalAmount', 'saleCurrency', 'paymentMethod', 'paymentStatus',
+          'fulfillmentStatus', 'loyaltyPointsEarned', 'refundStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'receiptNumber', 'clientEmail', 'clientName', 'catalogItemId',
+          'category', 'brand', 'productName', 'region', 'hexzProductId', 'quantity',
+          'unitPrice', 'promoCode', 'discountAmount', 'totalAmount', 'saleCurrency',
+          'paymentMethod', 'paymentStatus', 'fulfillmentStatus', 'hexzOrderId',
+          'hexzReferenceCode', 'giftCardCode', 'deliveredCodes', 'targetPayloadJson',
+          'giftMessage', 'fulfillmentError', 'loyaltyPointsEarned', 'refundStatus',
+          'refundReason', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerUid is string && isValidId(data.ownerUid)
+        && data.receiptNumber is string && data.receiptNumber.size() >= 3 && data.receiptNumber.size() <= 64
+        && data.clientEmail is string && data.clientEmail.size() >= 3 && data.clientEmail.size() <= 254
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120
+        && data.catalogItemId is string && isValidId(data.catalogItemId)
+        && data.category in ['topup_game', 'gift_cards']
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 140
+        && data.region is string && data.region.size() >= 1 && data.region.size() <= 80
+        && isOptionalString(data, 'hexzProductId', 128)
+        && data.quantity is int && data.quantity >= 1 && data.quantity <= 500
+        && isNonNegNum(data.unitPrice)
+        && isOptionalString(data, 'promoCode', 40)
+        && isNonNegNum(data.discountAmount)
+        && isNonNegNum(data.totalAmount)
+        && isValidWalletCurrency(data.saleCurrency)
+        && data.paymentMethod in ['WALLET', 'STRIPE']
+        && data.paymentStatus in ['PAYE', 'ANNULE', 'REMBOURSE']
+        && data.fulfillmentStatus in ['EN_ATTENTE', 'EN_COURS', 'LIVRE', 'ECHEC']
+        && isOptionalString(data, 'hexzOrderId', 128)
+        && isOptionalString(data, 'hexzReferenceCode', 128)
+        && isOptionalString(data, 'giftCardCode', 400)
+        && (!('deliveredCodes' in data) || (
+          data.deliveredCodes is list
+          && data.deliveredCodes.size() <= 50
+          && (data.deliveredCodes.size() == 0 || data.deliveredCodes[0] is string)
+        ))
+        && isOptionalString(data, 'targetPayloadJson', 400)
+        && isOptionalString(data, 'giftMessage', 140)
+        && isOptionalString(data, 'fulfillmentError', 300)
+        && data.loyaltyPointsEarned is int && data.loyaltyPointsEarned >= 0 && data.loyaltyPointsEarned <= 1000000
+        && data.refundStatus in ['AUCUN', 'DEMANDE', 'APPROUVE', 'REJETE']
+        && isOptionalString(data, 'refundReason', 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClientLedgerEntry(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'currency', 'type', 'direction', 'amount',
+          'balanceBefore', 'balanceAfter', 'reference', 'descriptionFr', 'descriptionEs', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'currency', 'type', 'direction', 'amount',
+          'balanceBefore', 'balanceAfter', 'reference', 'descriptionFr', 'descriptionEs', 'createdAt'
+        ])
+        && data.ownerUid is string && isValidId(data.ownerUid)
+        && isValidWalletCurrency(data.currency)
+        && data.type in ['DEPOSIT', 'PURCHASE', 'REFUND', 'FEE', 'LOYALTY_CONVERSION', 'REFERRAL_BONUS', 'ADMIN_ADJUSTMENT']
+        && data.direction in ['CREDIT', 'DEBIT']
+        && isNonNegNum(data.amount)
+        && isNonNegNum(data.balanceBefore)
+        && isNonNegNum(data.balanceAfter)
+        && data.reference is string && data.reference.size() <= 120
+        && data.descriptionFr is string && data.descriptionFr.size() <= 240
+        && data.descriptionEs is string && data.descriptionEs.size() <= 240
+        && data.createdAt is timestamp;
+    }
+
+    function isValidClientNotification(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'kind', 'titleFr', 'titleEs', 'bodyFr', 'bodyEs', 'read', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'kind', 'titleFr', 'titleEs', 'bodyFr', 'bodyEs', 'read', 'linkView', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerUid is string && isValidId(data.ownerUid)
+        && data.kind in ['order', 'deposit', 'refund', 'loyalty', 'security', 'promo']
+        && data.titleFr is string && data.titleFr.size() >= 1 && data.titleFr.size() <= 120
+        && data.titleEs is string && data.titleEs.size() >= 1 && data.titleEs.size() <= 120
+        && data.bodyFr is string && data.bodyFr.size() >= 1 && data.bodyFr.size() <= 360
+        && data.bodyEs is string && data.bodyEs.size() >= 1 && data.bodyEs.size() <= 360
+        && data.read is bool
+        && isOptionalString(data, 'linkView', 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReferralCodeDoc(data, code) {
+      return data.keys().hasAll(['code', 'ownerUid', 'createdAt'])
+        && data.keys().hasOnly(['code', 'ownerUid', 'createdAt'])
+        && data.code is string && data.code == code && data.code.size() >= 4 && data.code.size() <= 32
+        && data.ownerUid is string && isValidId(data.ownerUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidStripePaymentConfig(data) {
+      return data.keys().hasAll([
+          'active', 'feePercent', 'feeFixedUsd', 'minUsd', 'maxUsd',
+          'adaptivePricingEnabled', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'active', 'feePercent', 'feeFixedUsd', 'cryptoFeePercent', 'cryptoFeeFixedUsd',
+          'enableCryptoUsdc', 'minUsd', 'maxUsd', 'minFeeUsd', 'maxFeeUsd',
+          'adaptivePricingEnabled', 'updatedBy', 'updatedAt'
+        ])
+        && data.active is bool
+        && isNonNegNum(data.feePercent) && data.feePercent <= 25
+        && isNonNegNum(data.feeFixedUsd) && data.feeFixedUsd <= 50
+        && (!('cryptoFeePercent' in data) || (isNonNegNum(data.cryptoFeePercent) && data.cryptoFeePercent <= 25))
+        && (!('cryptoFeeFixedUsd' in data) || (isNonNegNum(data.cryptoFeeFixedUsd) && data.cryptoFeeFixedUsd <= 50))
+        && isOptionalBool(data, 'enableCryptoUsdc')
+        && (data.minUsd is int || data.minUsd is float) && data.minUsd >= 1 && data.minUsd <= 10000
+        && (data.maxUsd is int || data.maxUsd is float) && data.maxUsd >= data.minUsd && data.maxUsd <= 50000
+        && isOptionalNonNegativeNumber(data, 'minFeeUsd')
+        && isOptionalNonNegativeNumber(data, 'maxFeeUsd')
+        && data.adaptivePricingEnabled is bool
+        && isOptionalString(data, 'updatedBy', 254)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStripeTransaction(data) {
+      return data.keys().hasAll([
+          'internalRef', 'flow', 'stripeMode', 'livemode', 'ownerUid', 'isGuest',
+          'customerEmail', 'customerName', 'requestedCurrency', 'requestedAmount',
+          'usdReferenceAmount', 'paymentMethodChoice', 'estimatedFeeUsd', 'totalChargeUsd',
+          'stripeSessionId', 'status', 'testModeSimulated', 'walletCredited',
+          'hexzTriggered', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'internalRef', 'flow', 'stripeMode', 'livemode', 'ownerUid', 'isGuest',
+          'customerEmail', 'customerName', 'catalogItemId', 'brand', 'productName',
+          'region', 'hexzProductId', 'quantity', 'unitPrice', 'promoCode', 'discountAmount',
+          'targetPayloadJson', 'giftMessage', 'requestedCurrency', 'requestedAmount',
+          'usdReferenceAmount', 'appliedDopPerUsd', 'appliedHtgPerUsd',
+          'paymentMethodChoice', 'estimatedFeeUsd', 'totalChargeUsd',
+          'stripeSessionId', 'stripePaymentIntentId', 'stripeChargeId',
+          'stripePaymentStatus', 'stripeSessionStatus', 'paymentMethodUsed',
+          'paidCurrency', 'paidAmount', 'presentmentCurrency', 'presentmentAmount',
+          'settlementCurrency', 'realStripeFeeUsd', 'conversionFeeUsd', 'netMerchantUsd',
+          'exchangeRate', 'status', 'verificationMessage', 'adminNote',
+          'verifiedAtIso', 'approvedByEmail', 'approvedAtIso',
+          'testModeSimulated', 'walletCredited', 'creditedLedgerId',
+          'hexzTriggered', 'createdOrderId', 'createdHexzOrderId',
+          'createdAt', 'updatedAt'
+        ])
+        && data.internalRef is string && data.internalRef.size() >= 3 && data.internalRef.size() <= 64
+        && data.flow in ['wallet_topup', 'client_product', 'guest_product']
+        && data.stripeMode in ['test', 'live']
+        && data.livemode is bool
+        && data.ownerUid is string && isValidId(data.ownerUid)
+        && data.isGuest is bool
+        && data.customerEmail is string && data.customerEmail.size() >= 3 && data.customerEmail.size() <= 254
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && isOptionalString(data, 'catalogItemId', 128)
+        && isOptionalString(data, 'brand', 80)
+        && isOptionalString(data, 'productName', 140)
+        && isOptionalString(data, 'region', 80)
+        && isOptionalString(data, 'hexzProductId', 128)
+        && isOptionalNonNegativeInt(data, 'quantity', 500)
+        && isOptionalNonNegativeNumber(data, 'unitPrice')
+        && isOptionalString(data, 'promoCode', 40)
+        && isOptionalNonNegativeNumber(data, 'discountAmount')
+        && isOptionalString(data, 'targetPayloadJson', 500)
+        && isOptionalString(data, 'giftMessage', 140)
+        && isValidWalletCurrency(data.requestedCurrency)
+        && (data.requestedAmount is int || data.requestedAmount is float) && data.requestedAmount > 0
+        && isNonNegNum(data.usdReferenceAmount)
+        && isOptionalNonNegativeNumber(data, 'appliedDopPerUsd')
+        && isOptionalNonNegativeNumber(data, 'appliedHtgPerUsd')
+        && data.paymentMethodChoice in ['card', 'crypto']
+        && isNonNegNum(data.estimatedFeeUsd)
+        && (data.totalChargeUsd is int || data.totalChargeUsd is float) && data.totalChargeUsd >= 0.5
+        && data.stripeSessionId is string && data.stripeSessionId.size() <= 160
+        && isOptionalString(data, 'stripePaymentIntentId', 160)
+        && isOptionalString(data, 'stripeChargeId', 160)
+        && isOptionalString(data, 'stripePaymentStatus', 40)
+        && isOptionalString(data, 'stripeSessionStatus', 40)
+        && isOptionalString(data, 'paymentMethodUsed', 80)
+        && isOptionalString(data, 'paidCurrency', 16)
+        && isOptionalNonNegativeNumber(data, 'paidAmount')
+        && isOptionalString(data, 'presentmentCurrency', 16)
+        && isOptionalNonNegativeNumber(data, 'presentmentAmount')
+        && isOptionalString(data, 'settlementCurrency', 16)
+        && isOptionalNonNegativeNumber(data, 'realStripeFeeUsd')
+        && isOptionalNonNegativeNumber(data, 'conversionFeeUsd')
+        && isOptionalNonNegativeNumber(data, 'netMerchantUsd')
+        && isOptionalNonNegativeNumber(data, 'exchangeRate')
+        && data.status in [
+          'EN_ATTENTE_PAIEMENT', 'EN_ATTENTE_VERIF', 'VERIFIE_STRIPE',
+          'APPROUVE', 'REJETE', 'ANNULE', 'EXPIRE', 'ECHEC', 'REMBOURSE'
+        ]
+        && isOptionalString(data, 'verificationMessage', 300)
+        && isOptionalString(data, 'adminNote', 300)
+        && isOptionalString(data, 'verifiedAtIso', 64)
+        && isOptionalString(data, 'approvedByEmail', 254)
+        && isOptionalString(data, 'approvedAtIso', 64)
+        && data.testModeSimulated is bool
+        && data.walletCredited is bool
+        && isOptionalString(data, 'creditedLedgerId', 128)
+        && data.hexzTriggered is bool
+        && isOptionalString(data, 'createdOrderId', 128)
+        && isOptionalString(data, 'createdHexzOrderId', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Plafond de points de fidélité 1% par devise (100 pts = 1 unité dans la même devise) :
+    // floor(montant * loyaltyCashbackPercent) + 1 de tolérance d'arrondi.
+    function loyaltyPointsCap(total, currency) {
+      let settingsPath = /databases/$(database)/documents/storeSettings/public;
+      let s = exists(settingsPath) ? get(settingsPath).data : {};
+      let pct = s.get('loyaltyCashbackPercent', 1);
+      let safePct = pct <= 10 ? pct : 10;
+      return isValidWalletCurrency(currency)
+        ? (math.floor(total * safePct) + 1)
+        : 0;
+    }
+
+    // Crédit maximum autorisé pour la conversion de points dans la devise correspondante :
+    // crédit = points / loyaltyRedeemPtsPerUnit (100 par défaut : 100 pts = 1,00 unité).
+    function loyaltyRedeemCap(points, currency) {
+      let settingsPath = /databases/$(database)/documents/storeSettings/public;
+      let s = exists(settingsPath) ? get(settingsPath).data : {};
+      let perUnit = s.get('loyaltyRedeemPtsPerUnit', 100);
+      return isValidWalletCurrency(currency)
+        ? (points / (perUnit > 0 ? perUnit : 100) + 0.02)
+        : 0;
+    }
+
+    function orderUsdValue(total, currency) {
+      let settingsPath = /databases/$(database)/documents/storeSettings/public;
+      let s = exists(settingsPath) ? get(settingsPath).data : {};
+      let dop = s.get('dopPerUsd', 68);
+      let htg = s.get('htgPerUsd', 148.99);
+      return currency == 'USD'
+        ? total
+        : currency == 'DOP'
+          ? total / (dop > 1 ? dop : 1)
+          : total / (htg > 1 ? htg : 1);
+    }
+
+    function referralMinOrderUsd() {
+      let settingsPath = /databases/$(database)/documents/storeSettings/public;
+      let s = exists(settingsPath) ? get(settingsPath).data : {};
+      return s.get('referralMinOrderUsd', 10);
+    }
+
+    function referralBonusUsdPts() {
+      let settingsPath = /databases/$(database)/documents/storeSettings/public;
+      let s = exists(settingsPath) ? get(settingsPath).data : {};
+      let bonus = s.get('referralBonusUsd', 0.1);
+      let safeBonus = bonus <= 50 ? bonus : 50;
+      return math.round(safeBonus * 100);
+    }
+
+    function referralWindowSeconds() {
+      let settingsPath = /databases/$(database)/documents/storeSettings/public;
+      let s = exists(settingsPath) ? get(settingsPath).data : {};
+      let days = s.get('referralWindowDays', 7);
+      let safeDays = (days >= 1 && days <= 365) ? days : 7;
+      return safeDays * 86400;
+    }
+
+    function loyaltyBucketsUnchanged(prev, next) {
+      return next.loyaltyPoints == prev.loyaltyPoints
+        && next.get('loyaltyPointsUsd', 0) == prev.get('loyaltyPointsUsd', 0)
+        && next.get('loyaltyPointsDop', 0) == prev.get('loyaltyPointsDop', 0)
+        && next.get('loyaltyPointsHtg', 0) == prev.get('loyaltyPointsHtg', 0);
+    }
+
+    function expectedCatalogUnitPrice(cat, currency) {
+      return currency == 'USD'
+        ? ((cat.isPromo == true && 'promoPriceUsd' in cat && cat.promoPriceUsd != null) ? cat.promoPriceUsd : cat.priceUsd)
+        : currency == 'DOP'
+          ? ((cat.isPromo == true && 'promoPriceDop' in cat && cat.promoPriceDop != null) ? cat.promoPriceDop : cat.priceDop)
+          : ((cat.isPromo == true && 'promoPriceHtg' in cat && cat.promoPriceHtg != null) ? cat.promoPriceHtg : cat.priceHtg);
+    }
+
+    // ==================== COLLECTION RULES ====================
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isVerifiedOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'shopPhone', 'updatedAt']);
+      allow delete: if false;
+
+      match /catalogItems/{itemId} {
+        allow get: if isValidId(userId) && isValidId(itemId) && isVerifiedOwner(userId) && isAdmin();
+        allow list: if isValidId(userId) && isVerifiedOwner(userId) && isAdmin() && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(itemId)
+          && isVerifiedOwner(userId)
+          && isAdmin()
+          && isValidCatalogItem(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(itemId)
+          && isVerifiedOwner(userId)
+          && isAdmin()
+          && isValidCatalogItem(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'brand', 'productName', 'faceValue', 'currency', 'region',
+            'supplierPurchasePrice', 'sellingPrice', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(itemId) && isVerifiedOwner(userId) && isAdmin();
+      }
+
+      match /orders/{orderId} {
+        allow get: if isValidId(userId) && isValidId(orderId) && isVerifiedOwner(userId) && isAdmin();
+        allow list: if isValidId(userId) && isVerifiedOwner(userId) && isAdmin() && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(orderId)
+          && isVerifiedOwner(userId)
+          && isAdmin()
+          && isValidGiftCardOrder(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(orderId)
+          && isVerifiedOwner(userId)
+          && isAdmin()
+          && isValidGiftCardOrder(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().receiptNumber == existing().receiptNumber
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (existing().paymentStatus in ['PAYÉ', 'EN ATTENTE'] && incoming().diff(existing()).affectedKeys().hasOnly([
+              'paymentStatus', 'paymentMethod', 'paymentReference', 'note',
+              'customerName', 'customerWhatsapp', 'customerEmail', 'customerOrderId',
+              'giftCardCode', 'showSupplierRef', 'showRegionNotice', 'showWhatsappContact',
+              'showUnitBreakdown', 'showGiftCardCode', 'customFooterNote', 'updatedAt'
+            ])) ||
+            (existing().paymentStatus in ['ANNULÉ', 'REMBOURSÉ'] && incoming().diff(existing()).affectedKeys().hasOnly([
+              'note', 'updatedAt'
+            ]))
+          );
+        allow delete: if isValidId(userId) && isValidId(orderId) && isVerifiedOwner(userId) && isAdmin();
+      }
+
+      match /walletCards/{cardId} {
+        allow get: if isValidId(userId) && isValidId(cardId) && isVerifiedOwner(userId);
+        allow list: if isValidId(userId) && isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(cardId)
+          && isVerifiedOwner(userId)
+          && isValidWalletCard(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(cardId)
+          && isVerifiedOwner(userId)
+          && isValidWalletCard(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(cardId) && isVerifiedOwner(userId);
+      }
+    }
+
+    match /storeSettings/{settingId} {
+      allow get: if isValidId(settingId) && ((settingId == 'public' && (resource == null || existing().isPublic == true)) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(settingId)
+        && isAdmin()
+        && isValidStoreSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /depositMethods/{methodId} {
+      allow get: if isValidId(methodId) && (existing().visibleInClient == true || isAdmin());
+      allow list: if resource.data.visibleInClient == true || isAdmin();
+      allow create, update: if isValidId(methodId)
+        && isAdmin()
+        && isValidDepositMethod(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(methodId) && isAdmin();
+    }
+
+    match /publicCatalog/{itemId} {
+      allow get: if isValidId(itemId) && (existing().published == true || isAdmin());
+      allow list: if resource.data.published == true || isAdmin();
+      allow create: if isValidId(itemId)
+        && isAdmin()
+        && isValidPublicCatalogItem(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(itemId)
+        && isAdmin()
+        && isValidPublicCatalogItem(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(itemId) && isAdmin();
+    }
+
+    match /publicPlatforms/{platformKey} {
+      allow get: if isValidId(platformKey) && (existing().published == true || isAdmin());
+      allow list: if resource.data.published == true || isAdmin();
+      allow create, update: if isValidId(platformKey)
+        && isAdmin()
+        && isValidPublicPlatform(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(platformKey) && isAdmin();
+    }
+
+    match /publicIndexes/{indexId} {
+      allow get: if isValidId(indexId) && (indexId in ['platforms', 'stripe_config'] || isAdmin());
+      allow list: if false;
+      allow create, update: if isValidId(indexId)
+        && isAdmin()
+        && incoming().updatedAt == request.time
+        && (
+          (
+            indexId == 'platforms'
+            && incoming().keys().hasAll(['platforms', 'count', 'updatedAt'])
+            && incoming().keys().hasOnly(['platforms', 'count', 'updatedAt'])
+            && incoming().platforms is list
+            && incoming().platforms.size() <= 500
+            && incoming().count is int
+            && incoming().count >= 0
+            && incoming().count <= 500
+            && incoming().count == incoming().platforms.size()
+          ) ||
+          (
+            indexId == 'stripe_config'
+            && isValidStripePaymentConfig(incoming())
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /adminHexzCatalog/{productId} {
+      allow get: if isValidId(productId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(productId)
+        && isAdmin()
+        && isValidAdminHexzItem(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(productId) && isAdmin();
+    }
+
+    match /paymentConfig/{configId} {
+      allow get: if isValidId(configId) && isAdmin();
+      allow list: if false;
+      allow create, update: if isValidId(configId)
+        && isAdmin()
+        && isValidStripePaymentConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /stripeTransactions/{txId} {
+      allow get: if isValidId(txId)
+        && isVerifiedUser()
+        && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser()
+        && (resource.data.ownerUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(txId)
+        && isVerifiedUser()
+        && isValidStripeTransaction(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            incoming().ownerUid == request.auth.uid
+            && incoming().isGuest == false
+            && incoming().flow in ['wallet_topup', 'client_product']
+            && incoming().status == 'EN_ATTENTE_VERIF'
+            && incoming().testModeSimulated == false
+            && incoming().walletCredited == false
+            && incoming().hexzTriggered == false
+          )
+        );
+      allow update: if isValidId(txId)
+        && isAdmin()
+        && isValidStripeTransaction(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().flow == existing().flow
+        && incoming().stripeMode == existing().stripeMode
+        && incoming().livemode == existing().livemode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /stripeEvents/{eventId} {
+      allow get: if isValidId(eventId) && isAdmin();
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
+    match /promoCodes/{codeId} {
+      allow get: if isValidId(codeId) && isVerifiedUser();
+      allow list: if isAdmin();
+      allow create: if isValidId(codeId)
+        && isAdmin()
+        && isValidPromoCode(incoming())
+        && incoming().code == codeId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(codeId)
+        && isVerifiedUser()
+        && isValidPromoCode(incoming())
+        && incoming().code == existing().code
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().active == true
+            && incoming().usedCount == existing().usedCount + 1
+            && incoming().usedCount <= existing().maxUses
+            && incoming().diff(existing()).affectedKeys().hasOnly(['usedCount', 'lastOrderId', 'updatedAt'])
+            && isValidId(incoming().lastOrderId)
+            && !exists(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId))
+            && existsAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId))
+            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.ownerUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.promoCode == existing().code
+            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.createdAt == request.time
+          )
+        );
+      allow delete: if isValidId(codeId) && isAdmin();
+    }
+
+    match /referralCodes/{code} {
+      allow get: if isValidId(code) && isVerifiedUser();
+      allow list: if false;
+      allow create: if isValidId(code)
+        && isVerifiedUser()
+        && isValidReferralCodeDoc(incoming(), code)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (
+          (exists(/databases/$(database)/documents/clients/$(request.auth.uid))
+            && get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referralCode == code)
+          || (existsAfter(/databases/$(database)/documents/clients/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referralCode == code)
+        );
+      allow update, delete: if false;
+    }
+
+    match /clients/{uid} {
+      allow get: if isValidId(uid) && (isVerifiedOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid)
+        && isVerifiedOwner(uid)
+        && isValidClientProfile(incoming(), uid)
+        && incoming().loyaltyPoints == 0
+        && incoming().get('loyaltyPointsUsd', 0) == 0
+        && incoming().get('loyaltyPointsDop', 0) == 0
+        && incoming().get('loyaltyPointsHtg', 0) == 0
+        && incoming().referredByUid == ''
+        && incoming().referralRewarded == false
+        && incoming().accountStatus == 'ACTIF'
+        && incoming().hasSecurityPin == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(uid)
+        && isVerifiedUser()
+        && isValidClientProfile(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().referralCode == existing().referralCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isVerifiedOwner(uid)
+            && loyaltyBucketsUnchanged(existing(), incoming())
+            && incoming().referredByUid == existing().referredByUid
+            && incoming().referralRewarded == existing().referralRewarded
+            && incoming().accountStatus == existing().accountStatus
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'phone', 'country', 'language', 'theme', 'preferredCurrency', 'updatedAt'
+            ])
+          ) ||
+          (
+            isVerifiedOwner(uid)
+            && loyaltyBucketsUnchanged(existing(), incoming())
+            && incoming().referredByUid == existing().referredByUid
+            && incoming().referralRewarded == existing().referralRewarded
+            && incoming().accountStatus == existing().accountStatus
+            && incoming().diff(existing()).affectedKeys().hasOnly(['hasSecurityPin', 'securityPinHash', 'updatedAt'])
+          ) ||
+          (
+            isVerifiedOwner(uid)
+            && existing().referredByUid == ''
+            && incoming().referredByUid != ''
+            && incoming().referredByUid != uid
+            && incoming().referredByUid != existing().referralCode
+            && isValidId(incoming().referredByUid)
+            && exists(/databases/$(database)/documents/referralCodes/$(incoming().referredByUid))
+            && get(/databases/$(database)/documents/referralCodes/$(incoming().referredByUid)).data.ownerUid != uid
+            && loyaltyBucketsUnchanged(existing(), incoming())
+            && incoming().referralRewarded == existing().referralRewarded
+            && incoming().accountStatus == existing().accountStatus
+            && incoming().diff(existing()).affectedKeys().hasOnly(['referredByUid', 'updatedAt'])
+          ) ||
+          (
+            isVerifiedOwner(uid)
+            && existing().accountStatus == 'ACTIF'
+            && incoming().accountStatus == 'SUPPRESSION_DEMANDEE'
+            && loyaltyBucketsUnchanged(existing(), incoming())
+            && incoming().referredByUid == existing().referredByUid
+            && incoming().referralRewarded == existing().referralRewarded
+            && incoming().diff(existing()).affectedKeys().hasOnly(['accountStatus', 'deletionReason', 'updatedAt'])
+          ) ||
+          (
+            isVerifiedOwner(uid)
+            && incoming().referredByUid == existing().referredByUid
+            && incoming().accountStatus == existing().accountStatus
+            && incoming().loyaltyPoints == existing().loyaltyPoints
+            && isValidId(incoming().lastOrderId)
+            && existsAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId))
+            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.ownerUid == uid
+            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.createdAt == request.time
+            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.paymentStatus == 'PAYE'
+            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.loyaltyPointsEarned >= 0
+            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.loyaltyPointsEarned <= 1000000
+            && (
+              (
+                getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.saleCurrency == 'USD'
+                && incoming().get('loyaltyPointsUsd', 0) == existing().get('loyaltyPointsUsd', 0) + getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.loyaltyPointsEarned
+                && incoming().get('loyaltyPointsDop', 0) == existing().get('loyaltyPointsDop', 0)
+                && incoming().get('loyaltyPointsHtg', 0) == existing().get('loyaltyPointsHtg', 0)
+              ) ||
+              (
+                getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.saleCurrency == 'DOP'
+                && incoming().get('loyaltyPointsDop', 0) == existing().get('loyaltyPointsDop', 0) + getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.loyaltyPointsEarned
+                && incoming().get('loyaltyPointsUsd', 0) == existing().get('loyaltyPointsUsd', 0)
+                && incoming().get('loyaltyPointsHtg', 0) == existing().get('loyaltyPointsHtg', 0)
+              ) ||
+              (
+                getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.saleCurrency == 'HTG'
+                && incoming().get('loyaltyPointsHtg', 0) == existing().get('loyaltyPointsHtg', 0) + getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.loyaltyPointsEarned
+                && incoming().get('loyaltyPointsUsd', 0) == existing().get('loyaltyPointsUsd', 0)
+                && incoming().get('loyaltyPointsDop', 0) == existing().get('loyaltyPointsDop', 0)
+              )
+            )
+            && (
+              (
+                incoming().referralRewarded == existing().referralRewarded
+                && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.loyaltyPointsEarned >= 1
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'loyaltyPointsUsd', 'loyaltyPointsDop', 'loyaltyPointsHtg', 'lastOrderId', 'updatedAt'
+                ])
+              ) ||
+              (
+                existing().referralRewarded == false
+                && incoming().referralRewarded == true
+                && existing().referredByUid != ''
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'loyaltyPointsUsd', 'loyaltyPointsDop', 'loyaltyPointsHtg', 'referralRewarded', 'lastOrderId', 'updatedAt'
+                ])
+                && orderUsdValue(
+                  getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.totalAmount,
+                  getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastOrderId)).data.saleCurrency
+                ) > referralMinOrderUsd()
+                && request.time <= existing().createdAt + duration.value(referralWindowSeconds(), 's')
+                && exists(/databases/$(database)/documents/referralCodes/$(existing().referredByUid))
+                && existsAfter(/databases/$(database)/documents/clients/$(get(/databases/$(database)/documents/referralCodes/$(existing().referredByUid)).data.ownerUid))
+                && getAfter(/databases/$(database)/documents/clients/$(get(/databases/$(database)/documents/referralCodes/$(existing().referredByUid)).data.ownerUid)).data.get('lastReferralOrderId', '') == incoming().lastOrderId
+              )
+            )
+          ) ||
+          (
+            isVerifiedOwner(uid)
+            && incoming().referredByUid == existing().referredByUid
+            && incoming().referralRewarded == existing().referralRewarded
+            && incoming().accountStatus == existing().accountStatus
+            && incoming().loyaltyPoints == existing().loyaltyPoints
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'loyaltyPointsUsd', 'loyaltyPointsDop', 'loyaltyPointsHtg',
+              'lastLoyaltyTxId', 'lastLoyaltyCurrency', 'updatedAt'
+            ])
+            && isValidId(incoming().lastLoyaltyTxId)
+            && isValidWalletCurrency(incoming().lastLoyaltyCurrency)
+            && (
+              (
+                incoming().lastLoyaltyCurrency == 'USD'
+                && incoming().get('loyaltyPointsUsd', 0) >= 0
+                && existing().get('loyaltyPointsUsd', 0) - incoming().get('loyaltyPointsUsd', 0) >= 10
+                && incoming().get('loyaltyPointsDop', 0) == existing().get('loyaltyPointsDop', 0)
+                && incoming().get('loyaltyPointsHtg', 0) == existing().get('loyaltyPointsHtg', 0)
+              ) ||
+              (
+                incoming().lastLoyaltyCurrency == 'DOP'
+                && incoming().get('loyaltyPointsDop', 0) >= 0
+                && existing().get('loyaltyPointsDop', 0) - incoming().get('loyaltyPointsDop', 0) >= 10
+                && incoming().get('loyaltyPointsUsd', 0) == existing().get('loyaltyPointsUsd', 0)
+                && incoming().get('loyaltyPointsHtg', 0) == existing().get('loyaltyPointsHtg', 0)
+              ) ||
+              (
+                incoming().lastLoyaltyCurrency == 'HTG'
+                && incoming().get('loyaltyPointsHtg', 0) >= 0
+                && existing().get('loyaltyPointsHtg', 0) - incoming().get('loyaltyPointsHtg', 0) >= 10
+                && incoming().get('loyaltyPointsUsd', 0) == existing().get('loyaltyPointsUsd', 0)
+                && incoming().get('loyaltyPointsDop', 0) == existing().get('loyaltyPointsDop', 0)
+              )
+            )
+            && !exists(/databases/$(database)/documents/clientLedger/$(incoming().lastLoyaltyTxId))
+            && existsAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastLoyaltyTxId))
+            && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastLoyaltyTxId)).data.ownerUid == uid
+            && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastLoyaltyTxId)).data.currency == incoming().lastLoyaltyCurrency
+            && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastLoyaltyTxId)).data.type == 'LOYALTY_CONVERSION'
+            && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastLoyaltyTxId)).data.createdAt == request.time
+            && existsAfter(/databases/$(database)/documents/clientWallets/$(uid + '_' + incoming().lastLoyaltyCurrency))
+            && getAfter(/databases/$(database)/documents/clientWallets/$(uid + '_' + incoming().lastLoyaltyCurrency)).data.lastTxId == incoming().lastLoyaltyTxId
+          ) ||
+          (
+            request.auth.uid != uid
+            && incoming().referredByUid == existing().referredByUid
+            && incoming().referralRewarded == existing().referralRewarded
+            && incoming().accountStatus == existing().accountStatus
+            && incoming().loyaltyPoints == existing().loyaltyPoints
+            && incoming().get('loyaltyPointsDop', 0) == existing().get('loyaltyPointsDop', 0)
+            && incoming().get('loyaltyPointsHtg', 0) == existing().get('loyaltyPointsHtg', 0)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'loyaltyPointsUsd', 'lastReferralOrderId', 'updatedAt'
+            ])
+            && isValidId(incoming().lastReferralOrderId)
+            && incoming().lastReferralOrderId != existing().get('lastReferralOrderId', '')
+            && exists(/databases/$(database)/documents/clients/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/clients/$(request.auth.uid))
+            && get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referredByUid != ''
+            && get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referralRewarded == false
+            && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referralRewarded == true
+            && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.lastOrderId == incoming().lastReferralOrderId
+            && exists(/databases/$(database)/documents/referralCodes/$(get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referredByUid))
+            && get(/databases/$(database)/documents/referralCodes/$(get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referredByUid)).data.ownerUid == uid
+            && existsAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastReferralOrderId))
+            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastReferralOrderId)).data.ownerUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastReferralOrderId)).data.createdAt == request.time
+            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastReferralOrderId)).data.paymentStatus == 'PAYE'
+            && orderUsdValue(
+              getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastReferralOrderId)).data.totalAmount,
+              getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastReferralOrderId)).data.saleCurrency
+            ) > referralMinOrderUsd()
+            && request.time <= get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.createdAt + duration.value(referralWindowSeconds(), 's')
+            && incoming().get('loyaltyPointsUsd', 0) == existing().get('loyaltyPointsUsd', 0) + referralBonusUsdPts()
+          )
+        );
+      allow delete: if false;
+
+      match /sessions/{sessionId} {
+        allow get: if isValidId(uid) && isValidId(sessionId) && (isVerifiedOwner(uid) || isAdmin());
+        allow list: if isValidId(uid) && ((isVerifiedOwner(uid) && resource.data.ownerUid == request.auth.uid) || isAdmin());
+        allow create: if isValidId(uid)
+          && isValidId(sessionId)
+          && isVerifiedOwner(uid)
+          && exists(/databases/$(database)/documents/clients/$(uid))
+          && isValidClientSession(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(uid)
+          && isValidId(sessionId)
+          && isVerifiedOwner(uid)
+          && exists(/databases/$(database)/documents/clients/$(uid))
+          && isValidClientSession(incoming(), uid)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'active', 'lastSeenAtIso', 'deviceLabel', 'browserLabel', 'isPwa', 'updatedAt'
+          ]);
+        allow delete: if isValidId(uid) && isValidId(sessionId) && (isVerifiedOwner(uid) || isAdmin());
+      }
+    }
+
+    match /clientWallets/{walletId} {
+      allow get: if isValidId(walletId)
+        && isVerifiedUser()
+        && (
+          (resource == null && walletId in [request.auth.uid + '_HTG', request.auth.uid + '_DOP', request.auth.uid + '_USD'])
+          || (resource != null && existing().ownerUid == request.auth.uid)
+          || isAdmin()
+        );
+      allow list: if isVerifiedUser()
+        && (resource.data.ownerUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(walletId)
+        && isVerifiedUser()
+        && isValidClientWallet(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            incoming().ownerUid == request.auth.uid
+            && walletId == request.auth.uid + '_' + incoming().currency
+            && incoming().balance == 0
+          )
+        );
+      allow update: if isValidId(walletId)
+        && isVerifiedUser()
+        && isValidClientWallet(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().currency == existing().currency
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().ownerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastTxId', 'updatedAt'])
+            && isValidId(incoming().lastTxId)
+            && incoming().balance >= 0
+            && incoming().balance < existing().balance
+            && !exists(/databases/$(database)/documents/clientOrders/$(incoming().lastTxId))
+            && existsAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastTxId))
+            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastTxId)).data.ownerUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastTxId)).data.saleCurrency == existing().currency
+            && getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastTxId)).data.createdAt == request.time
+            && existing().balance - incoming().balance >= getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastTxId)).data.totalAmount - 0.02
+            && existing().balance - incoming().balance <= getAfter(/databases/$(database)/documents/clientOrders/$(incoming().lastTxId)).data.totalAmount + 0.02
+          ) ||
+          (
+            existing().ownerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastTxId', 'updatedAt'])
+            && isValidId(incoming().lastTxId)
+            && incoming().balance > existing().balance
+            && existsAfter(/databases/$(database)/documents/clients/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.lastLoyaltyTxId == incoming().lastTxId
+            && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.lastLoyaltyCurrency == existing().currency
+            && !exists(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId))
+            && existsAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId))
+            && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId)).data.ownerUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId)).data.currency == existing().currency
+            && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId)).data.type == 'LOYALTY_CONVERSION'
+            && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId)).data.createdAt == request.time
+            && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId)).data.amount >= incoming().balance - existing().balance - 0.02
+            && getAfter(/databases/$(database)/documents/clientLedger/$(incoming().lastTxId)).data.amount <= incoming().balance - existing().balance + 0.02
+            && (
+              (
+                existing().currency == 'USD'
+                && (get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsUsd', 0)
+                    - getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsUsd', 0)) >= 10
+                && incoming().balance - existing().balance <= loyaltyRedeemCap(
+                  get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsUsd', 0)
+                    - getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsUsd', 0),
+                  'USD'
+                )
+              ) ||
+              (
+                existing().currency == 'DOP'
+                && (get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsDop', 0)
+                    - getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsDop', 0)) >= 10
+                && incoming().balance - existing().balance <= loyaltyRedeemCap(
+                  get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsDop', 0)
+                    - getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsDop', 0),
+                  'DOP'
+                )
+              ) ||
+              (
+                existing().currency == 'HTG'
+                && (get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsHtg', 0)
+                    - getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsHtg', 0)) >= 10
+                && incoming().balance - existing().balance <= loyaltyRedeemCap(
+                  get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsHtg', 0)
+                    - getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('loyaltyPointsHtg', 0),
+                  'HTG'
+                )
+              )
+            )
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /clientDeposits/{depositId} {
+      allow get: if isValidId(depositId)
+        && isVerifiedUser()
+        && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser()
+        && (resource.data.ownerUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(depositId)
+        && isVerifiedUser()
+        && isValidClientDeposit(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().methodId != 'stripe-gateway'
+        && (!('kind' in incoming()) || incoming().kind == 'manual')
+        && incoming().status == 'EN_ATTENTE'
+        && (!('adminNote' in incoming()) || incoming().adminNote == '')
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(depositId)
+        && isAdmin()
+        && isValidClientDeposit(incoming())
+        && (!('kind' in existing()) || existing().kind == 'manual')
+        && existing().methodId != 'stripe-gateway'
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().currency == existing().currency
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          existing().status == 'EN_ATTENTE'
+          && incoming().status in ['APPROUVE', 'REJETE']
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt'])
+        );
+      allow delete: if false;
+    }
+
+    match /clientOrders/{orderId} {
+      allow get: if isValidId(orderId)
+        && isVerifiedUser()
+        && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser()
+        && (resource.data.ownerUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(orderId)
+        && isVerifiedUser()
+        && isValidClientOrder(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && incoming().paymentMethod == 'STRIPE'
+            && incoming().paymentStatus == 'PAYE'
+          ) ||
+          (
+            incoming().ownerUid == request.auth.uid
+            && incoming().paymentMethod == 'WALLET'
+            && incoming().paymentStatus == 'PAYE'
+            && incoming().fulfillmentStatus in ['EN_ATTENTE', 'EN_COURS']
+            && incoming().refundStatus == 'AUCUN'
+            && incoming().loyaltyPointsEarned <= loyaltyPointsCap(incoming().totalAmount, incoming().saleCurrency)
+            && (!('hexzOrderId' in incoming()) || incoming().hexzOrderId == '')
+            && (!('hexzReferenceCode' in incoming()) || incoming().hexzReferenceCode == '')
+            && (!('giftCardCode' in incoming()) || incoming().giftCardCode == '')
+            && (!('deliveredCodes' in incoming()) || incoming().deliveredCodes.size() == 0)
+            && (
+              !('hexzProductId' in incoming()) || incoming().hexzProductId == ''
+              || incoming().hexzProductId == get(/databases/$(database)/documents/publicCatalog/$(incoming().catalogItemId)).data.get('hexzProductId', '')
+            )
+            && exists(/databases/$(database)/documents/publicCatalog/$(incoming().catalogItemId))
+            && get(/databases/$(database)/documents/publicCatalog/$(incoming().catalogItemId)).data.published == true
+            && get(/databases/$(database)/documents/publicCatalog/$(incoming().catalogItemId)).data.inStock == true
+            && incoming().unitPrice >= expectedCatalogUnitPrice(
+              get(/databases/$(database)/documents/publicCatalog/$(incoming().catalogItemId)).data,
+              incoming().saleCurrency
+            ) - 0.02
+            && (
+              ((!('promoCode' in incoming()) || incoming().promoCode == '') && incoming().discountAmount == 0) ||
+              (
+                'promoCode' in incoming()
+                && incoming().promoCode != ''
+                && exists(/databases/$(database)/documents/promoCodes/$(incoming().promoCode))
+                && get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.active == true
+                && (
+                  get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.currency == 'ALL'
+                  || get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.currency == incoming().saleCurrency
+                )
+                && (incoming().unitPrice * incoming().quantity) + 0.01 >= get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.minOrderAmount
+                && incoming().discountAmount <= (
+                  get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.discountType == 'percent'
+                    ? (incoming().unitPrice * incoming().quantity * (get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.discountValue / 100.0) + 0.02)
+                    : (get(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.discountValue + 0.02)
+                )
+                && existsAfter(/databases/$(database)/documents/promoCodes/$(incoming().promoCode))
+                && getAfter(/databases/$(database)/documents/promoCodes/$(incoming().promoCode)).data.lastOrderId == orderId
+              )
+            )
+            && incoming().totalAmount >= (incoming().unitPrice * incoming().quantity) - incoming().discountAmount - 0.02
+            && existsAfter(/databases/$(database)/documents/clientWallets/$(request.auth.uid + '_' + incoming().saleCurrency))
+            && getAfter(/databases/$(database)/documents/clientWallets/$(request.auth.uid + '_' + incoming().saleCurrency)).data.lastTxId == orderId
+            && existsAfter(/databases/$(database)/documents/clientLedger/$(orderId))
+            && getAfter(/databases/$(database)/documents/clientLedger/$(orderId)).data.ownerUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/clientLedger/$(orderId)).data.type == 'PURCHASE'
+          )
+        );
+      allow update: if isValidId(orderId)
+        && isVerifiedUser()
+        && isValidClientOrder(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().receiptNumber == existing().receiptNumber
+        && incoming().totalAmount == existing().totalAmount
+        && incoming().saleCurrency == existing().saleCurrency
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().ownerUid == request.auth.uid
+            && existing().paymentStatus == 'PAYE'
+            && existing().fulfillmentStatus in ['EN_ATTENTE', 'EN_COURS']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fulfillmentStatus', 'hexzOrderId', 'hexzReferenceCode',
+              'giftCardCode', 'deliveredCodes', 'fulfillmentError', 'updatedAt'
+            ])
+          ) ||
+          (
+            existing().ownerUid == request.auth.uid
+            && existing().paymentStatus == 'PAYE'
+            && existing().refundStatus == 'AUCUN'
+            && incoming().refundStatus == 'DEMANDE'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'refundStatus', 'refundReason', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /clientLedger/{txId} {
+      allow get: if isValidId(txId)
+        && isVerifiedUser()
+        && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser()
+        && (resource.data.ownerUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(txId)
+        && isVerifiedUser()
+        && isValidClientLedgerEntry(incoming())
+        && incoming().createdAt == request.time
+        && (
+          isAdmin() ||
+          (
+            incoming().ownerUid == request.auth.uid
+            && (
+              (
+                incoming().type == 'PURCHASE'
+                && incoming().direction == 'DEBIT'
+                && !exists(/databases/$(database)/documents/clientOrders/$(txId))
+                && existsAfter(/databases/$(database)/documents/clientOrders/$(txId))
+                && getAfter(/databases/$(database)/documents/clientOrders/$(txId)).data.ownerUid == request.auth.uid
+                && getAfter(/databases/$(database)/documents/clientOrders/$(txId)).data.totalAmount == incoming().amount
+                && getAfter(/databases/$(database)/documents/clientOrders/$(txId)).data.createdAt == request.time
+              ) ||
+              (
+                incoming().type == 'LOYALTY_CONVERSION'
+                && incoming().direction == 'CREDIT'
+                && existsAfter(/databases/$(database)/documents/clients/$(request.auth.uid))
+                && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.lastLoyaltyTxId == txId
+                && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.lastLoyaltyCurrency == incoming().currency
+                && existsAfter(/databases/$(database)/documents/clientWallets/$(request.auth.uid + '_' + incoming().currency))
+                && getAfter(/databases/$(database)/documents/clientWallets/$(request.auth.uid + '_' + incoming().currency)).data.lastTxId == txId
+              )
+            )
+          )
+        );
+      allow update, delete: if false;
+    }
+
+    match /clientNotifications/{notifId} {
+      allow get: if isValidId(notifId)
+        && isVerifiedUser()
+        && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser()
+        && (resource.data.ownerUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(notifId)
+        && isVerifiedUser()
+        && isValidClientNotification(incoming())
+        && (
+          isAdmin()
+          || incoming().ownerUid == request.auth.uid
+          || (
+            incoming().kind == 'loyalty'
+            && incoming().read == false
+            && existsAfter(/databases/$(database)/documents/clients/$(incoming().ownerUid))
+            && existsAfter(/databases/$(database)/documents/clients/$(request.auth.uid))
+            && get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referredByUid != ''
+            && exists(/databases/$(database)/documents/referralCodes/$(get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referredByUid))
+            && get(/databases/$(database)/documents/referralCodes/$(get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referredByUid)).data.ownerUid == incoming().ownerUid
+            && get(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referralRewarded == false
+            && getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.referralRewarded == true
+            && getAfter(/databases/$(database)/documents/clients/$(incoming().ownerUid)).data.get('lastReferralOrderId', '') == getAfter(/databases/$(database)/documents/clients/$(request.auth.uid)).data.get('lastOrderId', '')
+          )
+        )
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(notifId)
+        && isVerifiedUser()
+        && isValidClientNotification(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().ownerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(notifId)
+        && isVerifiedUser()
+        && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+  }
+}
