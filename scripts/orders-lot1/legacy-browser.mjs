@@ -70,6 +70,7 @@ const bundle=await build({entryPoints:['src/main.tsx'],bundle:true,jsx:'automati
     b.onLoad({filter:/.*/,namespace:'double'},args=>({contents:fake[args.path]}));
     b.onLoad({filter:/\/(firebase|clientFirestore|hexzClient)\.ts$/},args=>{
       const names=[...readFileSync(args.path,'utf8').matchAll(/^export (?:async )?function (\w+)/gm)].map(m=>m[1]);
+      if(args.path.endsWith('/firebase.ts'))names.push('isFirestoreQuotaError');
       return {contents:services+names.map(name=>'export const '+name+'=(...args)=>invoke("'+name+'",args);').join('\n'),resolveDir:process.cwd()};
     });
     b.onLoad({filter:/\/ordersDemo\.ts$/},()=>({contents:"export const ordersDemo=new URLSearchParams(location.search).has('studio');"}));

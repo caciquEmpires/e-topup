@@ -19,7 +19,8 @@ const referral=mode==='--referral-trial' || mode==='--referral-operator-trial';
 const combined=referral || mode==='--combined-trial' || mode==='--combined-operator-trial';
 const guardedOperator=mode==='--referral-operator-trial' || mode==='--combined-operator-trial' || mode==='--stripe-guard-operator-trial';
 const guarded=mode==='--stripe-guard-trial' || guardedOperator;
-const trial=combined || mode==='--loyalty-trial' || guarded;
+const candidate=mode==='--a4';
+const trial=candidate || combined || mode==='--loyalty-trial' || guarded;
 assert.ok(mode===undefined || mode==='--synthetic-operator' || trial);
 const operator=mode==='--synthetic-operator' || guardedOperator;
 assert.ok(java && jar && jar.endsWith('cloud-firestore-emulator-v1.22.0.jar'));
@@ -258,6 +259,20 @@ check('clientWallets/demoB_USD','SUCCESS');
 check('clients/demoA',denied);
 check('clients/demoB',missing);
 const baseline=expected.length;
+if(candidate){
+  for(const c of currencies){
+    const foreign='clientWallets/demoA_'+c;
+    commit([{delete:database+'/'+foreign}],denied);
+    commit([credit('demoB','USD'),credit('demoA',c)],denied);
+    const changed=credit('demoB','USD');
+    changed.update.fields.ownerUid={stringValue:'demoA'};
+    changed.update.fields.currency={stringValue:c};
+    changed.updateMask.fieldPaths.push('ownerUid','currency');
+    commit([changed],denied);
+    check(foreign,denied);
+  }
+  check('clientWallets/demoB_USD','SUCCESS');
+}
 if(operator){
   const {depositChecks}=await import('./deposit-rules.mjs');
   await depositChecks({database,identity,commit,check,pendingDeposit,currencies,denied});
@@ -274,6 +289,11 @@ const tempRules=join(dir,'firestore.rules');
 try {
   if(trial || operator){
     let local=readFileSync('firestore.rules','utf8');
+    if(candidate){
+      const file=readFileSync('firestore.a4.rules','utf8');
+      assert.ok(file===(await import('./loyalty-trial.mjs')).referralTrial(local),'Candidate drift');
+      local=file;
+    }
     if(referral)local=(await import('./loyalty-trial.mjs')).referralTrial(local);
     else if(combined)local=(await import('./loyalty-trial.mjs')).combinedTrial(local);
     if(operator){
@@ -282,7 +302,7 @@ try {
       assert.ok(simulated!==local);
       local=simulated;
     }
-    if(trial && !combined){
+    if(trial && !combined && !candidate){
       const {prioritizeLoyalty,stripeGuardTrial}=await import('./loyalty-trial.mjs');
       local=guarded?stripeGuardTrial(local):prioritizeLoyalty(local);
     }
