@@ -1,3 +1,4 @@
+import { pendingMetric } from './pendingMetric';
 import {useEffect, useMemo, useState} from 'react';
 import {db} from '../../firebase';
 import {loadMetric} from './loadMetric';
@@ -11,7 +12,7 @@ function useMetric(source: MetricSource | null): Measurement {
   useEffect(() => {
     if (!source) return;
     let active = true;
-    void loadMetric(db, source).then(
+    void pendingMetric(source, () => loadMetric(db, source)).then(
       value => { if (active) setResult({source, value}); },
       () => { if (active) setResult({source, value: null}); }
     );

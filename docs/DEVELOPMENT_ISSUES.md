@@ -69,3 +69,6 @@ P0 couvre la sécurité critique, la perte de données et le risque financier. P
 
 Base ddba43a5a2882f13e98e799e970b3fbb2228ffbe. [Candidate 1e386271d7dc1994545c960cf39bbacc84665485 et recette](knowledge-base/A4.md). 24/24 sur la proposition séparée. Référence inchangée à 27/51, candidate à 51/51 sur deux bases, 185 contrôles, 48 opérateur, 68 refus, six courses coupons, 239 tests, Chromium, Auth Emulator, TypeScript, ESLint et Vite/PWA réussis. La validation isolée ne vaut ni approbation Studio ni autorisation de déployer.
 SEC-01 et STR-06 bénéficient des contrôles de refus sur la candidate. Les habilitations réelles et IAM restent hors périmètre. Les descriptions historiques ci-dessus concernent les règles originales.
+
+## AC7-01 · P1 ouvert · 18 décembre 2026
+Le stockage SQLite local ne garantit pas la persistance multi-instance. Maintenir les routes fermées avant autorité serveur, stockage partagé contrôlé et source exhaustive. Voir [recette](ADMIN_CENTER_7.md).

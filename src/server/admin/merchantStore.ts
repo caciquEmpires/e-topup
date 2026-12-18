@@ -1,0 +1,94 @@
+import { DatabaseSync } from 'node:sqlite';
+import { createHash } from 'node:crypto';
+import { authorize, type Operator, type Policy, type Scope } from './access.ts';
+import { inspectModules, setModule, modules, type State, type ModuleId } from './extensions.ts';
+import { walletReport, type Statement } from './walletReport.ts';
+
+export type Principal = {actor: Operator; policy: Policy | undefined};
+// Trusted server adapter only. Never bind a principal or statements from HTTP input.
+type Authority = {
+  current: () => Principal;
+  snapshot: (scope: Scope) => {principal: Principal; statements: readonly Statement[]};
+};
+const key = (s: Scope) => JSON.stringify([s.entity,s.market,s.region,s.currency]);
+const digest = (value:string) => createHash('sha256').update(value).digest('hex');
+
+export function openMerchantStore(filename:string, authority: Authority) {
+  // Dedicated file inside a private persistent directory, outside the web root.
+  const db = new DatabaseSync(filename);
+  db.exec(`PRAGMA busy_timeout=2000;
+    CREATE TABLE IF NOT EXISTS registry(scope TEXT PRIMARY KEY, revision INTEGER NOT NULL, active TEXT NOT NULL) STRICT;
+    CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY, scope TEXT NOT NULL,
+      at INTEGER NOT NULL, operatorHash TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL) STRICT;
+    CREATE INDEX IF NOT EXISTS events_by_scope ON events(scope,seq);`);
+  function transaction<T>(fn:()=>T):T {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const result=fn();
+      db.exec('COMMIT');
+      return result;
+    } catch(error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+  function record(scope:Scope, actor:Operator, action:string, detail:string) {
+    db.prepare('INSERT INTO events(scope,at,operatorHash,action,detail) VALUES(?,?,?,?,?)')
+      .run(key(scope),Date.now(),digest(actor.uid),action,detail);
+  }
+  function read(scope:Scope):State {
+    const row=db.prepare('SELECT revision,active FROM registry WHERE scope=?').get(key(scope));
+    // Existing installations start with all historical modules enabled.
+    const state:State=row ? {revision:Number(row.revision),active:JSON.parse(String(row.active))}
+      : {revision:0,active:[...modules]};
+    inspectModules(state);
+    return state;
+  }
+  return {
+    close:()=>db.close(),
+    registry(scope:Scope){
+      const {actor,policy}=authority.current();
+      authorize(policy,actor,'extensions.manage',scope,Date.now());
+      return read(scope);
+    },
+    change(scope:Scope,expected:number,id:ModuleId,enabled:boolean){
+      return transaction(()=>{
+        const {actor,policy}=authority.current();
+        authorize(policy,actor,'extensions.manage',scope,Date.now());
+        if(typeof id!=='string') throw Error('Module invalide');
+        const old=read(scope);
+        const next=setModule(old,expected,id,enabled,actor,policy,scope,Date.now());
+        if(next!==old){
+          db.prepare('INSERT OR REPLACE INTO registry(scope,revision,active) VALUES(?,?,?)')
+            .run(key(scope),next.revision,JSON.stringify(next.active));
+          record(scope,actor,'extensions.manage',JSON.stringify({id,enabled,revision:next.revision}));
+        }
+        return next;
+      });
+    },
+    report(scope:Scope,csv=false){
+      const {actor,policy}=authority.current();
+      authorize(policy,actor,'wallets.reconcile',scope,Date.now());
+      if(csv) authorize(policy,actor,'finance.export',scope,Date.now());
+      const {principal,statements}=authority.snapshot(scope);
+      if(principal.actor.uid!==actor.uid || principal.actor.version!==actor.version ||
+        statements.some(s=>key(s.scope)!==key(scope))) throw Error('Instantané incompatible');
+      const report=walletReport(actor,principal.policy,statements,csv,Date.now());
+      return transaction(()=>{
+        const fresh=authority.current();
+        if(fresh.actor.uid!==actor.uid || fresh.actor.version!==actor.version) throw Error('Session modifiée');
+        authorize(fresh.policy,actor,'wallets.reconcile',scope,Date.now());
+        if(csv) authorize(fresh.policy,actor,'finance.export',scope,Date.now());
+        record(scope,actor,csv?'finance.export':'wallets.reconcile',JSON.stringify({count:statements.length}));
+        return report;
+      });
+    },
+    history(scope:Scope,before=Number.MAX_SAFE_INTEGER){
+      const {actor,policy}=authority.current();
+      authorize(policy,actor,'audit.read',scope,Date.now());
+      if(!Number.isSafeInteger(before)||before<1) throw Error('Curseur invalide');
+      return db.prepare('SELECT seq,at,operatorHash,action,detail FROM events WHERE scope=? AND seq<? ORDER BY seq DESC LIMIT 50')
+        .all(key(scope),before);
+    }
+  };
+}

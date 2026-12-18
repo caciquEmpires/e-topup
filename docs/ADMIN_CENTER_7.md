@@ -21,3 +21,12 @@ Recette isolée avec Node 24, tsc --noEmit, vite build, npm run test:rc (245 ré
 ## Relais Studio
 
 Comparer la branche develop à la base avant intégration. Préserver Google Auth et tout changement concurrent. Vérifier sur une copie de prévisualisation sans clients ni clés réelles. Ne pas activer les routeurs de fixtures en production. Aucun déploiement ni passage en maintenance sur cette seule recette. Les travaux internes restants ne sont pas des dépendances externes.
+
+## 18 décembre 2026 · après d1d5f9c
+
+- Finances et Outils. openMerchantStore.report réutilise walletReport et vérifie les habilitations au départ, sur instantané et avant retour. CSV en mémoire, événement obligatoire avant restitution. history limite à 50 événements par périmètre avec curseur exclusif et identifiant pseudonymisé. Aucune route publique. La source exhaustive des écritures, la session serveur, le téléchargement et la rétention restent à raccorder.
+- Extensions. Registre SQLite sur disque par périmètre avec contrôle de révision, dépendances et journal atomique. Le défaut reprend le graphe historique complet. Aucune action Stripe. Ce stockage local nécessite un dossier privé persistant. Ne jamais l'utiliser comme registre partagé sur instances éphémères. Prévoir une autorité durable compatible Starter et appliquer l'état aux consommateurs avant d'ouvrir les commandes.
+- Mesures. Le hook partage uniquement la promesse en cours pour le même objet source. Aucun résultat conservé après succès ou erreur. 20 appels simultanés donnent 1 lecture sur double, sans estimation de facture réelle.
+- Fournisseurs, Apparence, Utilisateurs et Paramètres restent au niveau décrit dans le tableau. Priorité suivante aux habilitations persistantes et à la vérification des droits côté serveur. Ne jamais accepter de politique, d'identité ou de relevé fourni par le navigateur.
+- Work, Node 24.24.0, 8/8 via node --test scripts/orders-lot1/metrics.test.ts scripts/orders-lot1/merchantStore.test.ts. Base temporaire réelle, autorité et relevés synthétiques. Concurrence, refus, révocation, erreur de journal, réouverture et cache. Pas de validation distante.
+- Recette AI Studio à transmettre sur clone isolé de develop. Vérifier node:sqlite sur le runtime de test, npm run test:rc, npm run lint, npm run build, session Google, agrégats après renouvellement et refus. Aucun montage du magasin local en production, aucune synchronisation vers main.

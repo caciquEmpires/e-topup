@@ -450,3 +450,6 @@ Base ddba43a5a2882f13e98e799e970b3fbb2228ffbe. [Candidate 1e386271d7dc1994545c96
 ### A4 · vérification indépendante des deux bases
 
 Sur la révision 2cefd4b9d9060d1ebd8b321e5fd777258628b393, correction du choix de base du routeur embarqué. Les deux suites referralTrial passent, ainsi que 198 contrôles directs sur chaque base et les parcours RBAC+ sous émulateurs. [Preuves et limites](knowledge-base/A4.md). Aucun point supplémentaire.
+
+## Admin Center · 18 décembre 2026
+Après d1d5f9c, registre SQLite local, rapport audité et mutualisation des mesures en vol. 8/8 contrôles ciblés. Suivi séparé des 24 jalons dans [ADMIN_CENTER_7](ADMIN_CENTER_7.md).
