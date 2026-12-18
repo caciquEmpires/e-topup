@@ -1,0 +1,52 @@
+# E-TOPUP — Philosophie centrale et journal institutionnel
+
+Création : 18 décembre 2026, à la demande du propriétaire. Division numérique de Bank Empire. Ce document public synthétise les orientations connues ; il ne constitue ni un statut juridique ni un export exhaustif des échanges.
+
+## 1. Mission et principes directeurs
+
+E-TOPUP (anciennement GAMEMPIRE) vise une distribution fiable et accessible de recharges gaming, cartes cadeaux et services numériques, initialement pour Haïti et la République dominicaine, avec expansion américaine envisagée.
+
+- Autonomie opérationnelle : un CMS propriétaire et un Admin Center permettant de gérer la boutique sans modifier quotidiennement le code. Architecture partagée, route /admin, évolution progressive vers une application web installable.
+- Expérience fluide : portefeuille prioritaire pour le client connecté ; paiement direct facultatif, frais du prestataire applicables et choix discret. Préserver les parcours historiques, reçus, OCR et boutique.
+- Commerce indépendant des fournisseurs : séparer catalogue commercial, sources d'approvisionnement, marché, région produit et devise. Préserver les prix confirmés et contrôler les marges, taux et disponibilités avant toute vente. Ne jamais assimiler deux régions sans preuve.
+- Intégrité financière : soldes distincts HTG, DOP et USD ; ne pas confondre dépôt, chiffre d'affaires et bénéfice. Vérifier les paiements côté serveur ; empêcher doubles opérations, remboursements non autorisés et relances aveugles après réponse ambiguë.
+- Sécurité : moindre privilège, refus par défaut, périmètres explicites, droits révocables, journalisation et validation serveur. Ne jamais affaiblir les règles pour contourner une limite technique.
+- Sobriété : préserver Firebase Starter et l'objectif de budget infrastructure de 5 à 15 USD/mois ; optimiser pagination, cache et lectures, sans présenter les mesures simulées comme une facture réelle.
+- Identité : logo officiel, design approuvé, thèmes clair/sombre, interfaces FR/ES. Marketing Facebook français/créole, Instagram espagnol dominicain. Préserver la cohérence visuelle.
+- Gouvernance : propriétaire arbitre les règles commerciales, dépenses, risques majeurs et publication ; ChatGPT accompagne la conception et la coordination, Work/Codex développe, AI Studio participe à la recette, GitHub conserve la référence. Develop accueille les travaux autorisés ; main et production exigent une autorisation distincte.
+
+## 2. Règles de continuité
+
+Ne pas remplacer une décision validée sans décision explicite du propriétaire. En cas de contradiction, consigner l'écart et consulter [DECISIONS.md](DECISIONS.md). Distinguer proposition, décision, réalisation, validation isolée et disponibilité en production. Un test sur fixture n'est pas une recette hébergée. Aucun secret, donnée client, identifiant privé ou preuve financière personnelle dans ce dépôt public.
+
+## 3. Journal chronologique initial
+
+| Date | Événement | Motif / résultat | Référence et niveau de preuve |
+|---|---|---|---|
+| 2026-12-09 | Formalisation du contexte et du CMS propriétaire | Autonomie et continuité de l'existant | [Contexte](PROJECT_CONTEXT.md), [Décisions](DECISIONS.md) |
+| 2026-12-10 | Approbation visuelle du Design System | Identité commune et responsive | [Référence approuvée](https://github.com/caciquEmpires/e-topup/commit/22e1f96f4fd0e1b512a6a74efc32f7dad3d6a370) |
+| 2026-12-11 | Development Mode 2.0 | Développement isolé et consolidation des 24 jalons | [Progression](DEVELOPMENT_PROGRESS.md) |
+| 2026-12-16 | Recette A4 isolée | 24/24 jalons en isolation, sans équivalence production | [A4](knowledge-base/A4.md) |
+| 2026-12-18 | Synchronisation du correctif Google Auth | Réduire les connexions concurrentes ; test utilisateur positif rapporté | [898d691](https://github.com/caciquEmpires/e-topup/commit/898d69123502b8ee8fc2b8f33bb4438cd854dc13) |
+| 2026-12-18 | Raccordement des sept menus administratifs | Corriger l'écart entre jalons isolés et interfaces accessibles | [d1d5f9c](https://github.com/caciquEmpires/e-topup/commit/d1d5f9ccb28c34ff7afa95e9bb1c35f26da754e0) |
+| 2026-12-18 | Rapports, registre et audit locaux | Préparer les fonctions avancées ; stockage partagé encore requis | [7a779906](https://github.com/caciquEmpires/e-topup/commit/7a779906a5ecedf6d005bc0773505b30e4ddffa7) |
+| 2026-12-18 | Délégations et surveillance multisource | Contrôles isolés ; sessions et sources réelles à raccorder | [2121e7b](https://github.com/caciquEmpires/e-topup/commit/2121e7b933f1d2a41fd9567f8a7f70c493954730) |
+| 2026-12-18 | CMS versionné et sauvegarde chiffrée | Préparer édition, aperçu et récupération ; interface et stockage réel attendus | [Suivi des sept modules](ADMIN_CENTER_7.md) |
+| 2026-12-18 | Paramètres transactionnels | Prévenir les écrasements concurrents et préserver les marges ; 266 tests rapportés, émulateur multi-session et Studio attendus | [dfcebba](https://github.com/caciquEmpires/e-topup/commit/dfcebbae56e775b88bc5c89d52c082727978efb6) |
+| 2026-12-18 | Création du journal institutionnel | Pérenniser la philosophie et les raisons des changements | Présent document ; documentation seule |
+
+## 4. Format des futures entrées
+
+Ajouter une entrée datée à chaque tranche significative, sans effacer l'historique. Indiquer : date, module, problème ou objectif, décision et motif, modifications, référence Git/PR, tests et environnement, limites, impact commercial/sécurité/coût, état de livraison et prochaine action. Pour une correction historique, ajouter un rectificatif daté. Regrouper les détails techniques dans les registres existants plutôt que les dupliquer.
+
+## 5. Index documentaire
+
+- [Contexte](PROJECT_CONTEXT.md) : périmètre et architecture.
+- [Décisions](DECISIONS.md) : arbitrages validés et propositions.
+- [Progression](DEVELOPMENT_PROGRESS.md) : jalons et preuves.
+- [Statut](PROJECT_STATUS.md) : état courant.
+- [Problèmes](DEVELOPMENT_ISSUES.md) : risques et blocages.
+- [Admin Center](ADMIN_CENTER_7.md) : finalisation opérationnelle.
+- [Base de connaissances](knowledge-base/README.md) : références métier et techniques.
+
+État initial : développement actif, maintenance différée. Les rapports de tests sont ceux des équipes ; ce journal ne certifie pas leur exécution indépendante ni la révision hébergée.
