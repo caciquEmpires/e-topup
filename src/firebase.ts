@@ -3,9 +3,13 @@ import { initializeApp } from 'firebase/app';
 import {
   getAuth,
   connectAuthEmulator,
+  getRedirectResult,
   GoogleAuthProvider,
+  reauthenticateWithPopup,
+  reauthenticateWithRedirect,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -32,6 +36,14 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 import { ordersDemo } from './ordersDemo';
+import {
+  canUseRedirectAuth,
+  createSingleFlightAuthRunner,
+  detectGoogleAuthEnvironment,
+  shouldFallbackToRedirectOnError,
+  shouldPreferRedirectAuth,
+} from './utils/googleAuth';
+import { registerGoogleAuthHandlers } from './utils/googleAuthBridge';
 import {
   recordFirestoreDelete,
   recordFirestoreError,
@@ -77,14 +89,126 @@ export function signInOrdersDemo() {
   return signInWithEmailAndPassword(auth, 'orders-operator@example.test', 'synthetic-orders-only');
 }
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export { handleFirestoreError, isFirestoreQuotaError, OperationType };
 
+const GOOGLE_REDIRECT_CTX_KEY = 'etopup_google_redirect_ctx_v1';
+
+function setRedirectContextMarker(ctx: 'signin' | 'reauth') {
+  try {
+    sessionStorage.setItem(GOOGLE_REDIRECT_CTX_KEY, ctx);
+  } catch {
+    // Ignore storage unavailable
+  }
+}
+
+function consumeRedirectContextMarker(): 'signin' | 'reauth' | null {
+  try {
+    const val = sessionStorage.getItem(GOOGLE_REDIRECT_CTX_KEY);
+    if (val) sessionStorage.removeItem(GOOGLE_REDIRECT_CTX_KEY);
+    return val === 'reauth' || val === 'signin' ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+const googleAuthRunner = createSingleFlightAuthRunner<User>({
+  getEnvironment: () => detectGoogleAuthEnvironment(),
+  signInWithPopup: async () => {
+    const cred = await signInWithPopup(auth, googleProvider);
+    return cred.user;
+  },
+  signInWithRedirect: async () => {
+    setRedirectContextMarker('signin');
+    await signInWithRedirect(auth, googleProvider);
+  },
+  consumeRedirectResult: async () => {
+    if (ordersDemo) return { user: null };
+    const cred = await getRedirectResult(auth);
+    return { user: cred?.user ?? null };
+  },
+});
+
+let redirectOutcomeWithCtxPromise: Promise<{
+  user: User | null;
+  error: unknown | null;
+  context: 'signin' | 'reauth' | null;
+}> | null = null;
+
+function consumeGoogleRedirectOutcomeInternal() {
+  if (!redirectOutcomeWithCtxPromise) {
+    redirectOutcomeWithCtxPromise = googleAuthRunner
+      .consumeRedirectOutcome()
+      .then((res) => ({
+        ...res,
+        context: consumeRedirectContextMarker(),
+      }));
+  }
+  return redirectOutcomeWithCtxPromise;
+}
+
+let inFlightReauth: Promise<void> | null = null;
+
+async function reauthenticateWithGoogleInternal(
+  user: User,
+  options?: { preferRedirect?: boolean }
+): Promise<void> {
+  if (inFlightReauth) {
+    return inFlightReauth;
+  }
+
+  const env = detectGoogleAuthEnvironment();
+  const allowRedirect = canUseRedirectAuth(env);
+  const useRedirectNow =
+    allowRedirect && (Boolean(options?.preferRedirect) || shouldPreferRedirectAuth(env));
+
+  const run = (async () => {
+    if (useRedirectNow) {
+      setRedirectContextMarker('reauth');
+      await reauthenticateWithRedirect(user, googleProvider);
+      return;
+    }
+
+    try {
+      await reauthenticateWithPopup(user, googleProvider);
+    } catch (err) {
+      if (shouldFallbackToRedirectOnError(err, allowRedirect)) {
+        setRedirectContextMarker('reauth');
+        await reauthenticateWithRedirect(user, googleProvider);
+        return;
+      }
+      throw err;
+    }
+  })();
+
+  const tracked = run.finally(() => {
+    if (inFlightReauth === tracked) {
+      inFlightReauth = null;
+    }
+  });
+  inFlightReauth = tracked;
+  return tracked;
+}
+
+registerGoogleAuthHandlers({
+  signInWithGoogle: (options) => googleAuthRunner.signIn(options),
+  signInWithGoogleRedirect: () =>
+    googleAuthRunner.signIn({ preferRedirect: true }).then(() => undefined),
+  consumeGoogleRedirectOutcome: () => consumeGoogleRedirectOutcomeInternal(),
+  reauthenticateWithGoogle: (targetUser, options) =>
+    reauthenticateWithGoogleInternal(targetUser as User, options),
+  canUseGoogleRedirect: () => canUseRedirectAuth(detectGoogleAuthEnvironment()),
+});
+
+if (!ordersDemo && typeof window !== 'undefined') {
+  void consumeGoogleRedirectOutcomeInternal();
+}
+
 // Startup testConnection() removed in Étape 1 to avoid forced server read on every page load.
 
-export async function signInWithGooglePopup(): Promise<User> {
-  const cred = await signInWithPopup(auth, googleProvider);
-  return cred.user;
+export async function signInWithGooglePopup(): Promise<User | null> {
+  return googleAuthRunner.signIn();
 }
 
 export async function signOutUser(): Promise<void> {

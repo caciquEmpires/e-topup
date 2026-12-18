@@ -52,6 +52,7 @@ interface ClientOrdersViewProps {
   catalog?: PublicCatalogItem[];
   initialReceiptOrderId?: string | null;
   onRequireSignIn: () => void;
+  authBusy?: boolean;
 }
 
 export const ClientOrdersView: React.FC<ClientOrdersViewProps> = ({
@@ -62,6 +63,7 @@ export const ClientOrdersView: React.FC<ClientOrdersViewProps> = ({
   catalog,
   initialReceiptOrderId,
   onRequireSignIn,
+  authBusy = false,
 }) => {
   const isOnline = useOnlineStatus();
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
@@ -213,10 +215,11 @@ export const ClientOrdersView: React.FC<ClientOrdersViewProps> = ({
         </div>
         <button
           type="button"
+          disabled={authBusy}
           onClick={onRequireSignIn}
-          className="px-5 py-2.5 rounded-xl text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 cursor-pointer"
+          className="px-5 py-2.5 rounded-xl text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 disabled:opacity-60 disabled:cursor-wait cursor-pointer"
         >
-          {t(lang, 'signInGoogle')}
+          {authBusy ? t(lang, 'signingInGoogle') : t(lang, 'signInGoogle')}
         </button>
       </div>
     );

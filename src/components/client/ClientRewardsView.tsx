@@ -40,6 +40,7 @@ interface ClientRewardsViewProps {
   wallets: Record<WalletCurrency, ClientWallet> | null;
   settings: StoreSettings;
   onRequireSignIn: () => void;
+  authBusy?: boolean;
 }
 
 export const ClientRewardsView: React.FC<ClientRewardsViewProps> = ({
@@ -49,6 +50,7 @@ export const ClientRewardsView: React.FC<ClientRewardsViewProps> = ({
   wallets,
   settings,
   onRequireSignIn,
+  authBusy = false,
 }) => {
   const isOnline = useOnlineStatus();
   const [pointsInput, setPointsInput] = useState('100');
@@ -75,10 +77,11 @@ export const ClientRewardsView: React.FC<ClientRewardsViewProps> = ({
         </div>
         <button
           type="button"
+          disabled={authBusy}
           onClick={onRequireSignIn}
-          className="px-5 py-2.5 rounded-xl text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 cursor-pointer"
+          className="px-5 py-2.5 rounded-xl text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 disabled:opacity-60 disabled:cursor-wait cursor-pointer"
         >
-          {t(lang, 'signInGoogle')}
+          {authBusy ? t(lang, 'signingInGoogle') : t(lang, 'signInGoogle')}
         </button>
       </div>
     );

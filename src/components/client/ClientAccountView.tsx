@@ -31,6 +31,11 @@ import {
   WALLET_CURRENCIES,
 } from '../../utils/clientMath';
 import { t } from '../../utils/i18n';
+import { formatGoogleAuthError } from '../../utils/googleAuth';
+import {
+  canUseGoogleRedirectBridge,
+  reauthenticateWithGoogleBridge,
+} from '../../utils/googleAuthBridge';
 import { useOnlineStatus } from '../OfflineIndicator';
 
 interface ClientAccountViewProps {
@@ -43,6 +48,7 @@ interface ClientAccountViewProps {
   onChangeTheme: (theme: AppTheme) => void;
   onChangeCurrency: (cur: WalletCurrency) => void;
   onRequireSignIn: () => void;
+  authBusy?: boolean;
   onSignOut: () => void;
 }
 
@@ -56,6 +62,7 @@ export const ClientAccountView: React.FC<ClientAccountViewProps> = ({
   onChangeTheme,
   onChangeCurrency,
   onRequireSignIn,
+  authBusy = false,
   onSignOut,
 }) => {
   const isOnline = useOnlineStatus();
@@ -72,6 +79,7 @@ export const ClientAccountView: React.FC<ClientAccountViewProps> = ({
   const [otpStatus, setOtpStatus] = useState<OtpSecurityStatus | null>(null);
   const [deletionReason, setDeletionReason] = useState('');
   const [requestingDelete, setRequestingDelete] = useState(false);
+  const [reauthing, setReauthing] = useState(false);
 
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -111,10 +119,11 @@ export const ClientAccountView: React.FC<ClientAccountViewProps> = ({
         </div>
         <button
           type="button"
+          disabled={authBusy}
           onClick={onRequireSignIn}
-          className="px-5 py-2.5 rounded-xl text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 cursor-pointer"
+          className="px-5 py-2.5 rounded-xl text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 disabled:opacity-60 disabled:cursor-wait cursor-pointer"
         >
-          {t(lang, 'signInGoogle')}
+          {authBusy ? t(lang, 'signingInGoogle') : t(lang, 'signInGoogle')}
         </button>
       </div>
     );
@@ -178,18 +187,31 @@ export const ClientAccountView: React.FC<ClientAccountViewProps> = ({
     }
   };
 
-  const handleTestGoogleReauth = async () => {
+  const handleTestGoogleReauth = async (preferRedirect = false) => {
+    if (reauthing) return;
     setFeedback(null);
     setErrorMsg(null);
+    setReauthing(true);
     try {
-      await reauthenticateWithPopup(user, new GoogleAuthProvider());
-      setFeedback(
-        lang === 'es'
-          ? 'Re-autenticación de Google verificada correctamente.'
-          : 'Re-authentification Google confirmée avec succès.'
-      );
+      const handled = await reauthenticateWithGoogleBridge(user, { preferRedirect });
+      if (!handled) {
+        await reauthenticateWithPopup(user, new GoogleAuthProvider());
+      }
+      if (!preferRedirect) {
+        setFeedback(
+          lang === 'es'
+            ? 'Re-autenticación de Google verificada correctamente.'
+            : 'Re-authentification Google confirmée avec succès.'
+        );
+      }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Re-authentification annulée.');
+      setErrorMsg(
+        formatGoogleAuthError(err, lang, {
+          canOfferRedirect: canUseGoogleRedirectBridge(),
+        })
+      );
+    } finally {
+      setReauthing(false);
     }
   };
 
@@ -418,14 +440,27 @@ export const ClientAccountView: React.FC<ClientAccountViewProps> = ({
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => void handleTestGoogleReauth()}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>{t(lang, 'verifyWithGoogleBtn')}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                disabled={reauthing}
+                onClick={() => void handleTestGoogleReauth(false)}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-600 dark:text-amber-400 hover:underline disabled:opacity-60 disabled:cursor-wait cursor-pointer"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>{reauthing ? t(lang, 'signingInGoogle') : t(lang, 'verifyWithGoogleBtn')}</span>
+              </button>
+              {canUseGoogleRedirectBridge() && (
+                <button
+                  type="button"
+                  disabled={reauthing}
+                  onClick={() => void handleTestGoogleReauth(true)}
+                  className="text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:underline disabled:opacity-60 cursor-pointer"
+                >
+                  {t(lang, 'retryWithRedirect')}
+                </button>
+              )}
+            </div>
           </form>
 
           {/* Honest Email/SMS OTP Panel */}

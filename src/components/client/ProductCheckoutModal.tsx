@@ -56,6 +56,11 @@ import {
   validateAndComputePromo,
 } from '../../utils/clientMath';
 import { t } from '../../utils/i18n';
+import { formatGoogleAuthError } from '../../utils/googleAuth';
+import {
+  canUseGoogleRedirectBridge,
+  reauthenticateWithGoogleBridge,
+} from '../../utils/googleAuthBridge';
 import { resolveReceiptCategoryLabel } from '../../utils/receiptCategory';
 import { downloadReceiptAsPng } from '../../utils/receiptCanvasExport';
 import { computeStripeProductQuote } from '../../utils/stripeTopup';
@@ -75,6 +80,7 @@ interface ProductCheckoutModalProps {
   onVerifiedCatalogItem?: (liveItem: PublicCatalogItem) => void;
   onClose: () => void;
   onRequireSignIn: () => void;
+  authBusy?: boolean;
   onGoToWalletDeposit: (currency: WalletCurrency) => void;
   onOrderCompleted: (orderId: string) => void;
 }
@@ -95,6 +101,7 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
   onVerifiedCatalogItem,
   onClose,
   onRequireSignIn,
+  authBusy = false,
   onGoToWalletDeposit,
   onOrderCompleted,
 }) => {
@@ -726,20 +733,23 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
     submitLockRef.current = true;
     setIsSubmitting(true);
     try {
-      const provider = new GoogleAuthProvider();
-      await reauthenticateWithPopup(user, provider);
+      const handled = await reauthenticateWithGoogleBridge(user);
+      if (!handled) {
+        const provider = new GoogleAuthProvider();
+        await reauthenticateWithPopup(user, provider);
+      }
       submitLockRef.current = false;
       setIsSubmitting(false);
       await executeAtomicOrderAndFulfill();
     } catch (err) {
       submitLockRef.current = false;
       setIsSubmitting(false);
-      if (err instanceof Error && err.message.includes('popup-closed')) {
-        setErrorMsg(lang === 'es' ? 'Verificación cancelada.' : 'Vérification Google annulée.');
-        return;
-      }
       void EmailAuthProvider;
-      setErrorMsg(err instanceof Error ? err.message : 'Re-authentification impossible.');
+      setErrorMsg(
+        formatGoogleAuthError(err, lang, {
+          canOfferRedirect: canUseGoogleRedirectBridge(),
+        })
+      );
     }
   };
 
@@ -1314,11 +1324,12 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
                   </button>
                   <button
                     type="button"
+                    disabled={authBusy}
                     onClick={onRequireSignIn}
-                    className="w-full inline-flex items-center justify-center gap-2 py-2 px-4 rounded-xl text-xs font-semibold bg-zinc-100 dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:border-amber-500 transition-colors cursor-pointer"
+                    className="w-full inline-flex items-center justify-center gap-2 py-2 px-4 rounded-xl text-xs font-semibold bg-zinc-100 dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:border-amber-500 disabled:opacity-60 disabled:cursor-wait transition-colors cursor-pointer"
                   >
                     <LogIn className="w-3.5 h-3.5 text-amber-500" />
-                    <span>{t(lang, 'signInGoogleOptional')}</span>
+                    <span>{authBusy ? t(lang, 'signingInGoogle') : t(lang, 'signInGoogleOptional')}</span>
                   </button>
                 </>
               ) : effectivePaymentChannel === 'stripe' ? (

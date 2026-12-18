@@ -14,6 +14,9 @@ const TRANSLATIONS = {
     adminSpaceBtn: 'Espace Marchand',
     clientSpaceBtn: 'Boutique Client',
     signInGoogle: 'Connexion Google',
+    signingInGoogle: 'Connexion...',
+    retryWithRedirect: 'Continuer par redirection',
+    redirectReauthSuccess: 'Re-authentification Google confirmée après redirection.',
     signOut: 'Déconnexion',
     signedInRequiredTitle: 'Connectez-vous avec Google',
     signedInRequiredDesc:
@@ -277,6 +280,9 @@ const TRANSLATIONS = {
     adminSpaceBtn: 'Panel Comercio',
     clientSpaceBtn: 'Tienda Cliente',
     signInGoogle: 'Conectar con Google',
+    signingInGoogle: 'Conectando...',
+    retryWithRedirect: 'Continuar por redirección',
+    redirectReauthSuccess: 'Re-autenticación con Google confirmada tras la redirección.',
     signOut: 'Cerrar sesión',
     signedInRequiredTitle: 'Inicia sesión con Google',
     signedInRequiredDesc:

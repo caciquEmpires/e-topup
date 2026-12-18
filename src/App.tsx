@@ -129,6 +129,13 @@ import {
   buildCatalogVersionKey,
   buildDepositMethodsVersionKey,
 } from './utils/checkoutSecurity';
+import { formatGoogleAuthError } from './utils/googleAuth';
+import {
+  canUseGoogleRedirectBridge,
+  consumeGoogleRedirectOutcomeBridge,
+  signInWithGoogleRedirectBridge,
+} from './utils/googleAuthBridge';
+import { t } from './utils/i18n';
 
 type ActiveView = LegacyAdminView;
 
@@ -433,6 +440,7 @@ export default function App({ workspace }: { workspace?: EmbeddedWorkspace }) {
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [walletFeedback, setWalletFeedback] = useState<string | null>(null);
   const [walletError, setWalletError] = useState<string | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [quotaWarning, setQuotaWarning] = useState(false);
 
@@ -527,6 +535,26 @@ export default function App({ workspace }: { workspace?: EmbeddedWorkspace }) {
       }
     }
   }, [walletCards, user, workspace?.uid]);
+
+  useEffect(() => {
+    if (workspace) return;
+    let cancelled = false;
+    void consumeGoogleRedirectOutcomeBridge().then((outcome) => {
+      if (cancelled) return;
+      if (outcome.error) {
+        setAuthError(
+          formatGoogleAuthError(outcome.error, prefsRef.current.language, {
+            canOfferRedirect: canUseGoogleRedirectBridge(),
+          })
+        );
+      } else if (outcome.context === 'reauth' && outcome.user) {
+        setWalletFeedback(t(prefsRef.current.language, 'redirectReauthSuccess'));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [workspace]);
 
   // Listen to Firebase Auth state
   const verifiedWorkspaceUid = workspace?.uid;
@@ -1202,24 +1230,34 @@ export default function App({ workspace }: { workspace?: EmbeddedWorkspace }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authReady, user, walletCloudReady, pendingClaimHref]);
 
-  const handleAuthAction = async () => {
-    setAuthError(null);
-    if (user) {
-      await signOutUser();
-      setCatalog(loadLocalCatalog());
-      setOrders(loadLocalOrders());
-      setWalletCards(loadLocalWallet());
-      return;
-    }
+  const canOfferRedirect = canUseGoogleRedirectBridge();
 
+  const handleAuthAction = async (preferRedirect = false) => {
+    if (authBusy && !user) return;
+    setAuthError(null);
+    setAuthBusy(true);
     try {
-      await signInWithGooglePopup();
+      if (user) {
+        await signOutUser();
+        setCatalog(loadLocalCatalog());
+        setOrders(loadLocalOrders());
+        setWalletCards(loadLocalWallet());
+        return;
+      }
+
+      if (preferRedirect) {
+        await signInWithGoogleRedirectBridge();
+      } else {
+        await signInWithGooglePopup();
+      }
     } catch (err) {
       setAuthError(
-        err instanceof Error
-          ? err.message
-          : 'Connexion Google impossible pour le moment.'
+        formatGoogleAuthError(err, language, {
+          canOfferRedirect,
+        })
       );
+    } finally {
+      setAuthBusy(false);
     }
   };
 
@@ -1673,15 +1711,30 @@ export default function App({ workspace }: { workspace?: EmbeddedWorkspace }) {
           </div>
         )}
         {authError && (
-          <div className="no-print bg-rose-950/90 border-b border-rose-500/40 text-rose-100 text-xs px-4 py-2 flex items-center justify-between gap-4">
+          <div
+            role="alert"
+            className="no-print bg-rose-950/90 border-b border-rose-500/40 text-rose-100 text-xs px-4 py-2 flex flex-wrap items-center justify-between gap-3"
+          >
             <span>{authError}</span>
-            <button
-              type="button"
-              onClick={() => setAuthError(null)}
-              className="underline text-rose-300 cursor-pointer shrink-0"
-            >
-              Fermer
-            </button>
+            <div className="flex items-center gap-3 shrink-0">
+              {canOfferRedirect && !user && (
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => void handleAuthAction(true)}
+                  className="px-2.5 py-1 rounded-md bg-amber-500 text-zinc-950 font-semibold hover:bg-amber-400 disabled:opacity-50 cursor-pointer"
+                >
+                  {t(language, 'retryWithRedirect')}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setAuthError(null)}
+                className="underline text-rose-300 cursor-pointer shrink-0"
+              >
+                {language === 'es' ? 'Cerrar' : 'Fermer'}
+              </button>
+            </div>
           </div>
         )}
         <ClientPortal
@@ -1690,6 +1743,7 @@ export default function App({ workspace }: { workspace?: EmbeddedWorkspace }) {
           onStudioTheme={setStudioTheme}
           currency={preferredCurrency}
           user={user}
+          authBusy={authBusy}
           isAdmin={isAdmin}
           clientPreviewLocked={clientPreviewLocked}
           profile={clientProfile}
@@ -1837,8 +1891,9 @@ export default function App({ workspace }: { workspace?: EmbeddedWorkspace }) {
             </button>
             <button
               type="button"
+              disabled={authBusy}
               onClick={() => void handleAuthAction()}
-              className="inline-flex items-center gap-2 px-3 sm:px-3.5 py-2 rounded-lg text-xs font-medium bg-zinc-900 text-zinc-200 border border-zinc-700 hover:border-amber-500/60 hover:text-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-2 px-3 sm:px-3.5 py-2 rounded-lg text-xs font-medium bg-zinc-900 text-zinc-200 border border-zinc-700 hover:border-amber-500/60 hover:text-amber-300 disabled:opacity-60 disabled:cursor-wait transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {user ? (
                 <>
@@ -1851,7 +1906,7 @@ export default function App({ workspace }: { workspace?: EmbeddedWorkspace }) {
               ) : (
                 <>
                   <LogIn className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Connexion Google</span>
+                  <span>{authBusy ? t(language, 'signingInGoogle') : t(language, 'signInGoogle')}</span>
                 </>
               )}
             </button>
@@ -1953,16 +2008,28 @@ export default function App({ workspace }: { workspace?: EmbeddedWorkspace }) {
         <div className="no-print max-w-[1440px] w-full mx-auto px-4 sm:px-6 pt-4">
           <div
             role="alert"
-            className="text-xs bg-rose-950/60 border border-rose-500/40 text-rose-200 rounded-lg px-4 py-2.5 flex items-center justify-between gap-4"
+            className="text-xs bg-rose-950/60 border border-rose-500/40 text-rose-200 rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-4"
           >
             <span>{authError}</span>
-            <button
-              type="button"
-              onClick={() => setAuthError(null)}
-              className="underline text-rose-300 cursor-pointer"
-            >
-              Fermer
-            </button>
+            <div className="flex items-center gap-3 shrink-0">
+              {canOfferRedirect && !user && (
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => void handleAuthAction(true)}
+                  className="px-2.5 py-1 rounded-md bg-amber-500 text-zinc-950 font-semibold hover:bg-amber-400 disabled:opacity-50 cursor-pointer"
+                >
+                  {t(language, 'retryWithRedirect')}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setAuthError(null)}
+                className="underline text-rose-300 cursor-pointer"
+              >
+                {language === 'es' ? 'Cerrar' : 'Fermer'}
+              </button>
+            </div>
           </div>
         </div>
       )}

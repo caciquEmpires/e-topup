@@ -77,6 +77,7 @@ interface ClientPortalProps {
   onStudioTheme: (theme?: AppTheme) => void;
   currency: WalletCurrency;
   user: User | null;
+  authBusy?: boolean;
   isAdmin: boolean;
   clientPreviewLocked: boolean;
   profile: ClientProfile | null;
@@ -128,6 +129,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
   theme,
   currency,
   user,
+  authBusy = false,
   isAdmin,
   clientPreviewLocked,
   profile,
@@ -473,12 +475,19 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
             {!user ? (
               <button
                 type="button"
+                disabled={authBusy}
                 onClick={onRequireSignIn}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 disabled:opacity-60 disabled:cursor-wait transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <LogIn className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{t(lang, 'signInGoogle')}</span>
-                <span className="sm:hidden">Google</span>
+                {authBusy ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <LogIn className="w-3.5 h-3.5" />
+                )}
+                <span className="hidden sm:inline">
+                  {authBusy ? t(lang, 'signingInGoogle') : t(lang, 'signInGoogle')}
+                </span>
+                <span className="sm:hidden">{authBusy ? '...' : 'Google'}</span>
               </button>
             ) : (
               <button
@@ -661,6 +670,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
           <ClientWalletView
             lang={lang}
             user={user}
+            authBusy={authBusy}
             profile={profile}
             settings={settings}
             activeCurrency={currency}
@@ -686,6 +696,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
           <ClientOrdersView
             lang={lang}
             user={user}
+            authBusy={authBusy}
             orders={orders}
             settings={settings}
             catalog={catalog}
@@ -698,6 +709,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
           <ClientRewardsView
             lang={lang}
             user={user}
+            authBusy={authBusy}
             profile={profile}
             wallets={wallets}
             settings={settings}
@@ -710,6 +722,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
             lang={lang}
             theme={theme}
             user={user}
+            authBusy={authBusy}
             profile={profile}
             sessions={sessions}
             onChangeLanguage={onChangeLanguage}
@@ -738,6 +751,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
         item={selectedProduct}
         lang={lang}
         user={user}
+        authBusy={authBusy}
         profile={profile}
         wallets={wallets}
         settings={settings}

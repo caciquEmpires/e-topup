@@ -8,6 +8,12 @@ import { useEffect, useRef, useState } from 'react';
 import App from '../../App';
 import { auth, signInOrdersDemo, signInWithGooglePopup, signOutUser } from '../../firebase';
 import { ordersDemo } from '../../ordersDemo';
+import { formatGoogleAuthError } from '../../utils/googleAuth';
+import {
+  canUseGoogleRedirectBridge,
+  consumeGoogleRedirectOutcomeBridge,
+  signInWithGoogleRedirectBridge,
+} from '../../utils/googleAuthBridge';
 import { ETOPUP_LOGO_PATH } from '../EtopupLogo';
 import type { AdminSubTab } from './AdminOperationsView';
 import type { LegacyAdminView } from './adminNavigation';
@@ -162,6 +168,23 @@ export default function AdminCenterRoute() {
   }, [retry]);
 
   useEffect(() => {
+    if (ordersDemo) return;
+    let cancelled = false;
+    void consumeGoogleRedirectOutcomeBridge().then((outcome) => {
+      if (!cancelled && outcome.error) {
+        setAuthError(
+          formatGoogleAuthError(outcome.error, 'fr', {
+            canOfferRedirect: canUseGoogleRedirectBridge(),
+          })
+        );
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
     const breakpoint = matchMedia('(min-width:901px)');
     function followLink() {
       const next = readLocation();
@@ -212,11 +235,20 @@ export default function AdminCenterRoute() {
     try { localStorage.setItem(themeKey, next); } catch { /* Keep the current theme. */ }
   }
 
+  const canOfferRedirect = !ordersDemo && canUseGoogleRedirectBridge();
+
   async function runAuthAction(action: () => Promise<unknown>) {
+    if (authBusy) return;
     setAuthBusy(true);
     setAuthError('');
     try { await action(); }
-    catch { setAuthError('L’opération de connexion a échoué. Réessayez.'); }
+    catch (err) {
+      setAuthError(
+        formatGoogleAuthError(err, 'fr', {
+          canOfferRedirect,
+        })
+      );
+    }
     finally { setAuthBusy(false); }
   }
 
@@ -337,9 +369,25 @@ export default function AdminCenterRoute() {
         <h1 id="admin-access-title">Espace administrateur</h1>
         {access === 'checking' && <p role="status">Vérification de la session…</p>}
         {access === 'guest' && <><p>{ordersDemo ? 'Commandes sur données synthétiques.' : 'Connectez-vous avec votre compte marchand E-TOPUP.'}</p>
-          <button className="btn primary" type="button" disabled={authBusy}
-            onClick={() => void runAuthAction(ordersDemo ? signInOrdersDemo : signInWithGooglePopup)}>
-            {ordersDemo ? 'Ouvrir la session locale' : 'Connexion avec Google'}</button></>}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button className="btn primary" type="button" disabled={authBusy}
+              onClick={() => void runAuthAction(ordersDemo ? signInOrdersDemo : signInWithGooglePopup)}>
+              {ordersDemo
+                ? 'Ouvrir la session locale'
+                : authBusy
+                ? 'Connexion avec Google…'
+                : 'Connexion avec Google'}</button>
+            {canOfferRedirect && authError && (
+              <button
+                className="btn"
+                type="button"
+                disabled={authBusy}
+                onClick={() => void runAuthAction(signInWithGoogleRedirectBridge)}
+              >
+                Continuer par redirection
+              </button>
+            )}
+          </div></>}
         {access === 'denied' && <><p role="alert">Accès réservé au compte marchand vérifié.</p>
           <button className="btn" type="button" disabled={authBusy} onClick={() => void runAuthAction(signOutUser)}>Se déconnecter</button></>}
         {access === 'unavailable' && <><p role="alert">La vérification serveur est momentanément indisponible.</p>

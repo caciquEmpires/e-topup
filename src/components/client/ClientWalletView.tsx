@@ -69,6 +69,7 @@ interface ClientWalletViewProps {
   onToggleWalletCardStatus: (cardId: string, next: WalletCardStatus) => Promise<void> | void;
   onDeleteWalletCard: (cardId: string) => Promise<void> | void;
   onRequireSignIn: () => void;
+  authBusy?: boolean;
   initialSubTab?: 'balances' | 'ledger' | 'qrcards';
   stripeReturnInfo?: { outcome: 'success' | 'cancel'; topupId: string } | null;
   onDismissStripeReturn?: () => void;
@@ -92,6 +93,7 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
   onToggleWalletCardStatus,
   onDeleteWalletCard,
   onRequireSignIn,
+  authBusy = false,
   initialSubTab = 'balances',
   stripeReturnInfo = null,
   onDismissStripeReturn,
@@ -501,10 +503,11 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
           </div>
           <button
             type="button"
+            disabled={authBusy}
             onClick={onRequireSignIn}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 cursor-pointer"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 disabled:opacity-60 disabled:cursor-wait cursor-pointer"
           >
-            {t(lang, 'signInGoogle')}
+            {authBusy ? t(lang, 'signingInGoogle') : t(lang, 'signInGoogle')}
           </button>
         </div>
       )}
