@@ -1,3 +1,4 @@
+import {merchantContent,type MediaLibrary} from './merchantContent.ts';
 import {merchantSupply,type SupplySource} from './merchantSupply.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
@@ -11,6 +12,8 @@ export type Principal = {actor: Operator; policy: Policy | undefined; secondFact
   authTime?:number; delegatedRole?:'editor'|'reviewer'|'analyst'};
 // Trusted server adapter only. Never bind a principal or statements from HTTP input.
 type Authority = {
+  media?:MediaLibrary;
+  recoveryCopy?:boolean;
   directory?:Directory;
   supply?:SupplySource;
   current: () => Principal;
@@ -53,6 +56,7 @@ export function openMerchantStore(filename:string, authority: Authority) {
     return state;
   }
   return {
+    ...merchantContent(db,authority.media,authority.recoveryCopy===true,current,transaction,key,read,record),
     ...merchantSupply(db,authority.supply,current,transaction,key,record),
     inspectRole:roles.inspect,
     changeRole:roles.update,

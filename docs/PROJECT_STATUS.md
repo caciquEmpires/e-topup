@@ -116,3 +116,6 @@ Base ddba43a5a2882f13e98e799e970b3fbb2228ffbe. [Candidate 1e386271d7dc1994545c96
 
 ## 18 décembre 2026 · Admin Center après 7a77990
 Délégations et suivi des incidents fournisseurs testés sur stockage temporaire. [État et limites](ADMIN_CENTER_7.md). Validation Studio de cette tranche en attente.
+
+## 18 décembre 2026 · CMS après 2121e7b
+[CMS et sauvegarde](ADMIN_CENTER_7.md) vérifiés en isolation. Éditeur visuel et intégration Studio en attente. Aucune publication.

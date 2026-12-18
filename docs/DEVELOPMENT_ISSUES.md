@@ -75,3 +75,6 @@ Le stockage SQLite local ne garantit pas la persistance multi-instance. Mainteni
 
 ## AC7-01 · complément après 7a77990 · ouvert
 Le service local sait révoquer et surveiller. Restent l’annuaire et les sessions vérifiées, la persistance partagée et les sources filtrées. Conserver les routes fermées. Voir [actions](ADMIN_CENTER_7.md).
+
+## AC7-01 · CMS après 2121e7b · ouvert
+Les éditions privées persistent en SQLite local. Ne pas monter la route sans stockage partagé, vérification des sessions et médiathèque de confiance. Prévoir gestion des clés et séparation physique des copies de secours.

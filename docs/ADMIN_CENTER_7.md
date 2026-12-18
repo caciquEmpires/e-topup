@@ -48,3 +48,21 @@ Fonctions serveur disponibles via openMerchantStore en environnement privé mono
 Work, Node 24.24.0, copie de travail réutilisée avec fichiers de la tranche actualisés depuis GitHub. 13/13 contrôles ciblés, 255/255 test:rc, TypeScript et Vite/PWA réussis. SQLite sur fichiers temporaires réels. Horloge, MFA, annuaire, relevés et flux isolés. Mesure du cache en vol inchangée, 20 appels pour 1 lecture simulée. Aucune mesure Firestore réelle. Pas de changement de règles.
 
 Recette pour AI Studio sur clone isolé du commit contenant cette section. Rejouer node --test scripts/orders-lot1/merchantStore.test.ts scripts/orders-lot1/metrics.test.ts puis npm run test:rc, npm run lint et npm run build. Vérifier compatibilité SQLite du runtime, renouvellement Google et refus. Ne pas monter SQLite sur un système de fichiers éphémère, ne pas fusionner, publier ou activer Stripe.
+
+## 18 décembre 2026 · CMS privé et récupération après 2121e7b933f1d2a41fd9567f8a7f70c493954730
+
+| Module | Utilisable et preuve en environnement isolé | Suite interne et dépendances |
+|---|---|---|
+| Apparence | openMerchantStore conserve brouillon, menu, thème clair/sombre, pages bilingues, références média et 12 versions privées maximum. Aperçu FR/ES, validation de version et restauration en brouillon par changeContent. Relecture après fermeture. | Relier éditeur visuel, médiathèque autorisée par périmètre, sessions vérifiées et stockage partagé Starter. Aucun déploiement. |
+| Extensions | Chaque édition vérifie le registre réel et sa révision. Désactivation des médias ou de la boutique testée. | Raccorder les autres consommateurs et le panneau de gestion. |
+| Utilisateurs | Délégation editor exercée sur le CMS. Retrait immédiat et refus de publication vérifiés. | Annuaire de confiance et authentification forte à raccorder. |
+| Outils | Archive AES-256-GCM du CMS par périmètre, clé éphémère de test, journal atomique, récupération sur base vide ouverte explicitement avec recoveryCopy. Mauvaise clé, altération, média retiré et écrasement refusés. | Réserver la copie à un fichier isolé. Clé serveur de 32 octets hors dépôt, conservation et rotation à définir avant exploitation. Aucun fichier média, secret, droit ou portefeuille dans cette sauvegarde. |
+| Paramètres | Les thèmes du CMS sont versionnés. Les paramètres historiques restent séparés. | Centralisation technique à réaliser. |
+| Finances | Régression des rapports et refus vérifiée sur doubles. | Source exhaustive et export protégé côté marchand à raccorder. |
+| Fournisseurs | Régression de la surveillance sur flux synthétiques. | Raccordement des sources autorisées et validation HEXZ à réaliser. |
+
+Contrat privé merchantContentRouter(verify). Le serveur doit résoudre le jeton, le périmètre et le magasin propre à la requête. GET view=draft, preview, release ou modules. POST avec generation et registryRevision issues de la lecture et command.action save, restore ou publish. Cette dernière crée une version privée, sans trafic public. Le routeur n'est pas monté dans server.ts. Aucune route HTTP de sauvegarde ou restauration de base. Ces deux opérations exigent backup.restore, cms.edit, cms.publish et MFA récent, sans délégation.
+
+Work, Node 24.24.0, copie locale actualisée. 18/18 tests ciblés, 260/260 test:rc, lint TypeScript et build Vite/PWA réussis. Express local, SQLite temporaire et identités synthétiques. Cache en vol vérifié sur double, 20 demandes pour une lecture. Aucun appel Firestore réel. Pas de validation Studio à ce stade.
+
+Recette AI Studio sur copie isolée du commit contenant cette note. Exécuter node --test scripts/orders-lot1/merchantContent.test.ts puis npm run test:rc, npm run lint et npm run build. Vérifier les refus, les deux langues et la séparation brouillon/version. Ne pas activer le routeur sur une instance éphémère ni synchroniser main.

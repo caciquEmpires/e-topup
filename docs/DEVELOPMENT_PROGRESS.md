@@ -456,3 +456,6 @@ Après d1d5f9c, registre SQLite local, rapport audité et mutualisation des mesu
 
 ## 18 décembre 2026 · Admin Center A1 et C5 après 7a77990
 Délégation persistante et surveillance multisource locales. 13 contrôles ciblés inclus dans 255/255. [Recette par module](ADMIN_CENTER_7.md).
+
+## 18 décembre 2026 · CMS après 2121e7b
+Versions privées, API locale, droits et récupération chiffrée. 18 tests ciblés inclus dans 260/260. [Détails](ADMIN_CENTER_7.md).
