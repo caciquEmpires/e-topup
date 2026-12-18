@@ -41,6 +41,7 @@ import type {
 import type { GiftCardOrderForm } from '../../types/receipt';
 import {
   CheckoutValidationError,
+  createCheckoutAttempt,
   generateCheckoutIdempotencyKey,
   isCatalogPriceUnconfirmed,
   shouldRetryCheckoutFulfillment,
@@ -142,6 +143,8 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
   } | null>(null);
 
   const submitLockRef = useRef(false);
+  const [stripeAttempt] = useState(createCheckoutAttempt);
+  useEffect(() => { stripeAttempt.clear(); }, [user?.uid, item?.id, stripeAttempt]);
   const idempotencyKeyRef = useRef<string>(generateCheckoutIdempotencyKey());
   const onVerifiedCatalogItemRef = useRef(onVerifiedCatalogItem);
   onVerifiedCatalogItemRef.current = onVerifiedCatalogItem;
@@ -368,7 +371,7 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
     }
     const found = await lookupPromoCode(promoInput);
     const check = validateAndComputePromo(subtotal, found, saleCurrency);
-    if (!found || !check.valid) {
+    if (!found || !check.valid || check.discountAmount <= 0) {
       setAppliedPromo(null);
       setPromoMsg(t(lang, 'promoInvalid'));
       return;
@@ -461,6 +464,12 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
     }
     if (!validateTargetFields()) return;
 
+    if (appliedPromo && (!promoEval.valid || discountAmount <= 0)) {
+      setAppliedPromo(null);
+      setPromoMsg(t(lang, 'promoInvalid'));
+      setStep('details');
+      return;
+    }
     const methodChoice = forcedMethod ?? stripeMethodChoice;
     if (!stripeQuoteResult.quote) {
       setErrorMsg(
@@ -491,16 +500,23 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
     setIsSubmitting(true);
     try {
       const targetPayload = targetKeys.length > 0 ? targetFieldsMap : undefined;
+      const request = {
+        catalogItemId: effectiveItem.id,
+        quantity,
+        saleCurrency,
+        promoCode: appliedPromo?.code,
+        promoQuote: appliedPromo ? {
+          discountMinor: Math.round(discountAmount * 100),
+          netMinor: Math.round(totalAmount * 100),
+        } : undefined,
+        targetPayload,
+        giftMessage: giftMessage.trim() || undefined,
+        paymentMethodChoice: methodChoice,
+      };
       const result = user
         ? await createStripeProductCheckoutSession(user, {
-            catalogItemId: effectiveItem.id,
-            quantity,
-            saleCurrency,
-            promoCode: promoEval.valid && appliedPromo ? appliedPromo.code : undefined,
-            targetPayload,
-            giftMessage: giftMessage.trim() || undefined,
-            paymentMethodChoice: methodChoice,
-            idempotencyKey: idempotencyKeyRef.current,
+            ...request,
+            idempotencyKey: stripeAttempt.keyFor(user.uid, request),
             clientName: profile?.displayName || user.displayName || undefined,
           })
         : await createGuestStripeCheckoutSession({
@@ -520,8 +536,9 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
       }
       setStripeRedirectUrl(result.url);
       window.location.assign(result.url);
+      if (user) stripeAttempt.clear();
     } catch (err) {
-      idempotencyKeyRef.current = generateCheckoutIdempotencyKey();
+      if (!user) idempotencyKeyRef.current = generateCheckoutIdempotencyKey();
       setErrorMsg(err instanceof Error ? err.message : t(lang, 'stripeUnavailableFallback'));
     } finally {
       submitLockRef.current = false;
@@ -568,6 +585,12 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
     if (!user || !profile) return;
     if (submitLockRef.current || isSubmitting || verificationLocked) return;
 
+    if (appliedPromo && (!promoEval.valid || discountAmount <= 0)) {
+      setAppliedPromo(null);
+      setPromoMsg(t(lang, 'promoInvalid'));
+      setStep('details');
+      return;
+    }
     const crossTabLockKey = `etopup_tx_inflight_${user.uid}_${effectiveItem.id}`;
     let acquiredCrossTabLock = false;
     try {
@@ -599,8 +622,11 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
         orderId,
         receiptNumber,
         alreadyExists,
+        autoFulfillAllowed,
         existingHexzOrderId,
         existingFulfillmentStatus,
+        existingRefundStatus,
+        existingHexzProductId,
       } = await createClientOrderAtomic({
         uid: user.uid,
         clientEmail: user.email || profile.email,
@@ -620,20 +646,18 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
         giftMessage: giftMessage.trim() || undefined,
       });
 
-      let fulfillmentStatus =
-        alreadyExists && existingFulfillmentStatus
-          ? existingFulfillmentStatus
-          : effectiveItem.hexzProductId && settings.autoFulfillHexz
-          ? 'EN_COURS'
-          : 'EN_ATTENTE';
+      let fulfillmentStatus = existingFulfillmentStatus || 'EN_ATTENTE';
       let codes: string[] = [];
 
       if (
         shouldRetryCheckoutFulfillment({
           alreadyExists,
           existingHexzOrderId,
+          existingFulfillmentStatus,
+          existingRefundStatus,
+          existingHexzProductId,
           hexzProductId: effectiveItem.hexzProductId,
-          autoFulfillHexz: settings.autoFulfillHexz,
+          autoFulfillHexz: autoFulfillAllowed && settings.autoFulfillHexz,
         })
       ) {
         try {
@@ -1055,7 +1079,7 @@ export const ProductCheckoutModal: React.FC<ProductCheckoutModalProps> = ({
                     <input
                       type="text"
                       value={promoInput}
-                      onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                      onChange={(e) => setPromoInput(e.target.value)}
                       placeholder={t(lang, 'promoCodePlaceholder')}
                       className="w-full bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg pl-8 pr-3 py-2 text-xs font-mono uppercase text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
                     />

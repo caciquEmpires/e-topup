@@ -1,0 +1,2 @@
+# Règles commerciales
+Validé : portefeuille monétaire prioritaire pour client connecté, paiement direct facultatif via menu discret à la confirmation, frais du prestataire applicables au paiement direct. Ne pas forcer ce choix. Séparer stock de cartes cadeaux et solde monétaire. Prix et marges par produit/région/devise. Les anciens tarifs et taux fixes ne constituent pas des tarifs actuels garantis. À définir : limites, frais de dépôt, remboursements, retraits et fiscalité (les anciens choix numérotés ne suffisent pas à reconstituer leurs modalités).

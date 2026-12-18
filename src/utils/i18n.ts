@@ -170,6 +170,11 @@ const TRANSLATIONS = {
       'Adaptive Pricing Stripe : la page de paiement peut proposer votre devise locale selon votre carte.',
     stripePayBtn: 'Payer avec Stripe',
     stripeRedirectingBtn: 'Ouverture de Stripe Checkout...',
+    stripeReturnInterrupted: 'Paiement interrompu',
+    stripeReturnExpired: 'Session de paiement expirée',
+    stripeReturnUnavailable: 'Statut du paiement indisponible',
+    stripeReturnUnpaid: 'Paiement non confirmé',
+    stripeReturnCaution: 'Si vous constatez un débit, contactez le support avant de réessayer.',
     stripeReturnChecking: 'Vérification du statut de votre paiement Stripe...',
     stripeReturnPending:
       'Paiement enregistré côté Stripe — validation administrative manuelle requise avant crédit ou livraison.',
@@ -428,6 +433,11 @@ const TRANSLATIONS = {
       'Adaptive Pricing Stripe: la página de pago puede mostrar tu divisa local según tu tarjeta.',
     stripePayBtn: 'Pagar con Stripe',
     stripeRedirectingBtn: 'Abriendo Stripe Checkout...',
+    stripeReturnInterrupted: 'Pago interrumpido',
+    stripeReturnExpired: 'Sesión de pago vencida',
+    stripeReturnUnavailable: 'Estado del pago no disponible',
+    stripeReturnUnpaid: 'Pago sin confirmar',
+    stripeReturnCaution: 'Si ves un cargo, contacta con soporte antes de volver a intentarlo.',
     stripeReturnChecking: 'Verificando el estado de tu pago Stripe...',
     stripeReturnPending:
       'Pago registrado en Stripe — validación administrativa manual requerida antes de acreditar o entregar.',

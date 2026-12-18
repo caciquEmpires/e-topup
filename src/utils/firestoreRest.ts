@@ -36,6 +36,7 @@ export interface FirestoreRestCommitWrite {
   }>;
   currentDocument?: {
     exists?: boolean;
+    updateTime?: string;
   };
 }
 
@@ -169,7 +170,12 @@ export function buildFirestoreUpdateWrite(params: {
   patchFields: Record<string, unknown>;
   serverTimestampFields?: string[];
   existsPrecondition?: boolean;
+  updateTimePrecondition?: string;
 }): FirestoreRestCommitWrite {
+  if (params.updateTimePrecondition !== undefined &&
+      (!params.updateTimePrecondition || params.existsPrecondition !== undefined)) {
+    throw new Error('Précondition de version Firestore invalide.');
+  }
   const encoded = encodeFirestoreFields(params.patchFields);
   const tsFields = params.serverTimestampFields ?? [];
   const fieldPaths = Array.from(new Set([...Object.keys(encoded)]));
@@ -179,6 +185,9 @@ export function buildFirestoreUpdateWrite(params: {
       fields: encoded,
     },
     updateMask: { fieldPaths },
+    ...(params.updateTimePrecondition
+      ? { currentDocument: { updateTime: params.updateTimePrecondition } }
+      : {}),
     ...(tsFields.length > 0
       ? {
           updateTransforms: tsFields.map((fieldPath) => ({
@@ -221,7 +230,7 @@ export async function readFirestoreDocRest(params: {
   collection: string;
   docId: string;
   bearerToken?: string;
-}): Promise<{ ok: boolean; status: number; exists: boolean; data: Record<string, unknown> | null; errorText?: string }> {
+}): Promise<{ ok: boolean; status: number; exists: boolean; updateTime?: string; data: Record<string, unknown> | null; errorText?: string }> {
   const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
     params.target.projectId
   )}/databases/${encodeURIComponent(
@@ -241,11 +250,12 @@ export async function readFirestoreDocRest(params: {
     const errorText = await res.text().catch(() => '');
     return { ok: false, status: res.status, exists: false, data: null, errorText };
   }
-  const json = (await res.json()) as { fields?: Record<string, unknown> };
+  const json = (await res.json()) as { fields?: Record<string, unknown>; updateTime?: string };
   return {
     ok: true,
     status: 200,
     exists: true,
+    updateTime: json.updateTime,
     data: decodeFirestoreFields(json.fields ?? {}),
   };
 }
@@ -254,6 +264,7 @@ export async function queryFirestoreCollectionRest(params: {
   target: FirestoreRestTarget;
   collection: string;
   bearerToken?: string;
+  exactDocId?: string;
   whereEqual?: Array<{ field: string; value: string | boolean | number }>;
   orderByDesc?: string;
   limit?: number;
@@ -272,14 +283,19 @@ export async function queryFirestoreCollectionRest(params: {
     limit: Math.min(200, Math.max(1, params.limit ?? 50)),
   };
 
-  if (params.whereEqual && params.whereEqual.length > 0) {
-    const filters = params.whereEqual.map((w) => ({
-      fieldFilter: {
-        field: { fieldPath: w.field },
-        op: 'EQUAL',
-        value: encodeFirestoreValue(w.value),
-      },
-    }));
+  const exactName = params.exactDocId === undefined ? undefined
+    : buildFirestoreDocName(params.target, params.collection, params.exactDocId);
+  if (params.whereEqual?.length || params.exactDocId !== undefined) {
+    const filters: Array<{fieldFilter:{field:{fieldPath:string};op:string;value:unknown}}> =
+      (params.whereEqual ?? []).map(w => ({
+        fieldFilter: {field:{fieldPath:w.field},op:'EQUAL',value:encodeFirestoreValue(w.value)},
+      }));
+    if (params.exactDocId !== undefined) {
+      if (!/^[a-zA-Z0-9_-]{1,120}$/.test(params.exactDocId)) throw new Error('Référence invalide.');
+      for(const op of ['GREATER_THAN_OR_EQUAL','LESS_THAN_OR_EQUAL']) {
+        filters.push({fieldFilter:{field:{fieldPath:'__name__'},op,value:{referenceValue:exactName}}});
+      }
+    }
     structuredQuery.where =
       filters.length === 1
         ? filters[0]
@@ -320,9 +336,16 @@ export async function queryFirestoreCollectionRest(params: {
   }
 
   const rows = (await res.json()) as Array<{
+    readTime?: string;
     document?: { name?: string; fields?: Record<string, unknown> };
   }>;
   const docs: Array<{ id: string; data: Record<string, unknown> }> = [];
+  if (params.exactDocId !== undefined && (!Array.isArray(rows) || !rows.length ||
+      rows.some(row => row?.document !== undefined
+        ? row.document?.name !== exactName
+        : !row?.readTime || !Number.isFinite(Date.parse(row.readTime))))) {
+    return {ok:false,status:502,docs:[]};
+  }
   if (Array.isArray(rows)) {
     for (const row of rows) {
       if (row?.document?.name) {

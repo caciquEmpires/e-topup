@@ -1,21 +1,16 @@
+import { applySupplierScan } from './utils/scanForm.ts';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import { Eye, LogIn, LogOut, Store } from 'lucide-react';
-import { AdminOperationsView, type AdminSubTab } from './components/admin/AdminOperationsView';
-import { CatalogManagerView } from './components/CatalogManagerView';
+import { readLegacyAdminView, type LegacyAdminView } from './components/admin/adminNavigation';
+import type { AdminSubTab } from './components/admin/AdminOperationsView';
 import {
   ClientPortal,
   type ClientTab,
   type StripeCheckoutReturnInfo,
 } from './components/client/ClientPortal';
 import { EtopupLogo } from './components/EtopupLogo';
-import { EWalletView } from './components/EWalletView';
-import { HexzIntegrationModal } from './components/HexzIntegrationModal';
-import { OrderForm } from './components/OrderForm';
-import { OrdersHistoryView } from './components/OrdersHistoryView';
-import { ReceiptPreview } from './components/ReceiptPreview';
-import { SupplierScanModal } from './components/SupplierScanModal';
 import {
   DEFAULT_DEPOSIT_METHODS,
   DEFAULT_STORE_SETTINGS,
@@ -135,12 +130,21 @@ import {
   buildDepositMethodsVersionKey,
 } from './utils/checkoutSecurity';
 
-type ActiveView = 'order' | 'catalog' | 'history' | 'ewallet' | 'storefront';
+type ActiveView = LegacyAdminView;
 
 const LOCAL_CATALOG_KEY = 'etopup_giftcard_catalog_v2';
 const LOCAL_ORDERS_KEY = 'etopup_giftcard_orders_v1';
 const LOCAL_WALLET_KEY = 'etopup_giftcard_wallet_v1';
 const CLIENT_SESSION_LOCK_KEY = 'etopup_client_only_lock_v1';
+const AdminOperationsView = React.lazy(() => import('./components/admin/AdminOperationsView').then(m => ({ default: m.AdminOperationsView })));
+const CatalogManagerView = React.lazy(() => import('./components/CatalogManagerView').then(m => ({ default: m.CatalogManagerView })));
+const EWalletView = React.lazy(() => import('./components/EWalletView').then(m => ({ default: m.EWalletView })));
+const OrderForm = React.lazy(() => import('./components/OrderForm').then(m => ({ default: m.OrderForm })));
+const OrdersHistoryView = React.lazy(() => import('./components/OrdersHistoryView').then(m => ({ default: m.OrdersHistoryView })));
+const ReceiptPreview = React.lazy(() => import('./components/ReceiptPreview').then(m => ({ default: m.ReceiptPreview })));
+const SupplierScanModal = React.lazy(() => import('./components/SupplierScanModal').then(m => ({ default: m.SupplierScanModal })));
+const HexzIntegrationModal = React.lazy(() => import('./components/HexzIntegrationModal').then(m => ({ default: m.HexzIntegrationModal })));
+
 const LOCAL_LANG_KEY = 'etopup_lang_v1';
 const LOCAL_THEME_KEY = 'etopup_theme_v1';
 const LOCAL_CURRENCY_KEY = 'etopup_currency_v1';
@@ -243,8 +247,8 @@ function loadLocalWallet(): WalletCard[] {
   }
 }
 
-function readInitialPortalBootstrap() {
-  if (typeof window === 'undefined') {
+function readInitialPortalBootstrap(embedded = false) {
+  if (embedded || typeof window === 'undefined') {
     return {
       clientLocked: false,
       pendingClaimHref: null as string | null,
@@ -350,8 +354,16 @@ function readInitialPortalBootstrap() {
   };
 }
 
-export default function App() {
-  const [initialBoot] = useState(() => readInitialPortalBootstrap());
+interface EmbeddedWorkspace {
+  uid: string;
+  view: ActiveView;
+  theme: AppTheme;
+  subTab?: AdminSubTab;
+  onNavigate: (view: ActiveView) => void;
+}
+
+export default function App({ workspace }: { workspace?: EmbeddedWorkspace }) {
+  const [initialBoot] = useState(() => readInitialPortalBootstrap(Boolean(workspace)));
   const [clientPreviewLocked, setClientPreviewLocked] = useState<boolean>(
     initialBoot.clientLocked
   );
@@ -382,9 +394,11 @@ export default function App() {
     'balances' | 'ledger' | 'qrcards'
   >(initialBoot.hasWalletClaimParam ? 'qrcards' : 'balances');
 
-  const [activeView, setActiveView] = useState<ActiveView>(
-    initialBoot.clientLocked ? 'ewallet' : 'order'
+  const [legacyActiveView, setLegacyActiveView] = useState<ActiveView>(
+    initialBoot.clientLocked ? 'ewallet' : readLegacyAdminView(window.location.search)
   );
+  const activeView = workspace?.view ?? legacyActiveView;
+  const setActiveView = workspace?.onNavigate ?? setLegacyActiveView;
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [walletCloudReady, setWalletCloudReady] = useState(false);
@@ -393,6 +407,7 @@ export default function App() {
 
   // Client Language, Theme, Currency Preferences
   const [language, setLanguage] = useState<AppLanguage>(() => readStoredLang());
+  const [studioTheme, setStudioTheme] = useState<AppTheme>();
   const [theme, setTheme] = useState<AppTheme>(() => readStoredTheme());
   const [preferredCurrency, setPreferredCurrency] = useState<WalletCurrency>(() =>
     readStoredCurrency()
@@ -469,55 +484,59 @@ export default function App() {
   const receiptSectionRef = useRef<HTMLDivElement | null>(null);
   const formSectionRef = useRef<HTMLDivElement | null>(null);
 
-  const isAdmin = isAdminUser(user);
-  const showAdminWorkspace = canShowAdminWorkspace(user, clientPreviewLocked);
+  const isAdmin = isAdminUser(user) && (!workspace || user?.uid === workspace.uid);
+  const showAdminWorkspace = workspace
+    ? isAdmin
+    : canShowAdminWorkspace(user, clientPreviewLocked);
   const renderAdminShell = showAdminWorkspace && adminPortalMode === 'admin';
 
   // Apply Dark/Light theme class & HTML lang attribute
   useEffect(() => {
-    const useDark = renderAdminShell ? true : theme === 'dark';
+    const useDark = workspace ? workspace.theme === 'dark' : renderAdminShell || (studioTheme ?? theme) === 'dark';
     document.documentElement.classList.toggle('dark', useDark);
     document.documentElement.lang = language;
-  }, [renderAdminShell, theme, language]);
+  }, [renderAdminShell, theme, studioTheme, language, workspace?.theme]);
 
   // Persist local fallback state when unauthenticated
   useEffect(() => {
-    if (!user) {
+    if (!user && !workspace) {
       try {
         localStorage.setItem(LOCAL_CATALOG_KEY, JSON.stringify(catalog));
       } catch {
         // Ignore storage quota errors
       }
     }
-  }, [catalog, user]);
+  }, [catalog, user, workspace?.uid]);
 
   useEffect(() => {
-    if (!user) {
+    if (!user && !workspace) {
       try {
         localStorage.setItem(LOCAL_ORDERS_KEY, JSON.stringify(orders));
       } catch {
         // Ignore storage quota errors
       }
     }
-  }, [orders, user]);
+  }, [orders, user, workspace?.uid]);
 
   useEffect(() => {
-    if (!user) {
+    if (!user && !workspace) {
       try {
         localStorage.setItem(LOCAL_WALLET_KEY, JSON.stringify(walletCards));
       } catch {
         // Ignore storage quota errors
       }
     }
-  }, [walletCards, user]);
+  }, [walletCards, user, workspace?.uid]);
 
   // Listen to Firebase Auth state
+  const verifiedWorkspaceUid = workspace?.uid;
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       setWalletCloudReady(false);
       setAuthReady(true);
       if (nextUser) {
+        if (verifiedWorkspaceUid && nextUser.uid !== verifiedWorkspaceUid) return;
         try {
           await ensureUserProfile(nextUser);
           await ensureClientProfileAndWallets(nextUser, prefsRef.current);
@@ -548,7 +567,7 @@ export default function App() {
       }
     });
     return () => unsub();
-  }, []);
+  }, [verifiedWorkspaceUid]);
 
   // Single 1-doc listener for Store Settings (carries version timestamps for catalog cache)
   useEffect(() => {
@@ -770,10 +789,12 @@ export default function App() {
     depositVersionKey,
   ]);
 
-  // Admin Full Storefront: Lazy-load only when Admin opens Boutique & Clients (then latched via IDB)
+  // Wait for this account's latch before loading. An OR here starts a second
+  // paginated request when the latch flips and another on leaving the view.
   useEffect(() => {
     if (!storeSettingsReady || !renderAdminShell || !isAdmin) return;
-    if (activeView !== 'storefront' && !listenerLatches.adminOpsCatalog) return;
+    if (activeView !== 'storefront' || !currentUid || listenerLatches.uid !== currentUid ||
+        !listenerLatches.adminOpsCatalog) return;
     let cancelled = false;
     void loadPublicStorefrontCached({
       isAdminMode: true,
@@ -797,6 +818,8 @@ export default function App() {
     renderAdminShell,
     isAdmin,
     activeView,
+    currentUid,
+    listenerLatches.uid,
     listenerLatches.adminOpsCatalog,
     catalogVersionKey,
     depositVersionKey,
@@ -1248,72 +1271,10 @@ export default function App() {
   ) => {
     setEditingOrderId(null);
     setEditingOrderDateIso(null);
-    setForm((prev) => {
-      const matchedCatalog = catalog.find(
-        (item) =>
-          scan.brand &&
-          scan.productName &&
-          item.brand.toLowerCase() === scan.brand.toLowerCase() &&
-          item.productName.toLowerCase() === scan.productName.toLowerCase()
-      );
-      const matchedPub = publicCatalog.find(
-        (item) =>
-          scan.brand &&
-          scan.productName &&
-          item.brand.toLowerCase() === scan.brand.toLowerCase() &&
-          item.productName.toLowerCase() === scan.productName.toLowerCase()
-      );
-
-      const supplierUsd =
-        scan.supplierPurchasePrice ?? matchedCatalog?.supplierPurchasePrice ?? null;
-      const computedPvu =
-        supplierUsd !== null
-          ? computePvuForCurrency(supplierUsd, prev.saleCurrency)
-          : matchedCatalog?.sellingPrice ?? null;
-      const decimals =
-        prev.saleCurrency === 'DOP' || prev.saleCurrency === 'HTG' ? 0 : 2;
-
-      const extractedNotice = scan.supplierNotice?.trim() || '';
-      const existingNote = prev.note.trim();
-      let nextNote = existingNote;
-      if (extractedNotice) {
-        if (!existingNote) {
-          nextNote = extractedNotice;
-        } else if (!existingNote.includes(extractedNotice)) {
-          nextNote = `${existingNote}\n${extractedNotice}`;
-        }
-      }
-
-      return {
-        ...prev,
-        catalogItemId: matchedCatalog?.id ?? '',
-        isManualProduct: focusManual || !matchedCatalog,
-        category: scan.category ?? matchedPub?.category ?? undefined,
-        brand: scan.brand ?? '',
-        productName: scan.productName ?? '',
-        faceValue: scan.faceValue !== null ? String(scan.faceValue) : '',
-        currency: scan.currency ?? prev.currency,
-        region: scan.region ?? '',
-        quantity: scan.quantity ?? 1,
-        giftCardCode: scan.giftCardCode ?? prev.giftCardCode,
-        supplierPurchasePrice:
-          supplierUsd !== null ? String(supplierUsd) : '',
-        unitSellingPrice:
-          computedPvu !== null ? computedPvu.toFixed(decimals) : '',
-        note: nextNote,
-        supplierOrderRef: scan.supplierOrderRef ?? '',
-        supplierOrderDate: scan.supplierOrderDate ?? '',
-        receiptOptions: {
-          ...prev.receiptOptions,
-          showSupplierRef: Boolean(scan.supplierOrderRef),
-          showGiftCardCode:
-            Boolean(scan.giftCardCode) || prev.receiptOptions.showGiftCardCode,
-        },
-      };
-    });
+    setForm(prev => applySupplierScan(prev, scan, focusManual, catalog, publicCatalog));
     setActiveView('order');
     setSaveFeedback(
-      'Données extraites appliquées au formulaire. Vérifiez le prix de vente puis enregistrez si tout est exact.'
+      'Capture appliquée. Vérifiez le code, le prix et le paiement avant d’enregistrer. Le statut est en attente.'
     );
     setTimeout(() => setSaveFeedback(null), 5000);
   };
@@ -1686,6 +1647,8 @@ export default function App() {
         derivePlatformsFromCatalogItems
       );
 
+  if (workspace && !renderAdminShell) return <p role="status">Vérification de l’espace marchand…</p>;
+
   // If NOT in Admin Workspace mode, render full Customer Platform (<ClientPortal />)
   if (!renderAdminShell) {
     return (
@@ -1723,7 +1686,8 @@ export default function App() {
         )}
         <ClientPortal
           lang={language}
-          theme={theme}
+          theme={studioTheme ?? theme}
+          onStudioTheme={setStudioTheme}
           currency={preferredCurrency}
           user={user}
           isAdmin={isAdmin}
@@ -1759,7 +1723,7 @@ export default function App() {
           hasMoreCatalogOffers={hasMoreCatalogOffers}
           loadingMoreOffers={loadingMoreOffers}
           onChangeLanguage={handleChangeLanguage}
-          onChangeTheme={handleChangeTheme}
+          onChangeTheme={studioTheme ? setStudioTheme : handleChangeTheme}
           onChangeCurrency={handleChangeCurrency}
           onRequireSignIn={() => void handleAuthAction()}
           onSignOut={() => void handleAuthAction()}
@@ -1776,10 +1740,10 @@ export default function App() {
     );
   }
 
+  const WorkspaceContent = workspace ? 'div' : 'main';
   return (
-    <div className="min-h-screen bg-[#09090B] text-zinc-100 flex flex-col">
-      {/* Admin Top Bar Contract: 3 zones separated cleanly */}
-      <header className="no-print border-b border-zinc-800/90 bg-[#0D0E12]">
+    <div className={workspace ? 'legacy-workspace' : 'min-h-screen bg-[#09090B] text-zinc-100 flex flex-col'}>
+      {!workspace && <header className="no-print border-b border-zinc-800/90 bg-[#0D0E12]">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 md:gap-6">
           {/* Zone 1: Brand wordmark */}
           <a
@@ -1857,6 +1821,9 @@ export default function App() {
 
           {/* Zone 3: Switch to Storefront & Account */}
           <div className="shrink-0 flex items-center gap-2.5">
+            <a href="/admin" aria-label="Admin Center" className="rounded-lg border border-amber-500/40 px-2 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-500/15">
+              Admin
+            </a>
             <button
               type="button"
               onClick={() => {
@@ -1952,7 +1919,7 @@ export default function App() {
             E-Wallet ({walletCards.length})
           </button>
         </nav>
-      </header>
+      </header>}
 
       {quotaWarning && (
         <div className="no-print max-w-[1440px] w-full mx-auto px-4 sm:px-6 pt-4">
@@ -2001,7 +1968,8 @@ export default function App() {
       )}
 
       {/* Main Admin Content */}
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 pb-24 lg:pb-10">
+      <WorkspaceContent className={workspace ? "py-4" : "flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 pb-24 lg:pb-10"}>
+        <React.Suspense fallback={<p role="status">{language === 'es' ? 'Cargando…' : 'Chargement…'}</p>}>
         {activeView === 'order' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Left Column: Order Form */}
@@ -2099,6 +2067,8 @@ export default function App() {
             clients={adminClients}
             onStorefrontMutated={() => refreshStorefrontAndAdminCatalog(true)}
             onPlatformsIndexed={(next) => setPublicPlatforms(next)}
+            defaultSubTab={workspace?.subTab}
+            key={workspace?.subTab}
             onSubTabChange={setAdminOpsSubTab}
           />
         )}
@@ -2114,7 +2084,8 @@ export default function App() {
             isRestrictedClientMode={false}
           />
         )}
-      </main>
+        </React.Suspense>
+      </WorkspaceContent>
 
       {/* Mobile Receipt Quick-Jump Button ONLY in Admin Order View */}
       {activeView === 'order' && (
@@ -2133,6 +2104,7 @@ export default function App() {
       )}
 
       {/* Admin-only Modals */}
+      <React.Suspense fallback={null}>
       <SupplierScanModal
         isOpen={isScanModalOpen}
         onClose={() => setIsScanModalOpen(false)}
@@ -2148,6 +2120,7 @@ export default function App() {
         onAutoSaveHexzOrder={handleAutoSaveHexzOrder}
         onAutoSaveHexzLikesOrder={handleAutoSaveHexzLikesOrder}
       />
+      </React.Suspense>
     </div>
   );
 }

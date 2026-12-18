@@ -86,8 +86,8 @@ export const ClientRewardsView: React.FC<ClientRewardsViewProps> = ({
 
   const ptsPerUnit = settings.loyaltyRedeemPtsPerUnit > 0 ? settings.loyaltyRedeemPtsPerUnit : 100;
   const cashbackPct = settings.loyaltyCashbackPercent ?? 1;
-  const bonusUsd = settings.referralBonusUsd > 0 ? settings.referralBonusUsd : 0.1;
-  const minOrderUsd = settings.referralMinOrderUsd > 0 ? settings.referralMinOrderUsd : 10;
+  const bonusUsd = settings.referralBonusUsd >= 0 ? settings.referralBonusUsd : 0.1;
+  const minOrderUsd = settings.referralMinOrderUsd >= 0 ? settings.referralMinOrderUsd : 10;
   const windowDays = settings.referralWindowDays > 0 ? settings.referralWindowDays : 7;
 
   const availablePtsForCurrency = getClientLoyaltyPointsByCurrency(profile, currency);
@@ -155,7 +155,7 @@ export const ClientRewardsView: React.FC<ClientRewardsViewProps> = ({
 
     setClaimingRef(true);
     try {
-      await claimReferralCodeForClient(user.uid, clean);
+      await claimReferralCodeForClient(user.uid, referralInput);
       setReferralInput('');
       setFeedback(
         lang === 'es'
@@ -407,9 +407,9 @@ export const ClientRewardsView: React.FC<ClientRewardsViewProps> = ({
               <div className="flex gap-2">
                 <input
                   type="text"
-                  maxLength={32}
+                  maxLength={33}
                   value={referralInput}
-                  onChange={(e) => setReferralInput(e.target.value.toUpperCase())}
+                  onChange={(e) => setReferralInput(e.target.value)}
                   placeholder="ETP-XXXXYYYY"
                   className="flex-1 bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono uppercase text-zinc-950 dark:text-white"
                 />

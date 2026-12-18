@@ -1,3 +1,5 @@
+import { ordersDemo } from '../../ordersDemo';
+import { StudioShelf } from './StudioShelf';
 import React, { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
@@ -44,13 +46,14 @@ import type { WalletQrPayload } from '../../utils/walletQr';
 import { EtopupLogo } from '../EtopupLogo';
 import { OfflineIndicator } from '../OfflineIndicator';
 import { PWAInstallButton } from '../PWAInstallButton';
-import { ClientAccountView } from './ClientAccountView';
 import { ClientHomeView } from './ClientHomeView';
-import { ClientOrdersView } from './ClientOrdersView';
-import { ClientRewardsView } from './ClientRewardsView';
-import { ClientShopView } from './ClientShopView';
-import { ClientWalletView } from './ClientWalletView';
-import { ProductCheckoutModal } from './ProductCheckoutModal';
+
+const ClientAccountView = React.lazy(() => import('./ClientAccountView').then(m => ({ default: m.ClientAccountView })));
+const ClientOrdersView = React.lazy(() => import('./ClientOrdersView').then(m => ({ default: m.ClientOrdersView })));
+const ClientRewardsView = React.lazy(() => import('./ClientRewardsView').then(m => ({ default: m.ClientRewardsView })));
+const ClientShopView = React.lazy(() => import('./ClientShopView').then(m => ({ default: m.ClientShopView })));
+const ClientWalletView = React.lazy(() => import('./ClientWalletView').then(m => ({ default: m.ClientWalletView })));
+const ProductCheckoutModal = React.lazy(() => import('./ProductCheckoutModal').then(m => ({ default: m.ProductCheckoutModal })));
 
 export type ClientTab =
   | 'home'
@@ -71,6 +74,7 @@ export interface StripeCheckoutReturnInfo {
 interface ClientPortalProps {
   lang: AppLanguage;
   theme: AppTheme;
+  onStudioTheme: (theme?: AppTheme) => void;
   currency: WalletCurrency;
   user: User | null;
   isAdmin: boolean;
@@ -158,6 +162,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
   loadingMoreOffers,
   onChangeLanguage,
   onChangeTheme,
+  onStudioTheme,
   onChangeCurrency,
   onRequireSignIn,
   onSignOut,
@@ -183,6 +188,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
   const [stripeCheckoutStatus, setStripeCheckoutStatus] =
     useState<StripeReturnStatusResponse | null>(null);
   const [stripeCheckoutLoading, setStripeCheckoutLoading] = useState(false);
+  const [returnRefresh, setReturnRefresh] = useState(0);
 
   useEffect(() => {
     if (!stripeCheckoutReturn) {
@@ -190,6 +196,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
       return;
     }
     let cancelled = false;
+    setStripeCheckoutStatus(null);
     setStripeCheckoutLoading(true);
     void fetchStripeReturnStatus({
       sessionId: stripeCheckoutReturn.sessionId || undefined,
@@ -200,20 +207,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
         if (!cancelled) setStripeCheckoutStatus(res);
       })
       .catch(() => {
-        if (!cancelled) {
-          setStripeCheckoutStatus({
-            verificationStatus:
-              stripeCheckoutReturn.outcome === 'cancel'
-                ? 'CANCELLED'
-                : 'PENDING_ADMIN_VERIFICATION',
-            internalRef: stripeCheckoutReturn.txRef || null,
-            flow: stripeCheckoutReturn.flow,
-            sessionId: stripeCheckoutReturn.sessionId || null,
-            manualVerificationRequired: true,
-            walletCredited: false,
-            hexzTriggered: false,
-          });
-        }
+        if (!cancelled) setStripeCheckoutStatus(null);
       })
       .finally(() => {
         if (!cancelled) setStripeCheckoutLoading(false);
@@ -221,7 +215,17 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [stripeCheckoutReturn]);
+  }, [stripeCheckoutReturn, returnRefresh]);
+
+  const returnState = stripeCheckoutReturn?.outcome === 'cancel'
+    ? 'CANCELLED' : stripeCheckoutStatus?.verificationStatus ?? 'UNAVAILABLE';
+  const returnTitle = {
+    CANCELLED: t(lang, 'stripeReturnInterrupted'),
+    EXPIRED: t(lang, 'stripeReturnExpired'),
+    UNAVAILABLE: t(lang, 'stripeReturnUnavailable'),
+    UNPAID: t(lang, 'stripeReturnUnpaid'),
+    PENDING_ADMIN_VERIFICATION: t(lang, 'stripeReturnSuccessBannerTitle'),
+  }[returnState];
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -309,7 +313,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
 
       {/* Top Navigation Bar */}
       <header className="no-print sticky top-0 z-40 border-b border-zinc-200 dark:border-zinc-800/90 bg-white/95 dark:bg-[#0D0E12]/95 backdrop-blur-md">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 min-h-16 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           {/* Zone 1: Brand Wordmark */}
           <a
             href="#home"
@@ -344,7 +348,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
           </nav>
 
           {/* Zone 3: Compact Functional Controls + Primary Auth/Admin Action */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 max-w-full">
             <select
               value={currency}
               onChange={(e) => onChangeCurrency(e.target.value as WalletCurrency)}
@@ -546,34 +550,20 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
                 ) : (
                   <Clock className="w-4 h-4 shrink-0" />
                 )}
-                <span>
-                  {stripeCheckoutReturn.outcome === 'cancel' ||
-                  stripeCheckoutStatus?.verificationStatus === 'CANCELLED'
-                    ? t(lang, 'stripeReturnCancelBannerTitle')
-                    : t(lang, 'stripeReturnSuccessBannerTitle')}
-                </span>
+                <span>{stripeCheckoutLoading ? t(lang, 'stripeReturnChecking') : returnTitle}</span>
               </div>
               <p className="leading-relaxed opacity-95">
-                {stripeCheckoutReturn.outcome === 'cancel' ||
-                stripeCheckoutStatus?.verificationStatus === 'CANCELLED'
-                  ? t(lang, 'stripeReturnCancelled')
-                  : t(lang, 'stripeReturnPendingManual')}
+                {returnState === 'PENDING_ADMIN_VERIFICATION' ? t(lang, 'stripeReturnPendingManual')
+                  : t(lang, 'stripeReturnCaution')}
               </p>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] opacity-90">
-                {(stripeCheckoutStatus?.internalRef || stripeCheckoutReturn.txRef) && (
+                {(stripeCheckoutStatus?.internalRef) && (
                   <span>
-                    Réf: <strong>{stripeCheckoutStatus?.internalRef || stripeCheckoutReturn.txRef}</strong>
+                    Réf: <strong>{stripeCheckoutStatus?.internalRef}</strong>
                   </span>
                 )}
-                {(stripeCheckoutStatus?.stripeMode || stripeCheckoutReturn.sessionId.startsWith('cs_test_')) && (
-                  <span>
-                    Mode:{' '}
-                    <strong>
-                      {(stripeCheckoutStatus?.stripeMode ||
-                        (stripeCheckoutReturn.sessionId.startsWith('cs_live_') ? 'live' : 'test')
-                      ).toUpperCase()}
-                    </strong>
-                  </span>
+                {stripeCheckoutStatus?.stripeMode && (
+                  <span>Mode <strong>{stripeCheckoutStatus.stripeMode.toUpperCase()}</strong></span>
                 )}
                 {stripeCheckoutStatus?.paymentStatus && (
                   <span>
@@ -594,21 +584,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
                 <button
                   type="button"
                   disabled={stripeCheckoutLoading}
-                  onClick={async () => {
-                    setStripeCheckoutLoading(true);
-                    try {
-                      const next = await fetchStripeReturnStatus({
-                        sessionId: stripeCheckoutReturn.sessionId || undefined,
-                        txRef: stripeCheckoutReturn.txRef || undefined,
-                        outcome: stripeCheckoutReturn.outcome,
-                      });
-                      setStripeCheckoutStatus(next);
-                    } catch {
-                      // Keep existing state safely
-                    } finally {
-                      setStripeCheckoutLoading(false);
-                    }
-                  }}
+                  onClick={() => setReturnRefresh(value => value + 1)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/80 dark:bg-zinc-900 border border-current/25 font-semibold cursor-pointer disabled:opacity-50"
                 >
                   <RefreshCw
@@ -630,6 +606,12 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
           </div>
         )}
 
+        {ordersDemo && user && (
+          <div hidden={activeTab !== 'home'}>
+            <StudioShelf key={JSON.stringify([user.uid,lang])} user={user} lang={lang}
+              onTheme={onStudioTheme} openShop={category => handleNavigateShop({category})} />
+          </div>
+        )}
         {activeTab === 'home' && (
           <ClientHomeView
             lang={lang}
@@ -645,6 +627,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
           />
         )}
 
+        <React.Suspense fallback={<p role="status">{lang === 'es' ? 'Cargando…' : 'Chargement…'}</p>}>
         {activeTab === 'shop' && (
           <ClientShopView
             key={`shop_${shopParams.category}_${shopParams.key}`}
@@ -736,6 +719,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
             onSignOut={onSignOut}
           />
         )}
+        </React.Suspense>
       </main>
 
       {/* Clean Footer */}
@@ -748,6 +732,8 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
         </div>
       </footer>
 
+      {selectedProduct && (
+      <React.Suspense fallback={<p role="status">{lang === 'es' ? 'Cargando…' : 'Chargement…'}</p>}>
       <ProductCheckoutModal
         item={selectedProduct}
         lang={lang}
@@ -771,6 +757,8 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
           setActiveTab('orders');
         }}
       />
+      </React.Suspense>
+      )}
     </div>
   );
 };

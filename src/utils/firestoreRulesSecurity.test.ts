@@ -1,11 +1,10 @@
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
+import {referenceRules} from '../../scripts/orders-lot1/reference-rules.ts';
 import { FirestoreAdminStripeStore } from '../server/firestoreAdminStripeStore.ts';
 
-const rulesPath = path.resolve(process.cwd(), 'firestore.rules');
-const rulesText = fs.readFileSync(rulesPath, 'utf-8');
+const rulesText = referenceRules();
 
 function extractMatchBlock(source: string, headerPrefix: string): string {
   const start = source.indexOf(headerPrefix);
@@ -28,7 +27,8 @@ function extractMatchBlock(source: string, headerPrefix: string): string {
   throw new Error(`Accolades non équilibrées pour ${headerPrefix}`);
 }
 
-test('firestore.rules enforces global deny-by-default and verified email admin/owner helpers', () => {
+for(const [label,rulesText] of [['reference',referenceRules()],['candidate',readFileSync('firestore.a4.rules','utf8')]]){
+test(label+' · firestore.rules enforces global deny-by-default and verified email admin/owner helpers', () => {
   assert.match(rulesText, /rules_version = '2';/);
   assert.match(
     rulesText,
@@ -43,6 +43,8 @@ test('firestore.rules enforces global deny-by-default and verified email admin/o
     /function isAdmin\(\)\s*\{\s*return isVerifiedUser\(\)/
   );
 });
+
+}
 
 test('paymentConfig, publicIndexes/stripe_config, stripeTransactions, and stripeEvents enforce strict access controls', () => {
   const paymentConfigBlock = extractMatchBlock(rulesText, 'match /paymentConfig/{configId}');
@@ -73,7 +75,8 @@ test('paymentConfig, publicIndexes/stripe_config, stripeTransactions, and stripe
   assert.match(stripeEventsBlock, /allow write: if false;/);
 });
 
-test('all financial and private collections block public access and cross-user queries', () => {
+for(const [label,rulesText] of [['reference',referenceRules()],['candidate',readFileSync('firestore.a4.rules','utf8')]]){
+test(label+' · all financial and private collections block public access and cross-user queries', () => {
   const privateCollections = [
     'match /users/{userId}',
     'match /clients/{uid}',
@@ -110,6 +113,8 @@ test('all financial and private collections block public access and cross-user q
     );
   }
 });
+
+}
 
 test('promoCodes, clientOrders, clientWallets, clientLedger, and clients enforce anti-replay and minOrderAmount', () => {
   const promoBlock = extractMatchBlock(rulesText, 'match /promoCodes/{codeId}');

@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
+    "test:rc": "node --import tsx --test src/utils/*.test.ts scripts/orders-lot1/*.test.ts scripts/orders-lot1/*.test.mjs",
     "test": "tsx --test src/utils/*.test.ts"
   },
   "dependencies": {

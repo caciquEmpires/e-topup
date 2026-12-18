@@ -1,0 +1,2 @@
+# Paiements
+Wallet prioritaire et paiement direct facultatif avec frais applicables : validés. Stripe et PayPal envisagés, MonCash/NatCash selon disponibilité et éligibilité. Ne pas assimiler intégration prévue à intégration opérationnelle. Cible technique : confirmation serveur, webhooks signés, idempotence, écritures atomiques, rapprochement et remboursements compensatoires. Montants en unités mineures ou décimales exactes. Aucun secret ni transaction réelle en test. Modalités détaillées de dépôt/retrait et frais à confirmer.

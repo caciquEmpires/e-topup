@@ -11,7 +11,7 @@ import {
   type LiveHexzFulfillResult,
   type StripeAuthenticatedRequest,
 } from '../server/stripeRouter';
-import type { StripeCheckoutStore } from '../server/stripeRestStore';
+import { StripeRuleLimit, StripeWriteConflict, type StripeCheckoutStore } from '../server/stripeRestStore';
 import {
   StripeFirestorePermissionError,
   type CreateGatewayDepositInput,
@@ -555,6 +555,7 @@ test('Stripe Express endpoints + Webhook cryptographically handle USD/HTG/DOP wa
   const capturedCreateParams: Array<Record<string, unknown>> = [];
   const mockedSessionsById = new Map<string, Record<string, unknown>>();
   let sessionCounter = 0;
+  let failCreation = false;
 
   const fakeStripeClientFactory = () =>
     ({
@@ -562,6 +563,7 @@ test('Stripe Express endpoints + Webhook cryptographically handle USD/HTG/DOP wa
       checkout: {
         sessions: {
           create: async (params: Record<string, unknown>) => {
+            if(failCreation)throw Error('private-fixture-detail');
             sessionCounter += 1;
             const id = `cs_test_mock_${sessionCounter}`;
             capturedCreateParams.push(params);
@@ -873,6 +875,18 @@ test('Stripe Express endpoints + Webhook cryptographically handle USD/HTG/DOP wa
     });
     assert.equal(store.deposits.get(csHtg.depositId)?.status, 'REMBOURSE');
 
+    failCreation=true;
+    const failedCheckout=await fetch(baseUrl+'/api/stripe/checkout-session',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({currency:'USD',creditAmount:10,idempotencyKey:'legacy_error_1'}),
+    });
+    assert.equal(failedCheckout.status,502);
+    const failedDeposit=Array.from(store.deposits.values()).at(-1);
+    assert.equal(failedDeposit?.status,'ECHEC');
+    assert.doesNotMatch(JSON.stringify(failedDeposit),/private-fixture-detail/);
+    assert.doesNotMatch(await failedCheckout.text(),/private-fixture-detail/);
+    failCreation=false;
+
     // 10. PERMISSION_DENIED fails closed with HTTP 503 for checkout and webhook
     store.permissionDenied = true;
     const permDeniedCheckout = await fetch(`${baseUrl}/api/stripe/checkout-session`, {
@@ -984,6 +998,30 @@ test('computeStripeProductQuote computes Card vs USDC 1.5% estimated fees and pr
     maxFeeUsd: 100,
   };
 
+  for (const list of [[], ['HTG'], ['USD','EUR'], 'USD', null, ['USD','DOP','HTG','USD']]) {
+    const restricted = { ...settings, activeCurrencies: list as WalletCurrency[] };
+    assert.throws(() => computeStripeProductQuote({
+      item, quantity: 1, saleCurrency: 'USD', promo: null,
+      paymentMethodChoice: 'card', settings: restricted, config: cfg,
+    }), { code: 'currency_disabled' });
+    assert.throws(() => computeStripeTopupQuote({
+      requestedCurrency: 'USD', requestedCreditAmount: 10, settings: restricted, config: cfg,
+    }), { code: 'currency_disabled' });
+  }
+
+  for (const quantity of [1.5, 501, Infinity]) {
+    assert.throws(() => computeStripeProductQuote({
+      item: { ...item, maxQuantity: 1000 }, quantity, saleCurrency: 'USD', promo: null,
+      paymentMethodChoice: 'card', settings, config: cfg,
+    }), { code: 'invalid_quantity' });
+  }
+
+  assert.throws(() => computeStripeProductQuote({
+    item, quantity: 1, saleCurrency: 'USD', paymentMethodChoice: 'card', settings, config: cfg,
+    promo: {id:'SMALL',code:'SMALL',discountType:'percent',discountValue:0.001,
+      currency:'USD',minOrderAmount:0,maxUses:1,usedCount:0,active:true,expiresAtIso:''},
+  }), {code:'invalid_promo'});
+
   const cardQuote = computeStripeProductQuote({
     item,
     quantity: 1,
@@ -1061,6 +1099,10 @@ class InMemoryStripeCheckoutStore implements StripeCheckoutStore {
     const full: StripeTransaction = { ...tx, id: txId, createdAtIso: now, updatedAtIso: now };
     this.transactions.set(txId, full);
     return full;
+  }
+  async findCheckoutTransaction(txId: string, ownerUid: string) {
+    const tx = this.transactions.get(txId);
+    return tx?.ownerUid === ownerUid ? tx : null;
   }
   async getStripeTransaction(txId: string): Promise<StripeTransaction | null> {
     return this.transactions.get(txId) ?? null;
@@ -1183,10 +1225,13 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
     maxQuantity: 10,
   });
 
+  let couponFixture = false;
   let activeMode: 'test' | 'live' = 'test';
   let cryptoAccountEnabled = true;
   let hexzCalls = 0;
   let sessionCounter = 0;
+  let failCreation = false;
+  let returnReads = 0;
   const sessionsById = new Map<string, Record<string, unknown>>();
 
   const fakeStripeFactory = () =>
@@ -1199,6 +1244,7 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
             if (pmt?.includes('crypto') && !cryptoAccountEnabled) {
               throw new Error('crypto payment method is not activated on this Stripe account');
             }
+            if(failCreation)throw Error('private-fixture-detail');
             sessionCounter += 1;
             const prefix = activeMode === 'live' ? 'cs_live_mock_' : 'cs_test_mock_';
             const id = `${prefix}${sessionCounter}`;
@@ -1220,6 +1266,7 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
             return sess;
           },
           retrieve: async (id: string) => {
+            returnReads++;
             const sess = sessionsById.get(id);
             if (!sess) throw new Error('Session introuvable');
             return sess;
@@ -1245,7 +1292,7 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
         appUrl: 'https://e-topup.test',
       }),
       requireVerifiedUser: (req: StripeAuthenticatedRequest, _res, next) => {
-        req.userUid = 'uid-client-1';
+        req.userUid = couponFixture ? 'demo-coupon' : activeMode === 'live' ? 'demo-product' : 'uid-client-1';
         req.userEmail = 'client@e-topup.test';
         req.userName = 'Client Test';
         req.userToken = 'tok-user-1';
@@ -1275,6 +1322,57 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
   const baseUrl = `http://127.0.0.1:${port}`;
 
   try {
+    for (const path of ['guest/checkout-session','product-checkout-session','checkout-session']) {
+      for (const origin of ['https://other.test','https://e-topup.test.other.test','null']) {
+        const blocked = await fetch(baseUrl+'/api/stripe/'+path, {
+          method:'POST', headers:{origin,'content-type':'application/json'}, body:'{}',
+        });
+        assert.equal(blocked.status,403);
+      }
+    }
+    for (const path of ['guest/checkout-session','product-checkout-session']) {
+      const invalid = await fetch(baseUrl+'/api/stripe/'+path, {
+        method:'POST',headers:{origin:'https://e-topup.test','content-type':'application/json'},
+        body:JSON.stringify({guestEmail:'fixture@example.test',catalogItemId:'ff-520',quantity:1.5,
+          saleCurrency:'USD',paymentMethodChoice:'card',targetPayload:{playerId:'987654321'}}),
+      });
+      assert.equal(invalid.status,400);
+      assert.equal(((await invalid.json()) as {code:string}).code,'invalid_quantity');
+    }
+    assert.equal(sessionCounter,0);
+    assert.equal(txStore.transactions.size,0);
+
+    for (const path of ['guest/checkout-session','product-checkout-session']) {
+      const invalid = await fetch(baseUrl+'/api/stripe/'+path, {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({guestEmail:'demo@example.test',catalogItemId:'ff-520',quantity:1,
+          saleCurrency:'USD',paymentMethodChoice:'card',targetPayload:{playerId:'1'.repeat(161)}}),
+      });
+      assert.equal(invalid.status,400);
+      assert.equal((await invalid.json() as {code:string}).code,'invalid_target_payload');
+      assert.equal(sessionCounter,0);
+    }
+    couponFixture = true;
+    txStore.promos.set('SAVE', {id:'SAVE',code:'SAVE',currency:'USD',active:true,discountType:'percent',
+      discountValue:10,minOrderAmount:0,maxUses:1,usedCount:0,expiresAtIso:''});
+    const couponRequest=(change:object)=>fetch(baseUrl+'/api/stripe/product-checkout-session',{
+      method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({catalogItemId:'ff-520',quantity:1,saleCurrency:'USD',paymentMethodChoice:'card',
+        targetPayload:{playerId:'987654321'},...change}),
+    });
+    for(const promoCode of ['MISSING','SA/VE',false,null]){
+      const result=await couponRequest({promoCode});
+      assert.equal(result.status,400);
+      assert.equal((await result.json() as {code:string}).code,'invalid_promo');
+    }
+    for(const promoQuote of [{discountMinor:101,netMinor:900},{discountMinor:100,netMinor:901},null]){
+      const result=await couponRequest({promoCode:'save',promoQuote});
+      assert.equal(result.status,409);
+      assert.equal((await result.json() as {code:string}).code,'promo_changed');
+    }
+    assert.equal(sessionCounter,0);
+    assert.equal(txStore.transactions.size,0);
+    couponFixture = false;
     // 1. Guest checkout validates email & targetPayload before creating Stripe session
     const badGuestRes = await fetch(`${baseUrl}/api/stripe/guest/checkout-session`, {
       method: 'POST',
@@ -1310,6 +1408,42 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
       sessionId: string;
     };
     assert.match(guestUsdcJson.internalRef, /^ETP-INV-/);
+
+    const guestCookie = guestUsdcRes.headers.get('set-cookie') || '';
+    for (const flag of ['HttpOnly', 'Secure', 'SameSite=Lax', 'Max-Age=3600', 'Path=/api/stripe/return-status']) {
+      assert.ok(guestCookie.split('; ').includes(flag));
+    }
+    assert.ok(!guestCookie.includes(guestUsdcJson.sessionId));
+    const proof = guestCookie.split(';')[0];
+    const checkReturn = async (cookie: string, id = guestUsdcJson.sessionId, ref = guestUsdcJson.internalRef) => {
+      const query = new URLSearchParams({session_id:id,tx_ref:ref,outcome:'success'});
+      const response = await fetch(baseUrl+'/api/stripe/return-status?'+query, {headers:{cookie}});
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get('cache-control') || '', /no-store/);
+      return await response.json() as Record<string, unknown>;
+    };
+    const unavailable = { verificationStatus:'UNAVAILABLE', internalRef:null, sessionId:null,
+      manualVerificationRequired:true, walletCredited:false, hexzTriggered:false };
+    for (const cookie of ['', proof+'x', proof+'; '+proof, proof.replace('guest_product','client_product')]) {
+      assert.deepEqual(await checkReturn(cookie),unavailable);
+    }
+    assert.deepEqual(await checkReturn(proof, 'cs_test_another'),unavailable);
+    assert.deepEqual(await checkReturn(proof, guestUsdcJson.sessionId, 'ETP-INV-OTHER'),unavailable);
+    assert.equal(returnReads,0);
+    const originalGuest = sessionsById.get(guestUsdcJson.sessionId)!;
+    const open = await checkReturn(proof);
+    assert.equal(open.verificationStatus,'UNPAID');
+    assert.equal(open.flow,'guest_product');
+    assert.ok(!JSON.stringify(open).includes('guest@'));
+    assert.ok(!('metadata' in open));
+    for (const patch of [{livemode:true},{id:'cs_test_wrong'},{metadata:{etpFlow:'wallet_topup'}}]) {
+      sessionsById.set(guestUsdcJson.sessionId,{...originalGuest,...patch});
+      assert.deepEqual(await checkReturn(proof),unavailable);
+    }
+    sessionsById.set(guestUsdcJson.sessionId,{...originalGuest,status:'expired'});
+    assert.equal((await checkReturn(proof)).verificationStatus,'EXPIRED');
+    sessionsById.set(guestUsdcJson.sessionId,originalGuest);
+    assert.equal(txStore.transactions.size,0);
 
     // If Stripe account doesn't have crypto enabled, backend reports a clean 400 error (no silent fallback to card)
     cryptoAccountEnabled = false;
@@ -1348,6 +1482,35 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
     assert.equal(topupRes.status, 201);
     const topupJson = (await topupRes.json()) as { txId: string; internalRef: string; sessionId: string };
 
+    const retryTopup = (creditAmount=1489.9) => fetch(baseUrl+'/api/stripe/checkout-session', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({currency:'HTG',creditAmount,paymentMethodChoice:'card',idempotencyKey:'test_topup_1'}),
+    });
+    const created=sessionCounter;
+    const reads=returnReads;
+    const savedTx=structuredClone(txStore.transactions.get(topupJson.txId));
+    assert.equal((await retryTopup(2979.8)).status,409);
+    assert.equal(returnReads,reads);
+    const retried=await retryTopup();
+    assert.equal(retried.status,200);
+    assert.ok(retried.headers.get('set-cookie')?.includes('HttpOnly'));
+    assert.equal((await retried.json() as {sessionId:string}).sessionId,topupJson.sessionId);
+    const lookup=txStore.findCheckoutTransaction;
+    txStore.findCheckoutTransaction=async()=>{throw Error('local read failed');};
+    try {
+      assert.equal((await retryTopup()).status,503);
+    } finally {
+      txStore.findCheckoutTransaction=lookup;
+    }
+    const openTopup=sessionsById.get(topupJson.sessionId)!;
+    sessionsById.delete(topupJson.sessionId);
+    const missingTopup=await retryTopup();
+    assert.equal(missingTopup.status,503);
+    assert.equal(missingTopup.headers.get('set-cookie'),null);
+    sessionsById.set(topupJson.sessionId,{...openTopup,amount_total:1});
+    assert.equal((await retryTopup()).status,409);
+    sessionsById.set(topupJson.sessionId,openTopup);
+
     // Simulate user paid on Stripe Checkout in TEST mode
     const existingTopupSess = sessionsById.get(topupJson.sessionId)!;
     sessionsById.set(topupJson.sessionId, {
@@ -1356,10 +1519,15 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
       payment_status: 'paid',
     });
 
+    assert.equal((await retryTopup()).status,409);
+    assert.equal(sessionCounter,created);
+    assert.deepEqual(txStore.transactions.get(topupJson.txId),savedTx);
+
     const retRes = await fetch(
       `${baseUrl}/api/stripe/return-status?session_id=${encodeURIComponent(
         topupJson.sessionId
-      )}&tx_ref=${encodeURIComponent(topupJson.internalRef)}&outcome=success`
+      )}&tx_ref=${encodeURIComponent(topupJson.internalRef)}&outcome=success`,
+      {headers:{cookie: (topupRes.headers.get('set-cookie') || '').split(';')[0]}}
     );
     assert.equal(retRes.status, 200);
     const retJson = (await retRes.json()) as {
@@ -1406,6 +1574,14 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
       },
     });
 
+    const pending = await checkReturn(proof);
+    assert.equal(pending.verificationStatus,'PENDING_ADMIN_VERIFICATION');
+    assert.equal(pending.manualVerificationRequired,true);
+    assert.equal(pending.walletCredited,false);
+    assert.equal(pending.hexzTriggered,false);
+    assert.ok(!txStore.transactions.has(guestUsdcJson.txId));
+    assert.equal(hexzCalls,0);
+
     const verifyGuestRes = await fetch(`${baseUrl}/api/admin/stripe/verify-session`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1436,12 +1612,71 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
     assert.equal(txStore.liveOrders.length, 0);
 
     // Verify & Approve TEST wallet topup -> strictly simulated (NO real wallet credit)
+    const checkMismatch = async (txId:string, sessionId:string, changes:Record<string,unknown>[]) => {
+      const original = sessionsById.get(sessionId)!;
+      const before = structuredClone(txStore.transactions.get(txId));
+      for (const patch of changes) {
+        const metadata = {...(original.metadata as Record<string,string>), ...patch};
+        sessionsById.set(sessionId,{...original,metadata});
+        const refusal = await fetch(baseUrl+'/api/admin/stripe/verify-session',{
+          method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({txId}),
+        });
+        assert.equal(refusal.status,409);
+        assert.deepEqual(txStore.transactions.get(txId),before);
+        assert.equal(hexzCalls,0);
+        assert.equal(txStore.liveWalletCredits.length,0);
+      }
+      sessionsById.set(sessionId,original);
+    };
+    await checkMismatch(topupJson.txId,topupJson.sessionId,[
+      {etpUid:'different'},{etpFlow:'guest_product'},{etpCur:'USD'},{etpReqAmt:'2000'},
+      {etpReqAmt:undefined},{etpTotUsd:'0'},{etpMethod:'crypto'},{etpRef:'different'},
+    ]);
     const verifyTopupTest = await fetch(`${baseUrl}/api/admin/stripe/verify-session`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ txId: topupJson.txId }),
     });
     assert.equal(verifyTopupTest.status, 200);
+
+    const originalUpdate = txStore.updateStripeTransactionAdmin;
+    txStore.updateStripeTransactionAdmin = async () => { throw new StripeWriteConflict(); };
+    try {
+      for (const route of ['verify-session', 'reject', 'approve']) {
+        const conflict = await fetch(baseUrl + '/api/admin/stripe/' + route, {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({txId:topupJson.txId}),
+        });
+        assert.equal(conflict.status, 409);
+        assert.match(await conflict.text(), /Actualisez/);
+      }
+      txStore.updateStripeTransactionAdmin=async()=>{throw Error('private-fixture-detail');};
+      for(const route of ['verify-session','reject','approve']){
+        const response=await fetch(baseUrl+'/api/admin/stripe/'+route,{
+          method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({txId:topupJson.txId}),
+        });
+        assert.equal(response.status,route==='verify-session'?502:500);
+        assert.doesNotMatch(await response.text(),/private-fixture-detail/);
+      }
+      let attempts=0;
+      txStore.updateStripeTransactionAdmin = async () => {
+        attempts++;
+        throw new StripeRuleLimit();
+      };
+      for (const route of ['verify-session', 'reject', 'approve']) {
+        const response=await fetch(baseUrl + '/api/admin/stripe/' + route, {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({txId:topupJson.txId}),
+        });
+        assert.equal(response.status,422);
+        assert.deepEqual(await response.json(),{code:'FIRESTORE_RULE_LIMIT',error:new StripeRuleLimit().message});
+      }
+      assert.equal(attempts,3);
+      assert.equal(txStore.transactions.get(topupJson.txId)?.status,'VERIFIE_STRIPE');
+    } finally {
+      txStore.updateStripeTransactionAdmin = originalUpdate;
+    }
 
     const approveTopupTest = await fetch(`${baseUrl}/api/admin/stripe/approve`, {
       method: 'POST',
@@ -1483,6 +1718,26 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
     });
     assert.equal(liveProdRes.status, 201);
     const liveProdJson = (await liveProdRes.json()) as { txId: string; sessionId: string };
+    const retryProduct=(playerId:string)=>fetch(baseUrl+'/api/stripe/product-checkout-session',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({catalogItemId:'ff-520',quantity:1,saleCurrency:'USD',paymentMethodChoice:'card',
+        targetPayload:{playerId},idempotencyKey:'live_prod_1'}),
+    });
+    const countBefore=sessionCounter;
+    const replayProduct=await retryProduct('777888999');
+    assert.equal(replayProduct.status,200);
+    assert.equal((await replayProduct.json() as {sessionId:string}).sessionId,liveProdJson.sessionId);
+    assert.ok(replayProduct.headers.get('set-cookie'));
+    assert.equal((await retryProduct('123456789')).status,409);
+    const originalProduct=sessionsById.get(liveProdJson.sessionId)!;
+    sessionsById.set(liveProdJson.sessionId,{...originalProduct,
+      metadata:{...(originalProduct.metadata as Record<string,string>),etpUid:'another'}});
+    const mismatched=await retryProduct('777888999');
+    assert.equal(mismatched.status,409);
+    assert.equal(mismatched.headers.get('set-cookie'),null);
+    sessionsById.set(liveProdJson.sessionId,originalProduct);
+    assert.equal(sessionCounter,countBefore);
+
     const liveSess = sessionsById.get(liveProdJson.sessionId)!;
     sessionsById.set(liveProdJson.sessionId, {
       ...liveSess,
@@ -1491,12 +1746,55 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
       payment_status: 'paid',
     });
 
+    await checkMismatch(liveProdJson.txId,liveProdJson.sessionId,[
+      {etpCatId:'another'},{etpTarget:'{}'},{etpHexzId:'another'},{etpQty:'1.5'},
+      {etpUnitP:'1'},{etpDisc:'1'},{etpPromo:'different'},{etpGiftMsg:'different'},
+    ]);
     await fetch(`${baseUrl}/api/admin/stripe/verify-session`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ txId: liveProdJson.txId }),
     });
 
+    const decision = (route: string, txId: string) => fetch(baseUrl + '/api/admin/stripe/' + route, {
+      method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({txId}),
+    });
+    const initialTx = structuredClone(txStore.transactions.get(liveProdJson.txId)!);
+    assert.equal(initialTx.status, 'VERIFIE_STRIPE');
+    for (const route of ['approve','reject']) {
+      for (const id of ['bad/path', 'a'.repeat(121), ' ' + liveProdJson.txId]) {
+        assert.equal((await decision(route,id)).status,400);
+      }
+      activeMode = 'test';
+      assert.equal((await decision(route,liveProdJson.txId)).status,409);
+      activeMode = 'live';
+      assert.equal((await decision(route,topupJson.txId)).status,409);
+      assert.deepEqual(txStore.transactions.get(liveProdJson.txId),initialTx);
+      for (const patch of [{livemode:false},{id:'different'}]) {
+        txStore.transactions.set(liveProdJson.txId,{...initialTx,...patch});
+        assert.equal((await decision(route,liveProdJson.txId)).status,409);
+      }
+      txStore.transactions.set(liveProdJson.txId,initialTx);
+    }
+    for (const status of ['REJETE','ANNULE','REMBOURSE','EXPIRE'] as const) {
+      txStore.transactions.set(liveProdJson.txId,{...initialTx,status});
+      assert.equal((await decision('reject',liveProdJson.txId)).status,409);
+      const verification=await decision('verify-session',liveProdJson.txId);
+      assert.equal(verification.status,200);
+      assert.equal(((await verification.json()) as {unchanged:boolean}).unchanged,true);
+      assert.deepEqual(txStore.transactions.get(liveProdJson.txId),{...initialTx,status});
+    }
+    txStore.transactions.set(liveProdJson.txId,initialTx);
+    assert.equal(hexzCalls,0);
+    assert.equal(txStore.liveOrders.length,0);
+
+    for(const targetPayloadJson of ['{"playerId":', '{"wrong":"demo"}', '', 'null']) {
+      txStore.transactions.set(liveProdJson.txId,{...initialTx,targetPayloadJson});
+      assert.equal((await decision('approve',liveProdJson.txId)).status,409);
+      assert.equal(hexzCalls,0);
+      assert.equal(txStore.liveOrders.length,0);
+    }
+    txStore.transactions.set(liveProdJson.txId,initialTx);
     const approveLiveRes = await fetch(`${baseUrl}/api/admin/stripe/approve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1520,8 +1818,208 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
     });
     assert.equal(doubleApproveRes.status, 409);
     assert.equal(hexzCalls, 1);
+
+    couponFixture=true;
+    const beforePromo=sessionCounter;
+    const accepted=await couponRequest({promoCode:'save',promoQuote:{discountMinor:100,netMinor:900},
+      idempotencyKey:'discount_test_01'});
+    assert.equal(accepted.status,201);
+    const discounted=await accepted.json() as {quote:{netProductAmount:number;discountAmount:number}};
+    assert.equal(discounted.quote.netProductAmount,9);
+    assert.equal(discounted.quote.discountAmount,1);
+    assert.equal(sessionCounter,beforePromo+1);
+    couponFixture=false;
+    failCreation=true;
+    const count=txStore.transactions.size;
+    for(const path of ['guest/checkout-session','checkout-session','product-checkout-session']){
+      const payload=path==='checkout-session'?{currency:'HTG',creditAmount:1489.9}:{
+        guestEmail:'demo@example.test',catalogItemId:'ff-520',quantity:1,saleCurrency:'USD',
+        targetPayload:{playerId:'777888999'},
+      };
+      const response=await fetch(baseUrl+'/api/stripe/'+path,{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({...payload,paymentMethodChoice:'card',idempotencyKey:'failure_case_01'}),
+      });
+      assert.equal(response.status,502,path);
+      assert.doesNotMatch(await response.text(),/private-fixture-detail/);
+      assert.equal(response.headers.get('set-cookie'),null);
+    }
+    assert.equal(txStore.transactions.size,count);
+    txStore.listStripeTransactionsAdmin=async()=>{throw Error('private-fixture-detail');};
+    txStore.saveAdminPaymentConfig=async()=>{throw Error('private-fixture-detail');};
+    for(const route of ['transactions','config']){
+      const response=await fetch(baseUrl+'/api/admin/stripe/'+route,route==='config'?{
+        method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(txStore.config),
+      }:{});
+      assert.equal(response.status,500,route);
+      assert.doesNotMatch(await response.text(),/private-fixture-detail/);
+    }
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
 
+
+test('admin discovery bounds pages and writes, deduplicates guests and rejects unrelated verification', async () => {
+  const store = new InMemoryStripeCheckoutStore();
+  const guest = (id: string, txId = id, intent = 'pi_' + id) => ({
+    id, livemode: false, amount_total: 1200, currency: 'usd', payment_intent: intent,
+    status: 'complete', payment_status: 'paid',
+    metadata: { etpFlow: 'guest_product', etpUid: 'guest', etpMode: 'test', etpTxId: txId },
+  });
+  type Session = ReturnType<typeof guest>;
+  const calls: Array<{ limit: number; starting_after?: string }> = [];
+  let pages: Array<Session[] | Error> = [];
+  let selected = guest('first');
+  let mode = 'test';
+  let authorized = false;
+  const app = express();
+  app.use(express.json());
+  app.use(createStripeApiRouter({
+    txStore: store,
+    getEnv: () => ({ stripeMode: mode, secretKey: 'sk_test_mock_123456' }),
+    requireVerifiedUser: (_req, res) => { res.sendStatus(403); },
+    requireVerifiedAdmin: (req: StripeAuthenticatedRequest, res, next) => {
+      if (!authorized) { res.sendStatus(403); return; }
+      req.adminToken = 'fixture';
+      next();
+    },
+    stripeClientFactory: () => ({ checkout: { sessions: {
+      list: async (args: typeof calls[number]) => {
+        calls.push(args);
+        const data = pages.shift();
+        if (!data || data instanceof Error) throw Error('Page unavailable');
+        return { data, has_more: true };
+      },
+      retrieve: async () => selected,
+    } } }) as unknown as Stripe,
+  }));
+  const server = http.createServer(app);
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const root = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/admin/stripe/';
+  const refresh = async (route = 'transactions') => {
+    calls.length = 0;
+    const response = await fetch(root + route);
+    assert.equal(response.status, 200);
+    return ((await response.json()) as { transactions: StripeTransaction[] }).transactions;
+  };
+  const verify = (body: Record<string, string>) => fetch(root + 'verify-session', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  try {
+    assert.equal((await fetch(root + 'transactions')).status, 403);
+    assert.equal(calls.length, 0);
+    authorized = true;
+    pages = [
+      [guest('first'), ...Array.from({length: 39}, (_, i) => ({ ...guest('foreign' + i), livemode: true }))],
+      [guest('first', 'different'), guest('second', 'first'), guest('third', 'third', 'pi_first'),
+        guest('bad', 'invalid/path'), guest('distinct')],
+      [guest('last')], [guest('outside')],
+    ];
+    const invalidQuantity = guest('fractional');
+    Object.assign(invalidQuantity.metadata, { etpQty: '1.5' });
+    const secondPage = pages[1];
+    assert.ok(Array.isArray(secondPage));
+    secondPage.unshift(invalidQuantity);
+    const imported = await refresh();
+    assert.deepEqual(calls.map(c => c.starting_after), [undefined, 'foreign38', 'distinct']);
+    assert.ok(calls.every(c => c.limit === 40));
+    assert.deepEqual(imported.map(tx => tx.id), ['first', 'distinct', 'last']);
+    assert.ok(imported.every(tx => tx.isGuest && tx.status === 'EN_ATTENTE_VERIF'));
+    const original = structuredClone(store.transactions.get('first'));
+    pages = [[guest('first'), guest('again', 'other', 'pi_first')], [guest('again')], [guest('outside')]];
+    await refresh('overview');
+    assert.equal(calls.length, 2);
+    assert.equal(store.transactions.size, 3);
+    pages = [[guest('partial')], Error('offline')];
+    assert.ok((await refresh()).some(tx => tx.id === 'partial'));
+    assert.equal(calls.length, 2);
+    pages = [[]];
+    await refresh();
+    assert.equal(calls.length, 1);
+    pages = [Array.from({length: 40}, (_, i) => guest('batch' + i)), [guest('outside')]];
+    await refresh();
+    assert.equal(calls.length, 1);
+    assert.equal(store.transactions.size, 44);
+    assert.equal(store.transactions.has('outside'), false);
+
+    assert.equal((await verify({txId: 'bad/path', sessionId: 'first'})).status, 400);
+    selected = guest('first', 'first', 'pi_different');
+    assert.equal((await verify({txId: 'first'})).status, 409);
+    selected = guest('unrelated', 'first');
+    assert.equal((await verify({txId: 'first', sessionId: selected.id})).status, 409);
+    assert.equal((await verify({sessionId: selected.id})).status, 409);
+    selected = { ...guest('wrongmode'), livemode: true };
+    assert.equal((await verify({sessionId: selected.id})).status, 409);
+    assert.equal(store.transactions.has('wrongmode'), false);
+    assert.deepEqual(store.transactions.get('first'), original);
+    selected = guest('not-saved');
+    store.upsertDiscoveredSessionAdmin = async () => false;
+    assert.equal((await verify({sessionId: selected.id})).status, 503);
+    assert.equal(store.transactions.has('not-saved'), false);
+    mode = 'live'; // Deliberate mismatch with the fixture key. No provider request.
+    for (const route of ['approve','reject']) {
+      const result=await fetch(root+route,{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({txId:'first'})});
+      assert.equal(result.status,503);
+      assert.deepEqual(store.transactions.get('first'),original);
+    }
+    assert.deepEqual(await refresh(), []);
+    assert.equal(calls.length, 0);
+    assert.equal(store.liveOrders.length, 0);
+    assert.equal(store.liveWalletCredits.length, 0);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
+test('checkout return proof expires server-side and is scoped to mode, key and session', async t => {
+  const {issueCheckoutReturn,readCheckoutReturn} = await import('../server/checkoutReturn.ts');
+  t.mock.timers.enable({apis:['Date'],now:1800000000000});
+  let cookie = '';
+  const res = {
+    set() {},
+    cookie(name:string,value:string) { cookie = name + '=' + value; },
+  } as unknown as Parameters<typeof issueCheckoutReturn>[0];
+  const session = 'cs_test_demo', ref = 'ETP-INV-DEMO';
+  issueCheckoutReturn(res,'fixture','test',session,ref,'guest_product');
+  const req = {headers:{cookie}} as Parameters<typeof readCheckoutReturn>[0];
+  assert.equal(readCheckoutReturn(req,'fixture','test',session,ref),'guest_product');
+  assert.equal(readCheckoutReturn(req,'different','test',session,ref),null);
+  assert.equal(readCheckoutReturn(req,'fixture','live',session,ref),null);
+  assert.equal(readCheckoutReturn(req,'fixture','test',session+'2',ref),null);
+  t.mock.timers.tick(3600000);
+  assert.equal(readCheckoutReturn(req,'fixture','test',session,ref),null);
+});
+
+test('checkout origin rejects malformed configuration and only accepts a matching local fallback', async () => {
+  let appUrl = 'MY_APP_URL';
+  const app = express();
+  app.use(createStripeApiRouter({
+    getEnv: () => ({appUrl}),
+    requireVerifiedAdmin: (_req,res) => { res.sendStatus(403); },
+    requireVerifiedUser: (_req,res) => { res.sendStatus(403); },
+    stripeClientFactory: () => { throw Error('Unexpected provider'); },
+  }));
+  const server = http.createServer(app);
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+  const submit = async (origin?: string) => (await fetch(base+'/stripe/guest/checkout-session', {
+    method: 'POST', headers: {'x-forwarded-host':'other.test', ...(origin ? {origin} : {})},
+  })).status;
+  try {
+    // A valid origin reaches the absent store. No checkout can be created.
+    assert.equal(await submit(base),503);
+    assert.equal(await submit(),403);
+    assert.equal(await submit('https://other.test'),403);
+    for (const invalid of ['invalid','http://store.test','https://user@store.test','https://store.test/?next=1']) {
+      appUrl = invalid;
+      assert.equal(await submit('https://store.test'),403);
+    }
+    appUrl = 'https://store.test/';
+    assert.equal(await submit('https://store.test'),503);
+    assert.equal(await submit('https://other.test'),403);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});

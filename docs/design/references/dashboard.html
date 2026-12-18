@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tableau de bord · E-TOPUP</title>
+<link rel="stylesheet" href="styles.css"></head>
+<body data-page="dashboard"><a href="#main" class="skip">Aller au contenu</a>
+<header class="top"><button class="btn icon" id="menu" type="button" aria-label="Afficher ou replier le menu" aria-controls="sidebar" aria-expanded="true"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-panel-left" aria-hidden="true" focusable="false"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M9 3v18"></path></svg></button><a class="brand" href="dashboard.html"><img src="../../../public/assets/aistudio/-topup_e251e601.png" alt="E-TOPUP"><span>Admin Center</span></a>
+<div class="top-actions"><span class="demo"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-flask-conical" aria-hidden="true" focusable="false"><path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"></path><path d="M6.453 15h11.094"></path><path d="M8.5 2h7"></path></svg>Données de démonstration</span><button id="theme" class="btn icon" type="button" aria-label="Basculer le thème" aria-pressed="false"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sun-moon" aria-hidden="true" focusable="false"><path d="M12 2v2"></path><path d="M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715"></path><path d="M16 12a4 4 0 0 0-4-4"></path><path d="m19 5-1.256 1.256"></path><path d="M20 12h2"></path></svg></button></div></header>
+<div class="layout" id="layout">
+<aside class="side" id="sidebar">
+<nav aria-label="Administration"><p class="nav-heading">Espace marchand</p>
+<ul>
+<li><a class="nav-item" href="dashboard.html" aria-current="page"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-layout-dashboard" aria-hidden="true" focusable="false"><rect width="7" height="9" x="3" y="3" rx="1"></rect><rect width="7" height="5" x="14" y="3" rx="1"></rect><rect width="7" height="9" x="14" y="12" rx="1"></rect><rect width="7" height="5" x="3" y="16" rx="1"></rect></svg>Tableau de bord</a></li>
+<li><span class="nav-item" aria-disabled="true"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-shopping-bag" aria-hidden="true" focusable="false"><path d="M16 10a4 4 0 0 1-8 0"></path><path d="M3.103 6.034h17.794"></path><path d="M3.4 5.467a2 2 0 0 0-.4 1.2V20a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6.667a2 2 0 0 0-.4-1.2l-2-2.667A2 2 0 0 0 17 2H7a2 2 0 0 0-1.6.8z"></path></svg>Commandes<span class="soon">Prévu</span></span></li>
+<li><span class="nav-item" aria-disabled="true"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-package" aria-hidden="true" focusable="false"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"></path><path d="M12 22V12"></path><polyline points="3.29 7 12 12 20.71 7"></polyline><path d="m7.5 4.27 9 5.15"></path></svg>Catalogue<span class="soon">Prévu</span></span></li>
+<li><span class="nav-item" aria-disabled="true"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-users" aria-hidden="true" focusable="false"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><path d="M16 3.128a4 4 0 0 1 0 7.744"></path><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><circle cx="9" cy="7" r="4"></circle></svg>Clients<span class="soon">Prévu</span></span></li>
+<li><a class="nav-item" href="ewallet.html" ><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-wallet" aria-hidden="true" focusable="false"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"></path><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"></path></svg>e-Wallet</a></li>
+<li><span class="nav-item" aria-disabled="true"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-landmark" aria-hidden="true" focusable="false"><path d="M10 18v-7"></path><path d="M11.12 2.198a2 2 0 0 1 1.76.006l7.866 3.847c.476.233.31.949-.22.949H3.474c-.53 0-.695-.716-.22-.949z"></path><path d="M14 18v-7"></path><path d="M18 18v-7"></path><path d="M3 22h18"></path><path d="M6 18v-7"></path></svg>Finances<span class="soon">Prévu</span></span></li>
+<li><span class="nav-item" aria-disabled="true"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-truck" aria-hidden="true" focusable="false"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"></path><path d="M15 18H9"></path><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"></path><circle cx="17" cy="18" r="2"></circle><circle cx="7" cy="18" r="2"></circle></svg>Fournisseurs<span class="soon">Prévu</span></span></li>
+<li><span class="nav-item" aria-disabled="true"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-megaphone" aria-hidden="true" focusable="false"><path d="M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"></path><path d="M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14"></path><path d="M8 6v8"></path></svg>Marketing<span class="soon">Prévu</span></span></li>
+<li><span class="nav-item" aria-disabled="true"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-store" aria-hidden="true" focusable="false"><path d="M15 21v-5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5"></path><path d="M17.774 10.31a1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.451 0 1.12 1.12 0 0 0-1.548 0 2.5 2.5 0 0 1-3.452 0 1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.77-3.248l2.889-4.184A2 2 0 0 1 7 2h10a2 2 0 0 1 1.653.873l2.895 4.192a2.5 2.5 0 0 1-3.774 3.244"></path><path d="M4 10.95V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8.05"></path></svg>Boutique<span class="soon">Prévu</span></span></li>
+<li><span class="nav-item" aria-disabled="true"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-palette" aria-hidden="true" focusable="false"><path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"></path><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle></svg>Apparence<span class="soon">Prévu</span></span></li>
+<li><span class="nav-item" aria-disabled="true"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-puzzle" aria-hidden="true" focusable="false"><path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"></path></svg>Extensions<span class="soon">Prévu</span></span></li>
+<li><span class="nav-item" aria-disabled="true"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-user-round-cog" aria-hidden="true" focusable="false"><path d="m14.305 19.53.923-.382"></path><path d="m15.228 16.852-.923-.383"></path><path d="m16.852 15.228-.383-.923"></path><path d="m16.852 20.772-.383.924"></path><path d="m19.148 15.228.383-.923"></path><path d="m19.53 21.696-.382-.924"></path><path d="M2 21a8 8 0 0 1 10.434-7.62"></path><path d="m20.772 16.852.924-.383"></path><path d="m20.772 19.148.924.383"></path><circle cx="10" cy="8" r="5"></circle><circle cx="18" cy="18" r="3"></circle></svg>Utilisateurs<span class="soon">Prévu</span></span></li>
+<li><span class="nav-item" aria-disabled="true"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-wrench" aria-hidden="true" focusable="false"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z"></path></svg>Outils<span class="soon">Prévu</span></span></li>
+<li><span class="nav-item" aria-disabled="true"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-settings" aria-hidden="true" focusable="false"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"></path><circle cx="12" cy="12" r="3"></circle></svg>Paramètres<span class="soon">Prévu</span></span></li></ul></nav></aside>
+<main id="main" tabindex="-1"><p class="crumb">Administration</p>
+<div class="title-row">
+<div><h1>Tableau de bord</h1><p class="subtext">Suivez l’activité commerciale par devise, marché et période.</p></div><a href="ewallet.html" class="btn primary"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-wallet" aria-hidden="true" focusable="false"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"></path><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"></path></svg>Ouvrir e-Wallet</a></div>
+<form aria-label="Filtres" class="filters" id="filters">
+<label>Période<select name="period"><option value="30">30 jours</option><option value="7">7 jours</option><option value="90">90 jours</option></select></label>
+<label>Devise<select name="currency"><option value="DOP">DOP</option><option value="HTG">HTG</option><option value="USD">USD</option></select></label>
+<label>Marché<select name="market"><option value="">Tous les marchés</option><option value="République dominicaine">Rép. dominicaine</option><option value="Haïti">Haïti</option></select></label>
+<label>Produit<select name="product"><option value="">Tous les produits</option><option value="Free Fire">Free Fire</option><option value="PlayStation">PlayStation</option><option value="Mobile Legends">Mobile Legends</option></select></label>
+<label>Fournisseur<select name="supplier"><option value="">Tous les fournisseurs</option><option value="Fournisseur A">Fournisseur A</option><option value="Fournisseur B">Fournisseur B</option></select></label><button class="btn" type="reset"><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-rotate-ccw" aria-hidden="true" focusable="false"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg>Réinitialiser</button></form><p id="filter-status" class="note" role="status"></p><h2 class="section-title">Indicateurs commerciaux</h2><dl class="metrics">
+<div class="metric"><dt class="metric-head">Chiffre d’affaires<span class="metric-icon"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-dollar-sign" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"></circle><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"></path><path d="M12 18V6"></path></svg></span></dt><dd id="revenue">—</dd><dd class="note metric-note">Commandes terminées</dd></div>
+<div class="metric"><dt class="metric-head">Bénéfice net<span class="metric-icon"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-trending-up" aria-hidden="true" focusable="false"><path d="M16 7h6v6"></path><path d="m22 7-8.5 8.5-5-5L2 17"></path></svg></span></dt><dd id="profit">—</dd><dd class="note metric-note">Ventes moins coûts complets de l’exemple</dd></div>
+<div class="metric"><dt class="metric-head">Nombre de commandes<span class="metric-icon"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-shopping-bag" aria-hidden="true" focusable="false"><path d="M16 10a4 4 0 0 1-8 0"></path><path d="M3.103 6.034h17.794"></path><path d="M3.4 5.467a2 2 0 0 0-.4 1.2V20a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6.667a2 2 0 0 0-.4-1.2l-2-2.667A2 2 0 0 0 17 2H7a2 2 0 0 0-1.6.8z"></path></svg></span></dt><dd id="orders">—</dd><dd class="note metric-note">Tous statuts dans la sélection</dd></div>
+<div class="metric"><dt class="metric-head">Clients actifs<span class="metric-icon"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-users" aria-hidden="true" focusable="false"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><path d="M16 3.128a4 4 0 0 1 0 7.744"></path><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><circle cx="9" cy="7" r="4"></circle></svg></span></dt><dd id="customers">—</dd><dd class="note metric-note">Clients distincts ayant commandé</dd></div>
+<div class="metric"><dt class="metric-head">Soldes des portefeuilles clients<span class="metric-icon"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-wallet" aria-hidden="true" focusable="false"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"></path><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"></path></svg></span></dt><dd id="client-wallets">—</dd><dd class="note metric-note">Instantané par devise</dd></div>
+<div class="metric"><dt class="metric-head">Soldes des fournisseurs<span class="metric-icon"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-truck" aria-hidden="true" focusable="false"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"></path><path d="M15 18H9"></path><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"></path><circle cx="17" cy="18" r="2"></circle><circle cx="7" cy="18" r="2"></circle></svg></span></dt><dd id="supplier-wallets">—</dd><dd class="note metric-note">Instantané séparé par devise</dd></div></dl>
+<div class="grid">
+<section class="panel" id="sales" aria-labelledby="sales-title">
+<div class="panel-head">
+<div><h2 id="sales-title">Évolution des ventes</h2></div></div><figure>
+<ul class="bars" id="sales-bars"></ul><figcaption id="sales-caption" class="note"></figcaption></figure></section>
+<section class="panel" id="markets" aria-labelledby="markets-title">
+<div class="panel-head">
+<div><h2 id="markets-title">Ventes par marché</h2></div></div>
+<ul class="breakdown" id="market-data"></ul></section>
+<section class="panel" id="statuses" aria-labelledby="statuses-title">
+<div class="panel-head">
+<div><h2 id="statuses-title">Commandes par statut</h2></div></div>
+<ul class="breakdown" id="status-data"></ul></section>
+<section class="panel" id="products" aria-labelledby="products-title">
+<div class="panel-head">
+<div><h2 id="products-title">Produits les plus vendus</h2></div></div>
+<ul class="breakdown" id="product-data"></ul></section>
+<section class="panel" id="transactions" aria-labelledby="transactions-title">
+<div class="panel-head">
+<div><h2 id="transactions-title">Transactions récentes</h2></div></div>
+<label for="search">Rechercher une référence</label><input id="search" type="search" placeholder="Ex. DEM-">
+<div class="table-wrap" tabindex="0" role="region" aria-label="Tableau des transactions"><table><thead><tr><th scope="col">Référence</th><th scope="col">Date</th><th scope="col">Opération</th><th scope="col">Statut</th><th scope="col" class="num">Montant</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="pagination" aria-label="Pagination"><button class="btn" type="button" id="prev">Précédent</button><span id="page" role="status"></span><button class="btn" type="button" id="next">Suivant</button></div></section>
+<section class="panel" id="quick" aria-labelledby="quick-title">
+<div class="panel-head">
+<div><h2 id="quick-title">Actions rapides</h2></div></div><a class="action" href="ewallet.html"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-wallet" aria-hidden="true" focusable="false"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"></path><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"></path></svg>Ouvrir e-Wallet<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right" aria-hidden="true" focusable="false"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></a><a class="action" href="#transactions"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-list" aria-hidden="true" focusable="false"><path d="M3 5h.01"></path><path d="M3 12h.01"></path><path d="M3 19h.01"></path><path d="M8 5h13"></path><path d="M8 12h13"></path><path d="M8 19h13"></path></svg>Voir les transactions<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right" aria-hidden="true" focusable="false"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></a><button class="btn" type="button" id="samples">Voir les états de composants</button></section></div>
+<footer>Prototype E-TOPUP v1.0 · Référence proposée à la validation visuelle du propriétaire.</footer></main></div><dialog id="dialog" aria-labelledby="detail-title">
+<form method="dialog">
+<div class="details-header"><h2 id="detail-title"></h2><button autofocus class="btn icon" aria-label="Fermer"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x" aria-hidden="true" focusable="false"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button></div></form>
+<div id="detail-content"></div></dialog>
+<script>
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const mode = document.body.dataset.page;
+  const form = $('filters');
+  const desktop = matchMedia('(min-width:901px)');
+  const systemDark = matchMedia('(prefers-color-scheme: dark)');
+  const urlTheme = new URLSearchParams(location.search).get('theme');
+  let theme = systemDark.matches ? 'dark' : 'light';
+  try { theme = localStorage.getItem('etopup-design-preview-theme') || theme; } catch {}
+  if (urlTheme === 'dark' || urlTheme === 'light') theme = urlTheme;
+  const setTheme = (next) => {
+    document.documentElement.dataset.theme = next;
+    $('theme').setAttribute('aria-pressed', String(next === 'dark'));
+  };
+  setTheme(theme);
+  $('theme').addEventListener('click', () => {
+    theme = theme === 'dark' ? 'light' : 'dark';
+    setTheme(theme);
+    try { localStorage.setItem('etopup-design-preview-theme', theme); } catch {}
+  });
+  const setMenu = (open) => {
+    $('sidebar').dataset.open = String(open);
+    $('layout').dataset.collapsed = String(!open);
+    $('menu').setAttribute('aria-expanded', String(open));
+  };
+  setMenu(desktop.matches);
+  desktop.addEventListener('change', (event) => setMenu(event.matches));
+  $('menu').addEventListener('click', () => setMenu($('menu').getAttribute('aria-expanded') !== 'true'));
+  $('sidebar').addEventListener('click', (event) => {
+    if (!desktop.matches && event.target.closest('a[href^="#"]')) setMenu(false);
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !desktop.matches && $('sidebar').dataset.open === 'true' && !$('dialog').open) {
+      setMenu(false);
+      $('menu').focus();
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      $('search').focus();
+    }
+  });
+  const completed = 'Terminée';
+  const pending = 'En attente';
+  const cancelled = 'Annulée';
+  const ra = 'République dominicaine';
+  const ht = 'Haïti';
+  const p = ['Free Fire', 'PlayStation', 'Mobile Legends'];
+  const a = 'Fournisseur A';
+  const b = 'Fournisseur B';
+  // Periods are relative to 30 Nov 2026. Amounts and costs are integer minor units.
+  const orders = [
+    [120,29,'DOP',ra,p[0],a,completed,420000,330000,'A'],
+    [119,26,'DOP',ra,p[1],b,completed,720000,610000,'B'],
+    [118,23,'DOP',ht,p[2],a,pending,380000,0,'C'],
+    [117,22,'DOP',ra,p[0],a,completed,610000,500000,'A'],
+    [116,19,'DOP',ht,p[2],a,completed,510000,390000,'D'],
+    [115,16,'DOP',ra,p[1],b,completed,390000,310000,'C'],
+    [114,12,'DOP',ra,p[0],a,completed,560000,440000,'D'],
+    [113,9,'DOP',ht,p[1],b,cancelled,300000,0,'E'],
+    [112,7,'DOP',ra,p[2],a,completed,270000,219000,'E'],
+    [111,3,'DOP',ra,p[1],b,completed,210000,181000,'B'],
+    [110,25,'HTG',ht,p[0],a,completed,1200000,1000000,'A'],
+    [109,18,'HTG',ht,p[1],b,pending,880000,0,'B'],
+    [108,24,'USD',ra,p[1],b,completed,2300,1800,'C'],
+    [107,15,'USD',ht,p[2],a,completed,1799,1299,'E'],
+  ].map(([ref,day,currency,market,product,supplier,status,amount,cost,client]) => ({
+    ref:'DEM-'+ref, day, currency, market, product, supplier, status, amount, cost, client,
+    date:'2026-11-'+String(day).padStart(2,'0'), operation:product,
+  }));
+  const wallets = {
+    DOP:{clients:[750000,482000,230000],suppliers:[320000,180000]},
+    HTG:{clients:[1120000,620000,290000],suppliers:null},
+    USD:{clients:[6400,800,0],suppliers:[2300,0]},
+  };
+  const movements = [
+    [208,29,'DOP','Dépôt',completed,250000], [207,27,'DOP','Achat',completed,420000],
+    [206,26,'DOP','Dépôt',pending,80000], [205,23,'DOP','Dépôt',cancelled,30000],
+    [204,20,'DOP','Dépôt',completed,120000], [203,17,'DOP','Achat',completed,510000],
+    [202,24,'HTG','Dépôt',completed,850000], [201,21,'USD','Dépôt',completed,3400],
+  ].map(([ref,day,currency,operation,status,amount]) => ({
+    ref:'DEM-'+ref, currency, operation, status, amount, date:'2026-11-'+String(day).padStart(2,'0')
+  }));
+  const money = (value, currency) => value === null ? 'Indisponible' :
+    new Intl.NumberFormat('fr-FR',{style:'currency',currency,currencyDisplay:'code'}).format(value/100);
+  const dateLabel = (date) => new Intl.DateTimeFormat('fr-FR',{day:'2-digit',month:'short',timeZone:'UTC'}).format(new Date(date));
+  const sum = (values) => values.reduce((total,value)=>total+value,0);
+  const list = (id, items) => {
+    $(id).innerHTML = items.length ? items.map(([label,value])=>'<li><span>'+label+'</span><strong>'+value+'</strong></li>').join('') :
+      '<li class="empty">Aucune donnée pour ces filtres.</li>';
+  };
+  const put = (id, value) => { $(id).textContent=value; };
+  let tableData = [];
+  let page = 0;
+  const size = 4;
+  function renderTable() {
+    const q = $('search').value.trim().toLowerCase();
+    const rows = tableData.filter((row)=>[row.ref,row.operation,row.status].some((label)=>label.toLowerCase().includes(q)));
+    const pages = Math.max(1,Math.ceil(rows.length/size));
+    page = Math.min(page,pages-1);
+    $('rows').innerHTML = rows.slice(page*size,(page+1)*size).map((row)=>
+      '<tr><th scope="row"><button class="btn" type="button" data-ref="'+row.ref+'">'+row.ref+'</button></th><td>'+
+      dateLabel(row.date)+'</td><td>'+row.operation+'</td><td><span class="badge '+
+      (row.status===completed?'ok':row.status===cancelled?'bad':'pending')+'">'+row.status+
+      '</span></td><td class="num">'+money(row.amount,row.currency)+'</td></tr>'
+    ).join('') || '<tr><td colspan="5"><p class="empty">Aucune transaction trouvée.</p></td></tr>';
+    $('page').textContent='Page '+(page+1)+' / '+pages+' · '+rows.length+' résultat(s)';
+    $('prev').disabled=page===0;
+    $('next').disabled=page>=pages-1;
+  }
+  function render() {
+    const values=new FormData(form);
+    const currency=values.get('currency');
+    const ledger=wallets[currency];
+    put('client-wallets',money(sum(ledger.clients),currency));
+    put('supplier-wallets',money(ledger.suppliers===null?null:sum(ledger.suppliers),currency));
+    if(mode==='dashboard') {
+      const selected=orders.filter((row)=>row.currency===currency && 30-row.day < Number(values.get('period')) &&
+        ['market','product','supplier'].every((key)=>!values.get(key)||row[key]===values.get(key)));
+      const paid=selected.filter(({status})=>status===completed);
+      put('revenue',money(sum(paid.map(({amount})=>amount)),currency));
+      put('profit',money(sum(paid.map(({amount,cost})=>amount-cost)),currency));
+      put('orders',selected.length);
+      put('customers',new Set(selected.map(({client})=>client)).size);
+      const bins=Array.from({length:6},(_,i)=>sum(paid.filter(({day})=>Math.floor((day-1)/5)===i).map(({amount})=>amount)));
+      const max=Math.max(...bins,1);
+      $('sales-bars').innerHTML=bins.map((value,i)=>'<li class="bar-slot" title="'+money(value,currency)+'"><span class="bar" style="--size:'+Math.round(value/max*100)+'%" aria-hidden="true"></span><span>'+String(i*5+1).padStart(2,'0')+'–'+String((i+1)*5).padStart(2,'0')+'</span></li>').join('');
+      put('sales-caption','Novembre 2026, par tranche de cinq jours · '+bins.map((value)=>money(value,currency)).join(' / '));
+      list('market-data',[ra,ht].map((market)=>[market,money(sum(paid.filter((row)=>row.market===market).map(({amount})=>amount)),currency)]));
+      list('status-data',[completed,pending,cancelled].map((status)=>[status,selected.filter((row)=>row.status===status).length]));
+      list('product-data',p.map((product)=>[product,paid.filter((row)=>row.product===product).length]).filter(([,count])=>count>0).sort((x,y)=>y[1]-x[1]));
+      tableData=selected;
+      put('filter-status',selected.length+' commande(s) dans la sélection · '+currency+' · Les soldes suivent uniquement le filtre de devise.');
+    } else {
+      put('cards','54 cartes');
+      list('wallet-balances',ledger.clients.map((balance,i)=>['Compte démo '+(i+1),money(balance,currency)]));
+      list('wallet-suppliers',ledger.suppliers===null ? [['Donnée fournisseur','Indisponible']] :
+        ledger.suppliers.map((balance,i)=>['Fournisseur '+['A','B'][i],money(balance,currency)]));
+      tableData=movements.filter((row)=>row.currency===currency);
+      list('wallet-deposits',[completed,pending,cancelled].map((status)=>[status,tableData.filter((row)=>row.operation==='Dépôt'&&row.status===status).length]));
+      put('filter-status','Devise '+currency+' · Le stock de cartes reste exprimé en unités.');
+    }
+    renderTable();
+  }
+  form.addEventListener('change', () => { page=0; render(); });
+  form.addEventListener('reset', () => { page=0; requestAnimationFrame(render); });
+  $('search').addEventListener('input', () => { page=0; renderTable(); });
+  $('prev').addEventListener('click', () => { page--; renderTable(); });
+  $('next').addEventListener('click', () => { page++; renderTable(); });
+  $('rows').addEventListener('click',(event)=>{
+    const trigger=event.target.closest('button[data-ref]');
+    if(!trigger)return;
+    const record=tableData.find(({ref})=>ref===trigger.dataset.ref);
+    put('detail-title',record.ref);
+    put('detail-content',record.operation+' · '+record.status+' · '+money(record.amount,record.currency)+' · '+dateLabel(record.date)+'. Données de démonstration.');
+    $('dialog').showModal();
+  });
+  $('samples')?.addEventListener('click',()=>{
+    put('detail-title','États de composants');
+    $('detail-content').innerHTML='<div class="samples"><div role="status">Chargement… <div class="skeleton" aria-hidden="true"></div></div><p class="empty">Aucun résultat.</p><p class="badge bad" role="alert">Lecture indisponible. Réessayez plus tard.</p><p class="notice">Exemple de notification de confirmation.</p></div>';
+    $('dialog').showModal();
+  });
+  render();
+})();
+
+
+</script>
+</body></html>

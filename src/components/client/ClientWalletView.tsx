@@ -45,6 +45,7 @@ import {
   ledgerEntriesToCsv,
   WALLET_CURRENCIES,
 } from '../../utils/clientMath';
+import { createCheckoutAttempt } from '../../utils/checkoutSecurity';
 import { computeStripeTopupQuote, STRIPE_GATEWAY_METHOD_ID } from '../../utils/stripeTopup';
 import { t } from '../../utils/i18n';
 import { EWalletView } from '../EWalletView';
@@ -117,6 +118,9 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
   const [stripeCurrency, setStripeCurrency] = useState<WalletCurrency>(activeCurrency);
   const [stripeMethodChoice, setStripeMethodChoice] = useState<StripeCheckoutMethodChoice>('card');
   const [stripeAmountInput, setStripeAmountInput] = useState<string>('20');
+  const [stripeAttempt] = useState(createCheckoutAttempt);
+  const stripeLock = React.useRef(false);
+  useEffect(() => { stripeAttempt.clear(); }, [user?.uid, stripeAttempt]);
   const [stripeSubmitting, setStripeSubmitting] = useState(false);
   const [stripeError, setStripeError] = useState<string | null>(null);
   const [stripeCheckoutUrl, setStripeCheckoutUrl] = useState<string | null>(null);
@@ -218,6 +222,8 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
   const [paymentRef, setPaymentRef] = useState('');
   const [senderName, setSenderName] = useState('');
   const [note, setNote] = useState('');
+  const [depositAttempt] = useState(createCheckoutAttempt);
+  const depositLock = React.useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [depositMsg, setDepositMsg] = useState<string | null>(null);
   const [depositErr, setDepositErr] = useState<string | null>(null);
@@ -281,6 +287,7 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
 
   const handleStartStripeCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (stripeLock.current) return;
     setStripeError(null);
     setStripeCheckoutUrl(null);
     if (!user) {
@@ -300,14 +307,17 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
       return;
     }
 
+    stripeLock.current = true;
     setStripeSubmitting(true);
     try {
-      const idempotencyKey = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-      const res = await createStripeCheckoutSession(user, {
+      const request = {
         currency: stripeCurrency,
         creditAmount: stripeQuoteResult.quote.requestedCreditAmount,
         paymentMethodChoice: stripeQuoteResult.quote.paymentMethodChoice,
-        idempotencyKey,
+      };
+      const res = await createStripeCheckoutSession(user, {
+        ...request,
+        idempotencyKey: stripeAttempt.keyFor(user.uid, request),
         clientName: profile?.displayName || user.displayName || undefined,
       });
       if (!res.url) {
@@ -315,15 +325,18 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
       }
       setStripeCheckoutUrl(res.url);
       window.location.assign(res.url);
+      stripeAttempt.clear();
     } catch (err) {
       setStripeError(err instanceof Error ? err.message : t(lang, 'stripeUnavailableFallback'));
     } finally {
+      stripeLock.current = false;
       setStripeSubmitting(false);
     }
   };
 
   const handleSubmitDeposit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (depositLock.current) return;
     setDepositMsg(null);
     setDepositErr(null);
 
@@ -375,9 +388,10 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
       return;
     }
 
+    depositLock.current = true;
     setSubmitting(true);
     try {
-      await submitDepositRequest({
+      const request = {
         uid: user.uid,
         clientEmail: user.email || profile?.email || '',
         clientName: profile?.displayName || user.displayName || 'Client E-TOPUP',
@@ -388,7 +402,14 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
         paymentRef: paymentRef.trim(),
         senderName: resolvedSender,
         note: note.trim(),
+      };
+      // Exclude display metadata and refresh timestamps from the pending attempt.
+      const idempotencyKey = depositAttempt.keyFor(user.uid, {
+        methodId: selectedMethod.id, currency: selectedMethod.currency,
+        ...breakdown, paymentRef: request.paymentRef, senderName: resolvedSender, note: request.note,
       });
+      await submitDepositRequest({ ...request, idempotencyKey });
+      depositAttempt.clear();
       setGrossAmountInput('');
       setPaymentRef('');
       setNote('');
@@ -396,6 +417,7 @@ export const ClientWalletView: React.FC<ClientWalletViewProps> = ({
     } catch (err) {
       setDepositErr(err instanceof Error ? err.message : 'Erreur lors de la soumission.');
     } finally {
+      depositLock.current = false;
       setSubmitting(false);
     }
   };

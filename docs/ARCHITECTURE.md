@@ -1,0 +1,2 @@
+# Architecture
+Validé : Admin Center niveau 3, option A, route /admin et infrastructure centrale partagée, séparation future possible. Stack historique React, TypeScript, Vite, Tailwind, Express, Firebase Auth et Firestore, Gemini OCR. Préserver catalogue, commandes manuelles, scanner, historique, reçus PNG/partage et stock cartes cadeaux. Cible proposée : backend de confiance pour paiements, ledger, commandes fournisseur, rôles et permissions. Budget infrastructure cible 5–15 USD/mois, gestion managed, coûts prévisibles. Vérifier l'état réel du code avant chaque mission.

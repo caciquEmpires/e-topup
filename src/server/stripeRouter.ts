@@ -1,7 +1,10 @@
+import { checkoutPromoCode } from '../utils/checkoutPromo.ts';
+import { checkoutTarget, matchesCheckoutEvidence, validStoredTarget } from './checkoutEvidence.ts';
+import { resumeCheckout } from './checkoutReplay.ts';
+import { issueCheckoutReturn, readCheckoutReturn } from './checkoutReturn.ts';
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import Stripe from 'stripe';
 import type {
-  PublicCatalogItem,
   StripeAdminOverview,
   StripeAdminTxStatus,
   StripeCheckoutMethodChoice,
@@ -31,7 +34,7 @@ import {
   validateAdminStripeConfigUpdate,
   validateStripeRuntimeMode,
 } from '../utils/stripeTopup.ts';
-import type { StripeCheckoutStore } from './stripeRestStore.ts';
+import { StripeRuleLimit, StripeWriteConflict, type StripeCheckoutStore } from './stripeRestStore.ts';
 import {
   isFirestorePermissionError,
   type StripeWalletStore,
@@ -98,60 +101,31 @@ function readEnvDefault(): StripeEnvConfig {
   };
 }
 
-function resolvePublicBaseUrl(req: Request, configuredAppUrl?: string): string {
-  const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
-  if (originHeader && /^https?:\/\//i.test(originHeader)) {
-    return originHeader.replace(/\/+$/, '');
+// Cookies for the return check belong to the checkout origin. Never take a
+// redirect destination from Origin, Referer or X-Forwarded-Host.
+function checkoutOrigin(req: Request, configuredAppUrl?: string): string | null {
+  const configured = configuredAppUrl?.trim();
+  const pinned = configured && configured !== 'MY_APP_URL';
+  const host = req.get('host');
+  const origin = req.get('origin');
+  if (!pinned && (!host || !origin || /[\\/?#@\s]/.test(host))) return null;
+  try {
+    const scheme = req.secure || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
+    const target = new URL(pinned ? configured : `${scheme}://${host}`);
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname);
+    if ((target.protocol !== 'https:' && !(local && target.protocol === 'http:')) ||
+        target.username || target.password || target.pathname !== '/' || target.search || target.hash ||
+        (origin !== undefined && origin !== target.origin)) return null;
+    return target.origin;
+  } catch {
+    return null;
   }
-  const cleanConfigured = (configuredAppUrl || '').trim();
-  if (
-    cleanConfigured &&
-    cleanConfigured !== 'MY_APP_URL' &&
-    /^https?:\/\//i.test(cleanConfigured)
-  ) {
-    return cleanConfigured.replace(/\/+$/, '');
-  }
-  const host = typeof req.get('host') === 'string' ? req.get('host') : '';
-  const proto =
-    req.protocol === 'https' || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
-  if (host) {
-    return `${proto}://${host}`;
-  }
-  return 'http://localhost:3000';
 }
 
 function sanitizePaymentMethodChoice(raw: unknown): StripeCheckoutMethodChoice {
   return raw === 'crypto' ? 'crypto' : 'card';
 }
 
-function sanitizeTargetPayloadInput(
-  raw: unknown,
-  item: PublicCatalogItem
-): { targetPayload?: Record<string, string>; targetPayloadJson: string } {
-  let cleanObj: Record<string, string> | undefined;
-  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-    const clean: Record<string, string> = {};
-    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-      if (typeof v === 'string' && v.trim()) {
-        clean[k.trim().slice(0, 48)] = v.trim().slice(0, 160);
-      }
-    }
-    if (Object.keys(clean).length > 0) {
-      cleanObj = clean;
-    }
-  }
-  if (item.requiresTarget && (!cleanObj || Object.keys(cleanObj).length === 0)) {
-    throw new StripeTopupValidationError(
-      'Veuillez renseigner les informations du compte ou joueur cible pour ce produit.',
-      400,
-      'missing_target_payload'
-    );
-  }
-  return {
-    targetPayload: cleanObj,
-    targetPayloadJson: cleanObj ? JSON.stringify(cleanObj).slice(0, 480) : '',
-  };
-}
 
 function isStripeUnsupportedCryptoError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
@@ -237,8 +211,17 @@ function reconstructTxFromStripeSession(
     return null;
   }
 
+  if (meta.etpTarget && meta.etpTarget.length > 500) return null;
   const flow = rawFlow as StripeTransactionFlow;
-  const txId = (meta.etpTxId || session.client_reference_id || `stses-${session.id}`).slice(0, 120);
+  const quantity = meta.etpQty === undefined ? undefined : Number(meta.etpQty);
+  if (quantity !== undefined && (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 500)) {
+    return null;
+  }
+  const txId = meta.etpTxId || session.client_reference_id || `stses-${session.id}`;
+  // Do not let storage normalization merge unrelated transaction identifiers.
+  if (!/^[a-zA-Z0-9_-]{1,120}$/.test(txId) || !session.id ||
+      typeof session.livemode !== 'boolean' ||
+      (meta.etpMode && meta.etpMode !== (session.livemode ? 'live' : 'test'))) return null;
   const internalRef = (meta.etpRef || buildInternalStripeRef(flow, txId)).slice(0, 64);
   const cur: WalletCurrency = WALLET_CURRENCIES.includes(meta.etpCur as WalletCurrency)
     ? (meta.etpCur as WalletCurrency)
@@ -290,11 +273,11 @@ function reconstructTxFromStripeSession(
       ...(meta.etpProdName ? { productName: meta.etpProdName.slice(0, 140) } : {}),
       ...(meta.etpRegion ? { region: meta.etpRegion.slice(0, 80) } : {}),
       ...(meta.etpHexzId ? { hexzProductId: meta.etpHexzId.slice(0, 128) } : {}),
-      ...(meta.etpQty ? { quantity: Math.max(1, Math.trunc(Number(meta.etpQty) || 1)) } : {}),
+      ...(quantity !== undefined ? { quantity } : {}),
       ...(meta.etpUnitP ? { unitPrice: Math.max(0, Number(meta.etpUnitP) || 0) } : {}),
       ...(meta.etpPromo ? { promoCode: meta.etpPromo.slice(0, 40) } : {}),
       ...(meta.etpDisc ? { discountAmount: Math.max(0, Number(meta.etpDisc) || 0) } : {}),
-      ...(meta.etpTarget ? { targetPayloadJson: meta.etpTarget.slice(0, 500) } : {}),
+      ...(meta.etpTarget ? { targetPayloadJson: meta.etpTarget } : {}),
       ...(meta.etpGiftMsg ? { giftMessage: meta.etpGiftMsg.slice(0, 140) } : {}),
       requestedCurrency: cur,
       requestedAmount: reqAmt,
@@ -511,8 +494,6 @@ export function createStripeWebhookHandler(deps: {
       return;
     }
 
-    console.info(`[stripe-webhook] received event=${event.id} type=${event.type}`);
-
     try {
       const enriched = await enrichWebhookEventData(secretKey ? stripeClient : null, event);
 
@@ -547,11 +528,31 @@ export function createStripeWebhookHandler(deps: {
         });
         return;
       }
-      console.error(`[stripe-webhook] processing failed for event=${event.id}:`, err);
+      console.error('[stripe-webhook] processing failed');
       res.status(500).json({ error: 'Erreur interne lors du traitement du webhook Stripe.' });
     }
   };
 }
+
+// Provider and storage exceptions can include private identifiers. Use a
+// fixed response for unexpected failures, including the legacy deposit record.
+const checkoutFailure = 'Impossible d’initialiser le paiement Stripe. Vérifiez son état avant de réessayer.';
+
+function respondToWriteRefusal(err: unknown, res: Response): boolean {
+  if (err instanceof StripeWriteConflict) {
+    res.status(409).json({error: err.message});
+    return true;
+  }
+  if (err instanceof StripeRuleLimit) {
+    res.status(422).json({code: 'FIRESTORE_RULE_LIMIT', error: err.message});
+    return true;
+  }
+  return false;
+}
+
+const finalStripeStatuses = new Set<StripeAdminTxStatus>([
+  'APPROUVE', 'REJETE', 'REMBOURSE', 'ANNULE', 'EXPIRE',
+]);
 
 export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
   const router = express.Router();
@@ -559,6 +560,16 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
   const getEnv = deps.getEnv ?? readEnvDefault;
   const checkoutRateLimiter = createRateLimiter({ windowMs: 60_000, max: 10 });
   const guestRateLimiter = createRateLimiter({ windowMs: 60_000, max: 8 });
+
+  const bindCheckoutOrigin: RequestHandler = (req, res, next) => {
+    const base = checkoutOrigin(req, getEnv().appUrl);
+    if (!base) {
+      res.status(403).json({ error: 'Origine de paiement non autorisée.' });
+      return;
+    }
+    res.locals.checkoutOrigin = base;
+    next();
+  };
 
   async function buildPublicStatus(adminToken?: string): Promise<{
     status: StripePublicStatus;
@@ -688,6 +699,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
   router.post(
     '/stripe/checkout-session',
     deps.requireVerifiedUser,
+    bindCheckoutOrigin,
     async (req: StripeAuthenticatedRequest, res: Response) => {
       const uid = req.userUid || '';
       const email = req.userEmail || '';
@@ -776,30 +788,8 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
               ? body.clientName.trim().slice(0, 120)
               : req.userName || email.split('@')[0] || 'Client E-TOPUP';
 
-          const existing = await deps.txStore.getStripeTransaction(txId, req.userToken);
           const stripe = factory((env.secretKey || '').trim());
-          if (existing?.stripeSessionId) {
-            try {
-              const existingSession = await stripe.checkout.sessions.retrieve(
-                existing.stripeSessionId
-              );
-              if (existingSession.url && existingSession.status === 'open') {
-                res.json({
-                  txId: existing.id,
-                  internalRef: existing.internalRef,
-                  depositId: existing.id,
-                  sessionId: existingSession.id,
-                  url: existingSession.url,
-                  quote,
-                });
-                return;
-              }
-            } catch {
-              // Create a fresh session below if unreachable
-            }
-          }
-
-          const baseUrl = resolvePublicBaseUrl(req, env.appUrl);
+          const baseUrl: string = res.locals.checkoutOrigin;
           const successUrl = `${baseUrl}/?stripe_checkout=success&flow=wallet_topup&tx_ref=${encodeURIComponent(
             internalRef
           )}&tx_id=${encodeURIComponent(txId)}&session_id={CHECKOUT_SESSION_ID}`;
@@ -825,6 +815,10 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
             etpHtgRate: String(quote.appliedHtgPerUsd),
           };
 
+          if (idempotencyKey && await resumeCheckout({
+            store: deps.txStore, stripe, res, token: req.userToken, secret: (env.secretKey || '').trim(),
+            mode: runtime.mode, flow: 'wallet_topup', metadata, quote,
+          })) return;
           const session = await createCheckoutSessionSafe({
             stripe,
             paymentMethodChoice: quote.paymentMethodChoice,
@@ -846,52 +840,51 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
               : undefined,
           });
 
-          if (!existing) {
-            await deps.txStore.createStripeTransaction(
-              txId,
-              {
-                internalRef,
-                flow: 'wallet_topup',
-                stripeMode: runtime.mode,
-                livemode: Boolean(session.livemode),
-                ownerUid: uid,
-                isGuest: false,
-                customerEmail: email,
-                customerName: clientName,
-                requestedCurrency: quote.requestedCurrency,
-                requestedAmount: quote.requestedCreditAmount,
-                usdReferenceAmount: quote.usdReferenceAmount,
-                appliedDopPerUsd: quote.appliedDopPerUsd,
-                appliedHtgPerUsd: quote.appliedHtgPerUsd,
-                paymentMethodChoice: quote.paymentMethodChoice,
-                estimatedFeeUsd: quote.clientFeeUsd,
-                totalChargeUsd: quote.totalChargeUsd,
-                stripeSessionId: session.id,
-                stripePaymentIntentId: '',
-                stripeChargeId: '',
-                stripePaymentStatus: String(session.payment_status || 'unpaid'),
-                stripeSessionStatus: String(session.status || 'open'),
-                paymentMethodUsed: '',
-                paidCurrency: '',
-                paidAmount: null,
-                presentmentCurrency: '',
-                presentmentAmount: null,
-                settlementCurrency: 'USD',
-                realStripeFeeUsd: null,
-                conversionFeeUsd: null,
-                netMerchantUsd: null,
-                exchangeRate: null,
-                status: 'EN_ATTENTE_VERIF',
-                verificationMessage: 'Session créée. Validation administrative requise après paiement.',
-                adminNote: '',
-                testModeSimulated: false,
-                walletCredited: false,
-                hexzTriggered: false,
-              },
-              req.userToken
-            );
-          }
+          await deps.txStore.createStripeTransaction(
+            txId,
+            {
+              internalRef,
+              flow: 'wallet_topup',
+              stripeMode: runtime.mode,
+              livemode: Boolean(session.livemode),
+              ownerUid: uid,
+              isGuest: false,
+              customerEmail: email,
+              customerName: clientName,
+              requestedCurrency: quote.requestedCurrency,
+              requestedAmount: quote.requestedCreditAmount,
+              usdReferenceAmount: quote.usdReferenceAmount,
+              appliedDopPerUsd: quote.appliedDopPerUsd,
+              appliedHtgPerUsd: quote.appliedHtgPerUsd,
+              paymentMethodChoice: quote.paymentMethodChoice,
+              estimatedFeeUsd: quote.clientFeeUsd,
+              totalChargeUsd: quote.totalChargeUsd,
+              stripeSessionId: session.id,
+              stripePaymentIntentId: '',
+              stripeChargeId: '',
+              stripePaymentStatus: String(session.payment_status || 'unpaid'),
+              stripeSessionStatus: String(session.status || 'open'),
+              paymentMethodUsed: '',
+              paidCurrency: '',
+              paidAmount: null,
+              presentmentCurrency: '',
+              presentmentAmount: null,
+              settlementCurrency: 'USD',
+              realStripeFeeUsd: null,
+              conversionFeeUsd: null,
+              netMerchantUsd: null,
+              exchangeRate: null,
+              status: 'EN_ATTENTE_VERIF',
+              verificationMessage: 'Session créée. Validation administrative requise après paiement.',
+              adminNote: '',
+              testModeSimulated: false,
+              walletCredited: false,
+              hexzTriggered: false,
+            },
+            req.userToken
+          );
 
+          issueCheckoutReturn(res, (env.secretKey || '').trim(), runtime.mode, session.id, internalRef, 'wallet_topup');
           res.status(201).json({
             txId,
             internalRef,
@@ -902,12 +895,12 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           });
           return;
         } catch (err) {
+          if (respondToWriteRefusal(err, res)) return;
           if (err instanceof StripeTopupValidationError) {
             res.status(err.status).json({ error: err.message, code: err.code });
             return;
           }
-          const msg = err instanceof Error ? err.message : 'Erreur préparation paiement Stripe.';
-          res.status(502).json({ error: `Impossible d'initialiser Stripe Checkout : ${msg}` });
+          res.status(502).json({ error: checkoutFailure });
           return;
         }
       }
@@ -988,7 +981,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           });
         }
 
-        const baseUrl = resolvePublicBaseUrl(req, env.appUrl);
+        const baseUrl: string = res.locals.checkoutOrigin;
         const successUrl = `${baseUrl}/?stripe_topup=success&topup_id=${encodeURIComponent(depositId)}`;
         const cancelUrl = `${baseUrl}/?stripe_topup=cancel&topup_id=${encodeURIComponent(depositId)}`;
 
@@ -1046,13 +1039,9 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
             url: session.url,
             quote,
           });
-        } catch (stripeErr) {
-          const reason =
-            stripeErr instanceof Error ? stripeErr.message : 'Erreur création session Stripe.';
-          await deps.store.markGatewayDepositFailedCreation(depositId, reason);
-          res.status(502).json({
-            error: `Impossible d'initialiser Stripe Checkout : ${reason}`,
-          });
+        } catch {
+          await deps.store.markGatewayDepositFailedCreation(depositId, checkoutFailure);
+          res.status(502).json({ error: checkoutFailure });
         }
       } catch (err) {
         if (err instanceof StripeTopupValidationError) {
@@ -1075,6 +1064,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
   router.post(
     '/stripe/product-checkout-session',
     deps.requireVerifiedUser,
+    bindCheckoutOrigin,
     async (req: StripeAuthenticatedRequest, res: Response) => {
       const uid = req.userUid || '';
       const email = req.userEmail || '';
@@ -1118,6 +1108,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
         quantity?: unknown;
         saleCurrency?: unknown;
         promoCode?: unknown;
+        promoQuote?: { discountMinor?: unknown; netMinor?: unknown } | null;
         targetPayload?: unknown;
         giftMessage?: unknown;
         paymentMethodChoice?: unknown;
@@ -1132,9 +1123,12 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
         WALLET_CURRENCIES.includes(body.saleCurrency.trim().toUpperCase() as WalletCurrency)
           ? (body.saleCurrency.trim().toUpperCase() as WalletCurrency)
           : ('' as WalletCurrency);
-      const quantity = Number(body.quantity ?? 1);
-      const promoRaw =
-        typeof body.promoCode === 'string' ? body.promoCode.trim().toUpperCase() : '';
+      const quantity = body.quantity === undefined ? 1 : typeof body.quantity === 'number' ? body.quantity : NaN;
+      const promoRaw = checkoutPromoCode(body.promoCode);
+      if (!promoRaw && (body.promoCode !== undefined || body.promoQuote !== undefined)) {
+        res.status(400).json({ code: 'invalid_promo', error: 'Code promotionnel invalide.' });
+        return;
+      }
       const paymentMethodChoice = sanitizePaymentMethodChoice(body.paymentMethodChoice);
       const giftMessage =
         typeof body.giftMessage === 'string' ? body.giftMessage.trim().slice(0, 140) : '';
@@ -1163,7 +1157,11 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           return;
         }
 
-        const { targetPayloadJson } = sanitizeTargetPayloadInput(body.targetPayload, item);
+        if (promoRaw && (!promo || promo.id !== promoRaw || promo.code !== promoRaw)) {
+          res.status(400).json({ code: 'invalid_promo', error: 'Ce code promotionnel est indisponible.' });
+          return;
+        }
+        const { targetPayloadJson } = checkoutTarget(body.targetPayload, item);
         const quote = computeStripeProductQuote({
           item,
           quantity,
@@ -1174,6 +1172,14 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           config,
         });
 
+        // The client quote can only veto a changed price. All amounts come from the server.
+        if (body.promoQuote !== undefined &&
+            (body.promoQuote?.discountMinor !== Math.round(quote.discountAmount * 100) ||
+             body.promoQuote?.netMinor !== Math.round(quote.netProductAmount * 100))) {
+          res.status(409).json({ code: 'promo_changed', error: 'La remise ou le prix a changé. Vérifiez le nouveau montant.' });
+          return;
+        }
+
         const txId = buildDeterministicStripeTxId('client_product', uid, idempotencyKey);
         const internalRef = buildInternalStripeRef('client_product', txId);
         const clientName =
@@ -1181,7 +1187,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
             ? body.clientName.trim().slice(0, 120)
             : req.userName || email.split('@')[0] || 'Client E-TOPUP';
 
-        const baseUrl = resolvePublicBaseUrl(req, env.appUrl);
+        const baseUrl: string = res.locals.checkoutOrigin;
         const successUrl = `${baseUrl}/?stripe_checkout=success&flow=client_product&tx_ref=${encodeURIComponent(
           internalRef
         )}&tx_id=${encodeURIComponent(txId)}&session_id={CHECKOUT_SESSION_ID}`;
@@ -1210,7 +1216,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           etpUnitP: String(quote.unitPrice),
           ...(quote.promoCode ? { etpPromo: quote.promoCode.slice(0, 40) } : {}),
           ...(quote.discountAmount > 0 ? { etpDisc: String(quote.discountAmount) } : {}),
-          ...(targetPayloadJson ? { etpTarget: targetPayloadJson.slice(0, 480) } : {}),
+          ...(targetPayloadJson ? { etpTarget: targetPayloadJson } : {}),
           ...(giftMessage ? { etpGiftMsg: giftMessage.slice(0, 140) } : {}),
           etpCustEmail: email.slice(0, 254),
           etpCustName: clientName.slice(0, 120),
@@ -1219,6 +1225,10 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
         };
 
         const stripe = factory((env.secretKey || '').trim());
+        if (idempotencyKey && await resumeCheckout({
+          store: deps.txStore, stripe, res, token: req.userToken, secret: (env.secretKey || '').trim(),
+          mode: runtime.mode, flow: 'client_product', metadata, quote,
+        })) return;
         const session = await createCheckoutSessionSafe({
           stripe,
           paymentMethodChoice: quote.paymentMethodChoice,
@@ -1295,6 +1305,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           req.userToken
         );
 
+        issueCheckoutReturn(res, (env.secretKey || '').trim(), runtime.mode, session.id, internalRef, 'client_product');
         res.status(201).json({
           txId,
           internalRef,
@@ -1303,18 +1314,18 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           quote,
         });
       } catch (err) {
+        if (respondToWriteRefusal(err, res)) return;
         if (err instanceof StripeTopupValidationError) {
           res.status(err.status).json({ error: err.message, code: err.code });
           return;
         }
-        const msg = err instanceof Error ? err.message : 'Erreur paiement produit Stripe.';
-        res.status(502).json({ error: `Impossible d'initialiser Stripe Checkout : ${msg}` });
+        res.status(502).json({ error: checkoutFailure });
       }
     }
   );
 
   // 3) Unauthenticated Guest Direct Product Purchase via Stripe Checkout
-  router.post('/stripe/guest/checkout-session', async (req: Request, res: Response) => {
+  router.post('/stripe/guest/checkout-session', bindCheckoutOrigin, async (req: Request, res: Response) => {
     const ipKey = req.ip || 'guest';
     if (!guestRateLimiter.consume(ipKey)) {
       res.setHeader('Retry-After', String(guestRateLimiter.retryAfterSeconds(ipKey)));
@@ -1381,7 +1392,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
       WALLET_CURRENCIES.includes(body.saleCurrency.trim().toUpperCase() as WalletCurrency)
         ? (body.saleCurrency.trim().toUpperCase() as WalletCurrency)
         : ('' as WalletCurrency);
-    const quantity = Number(body.quantity ?? 1);
+    const quantity = body.quantity === undefined ? 1 : typeof body.quantity === 'number' ? body.quantity : NaN;
     const paymentMethodChoice = sanitizePaymentMethodChoice(body.paymentMethodChoice);
     const giftMessage =
       typeof body.giftMessage === 'string' ? body.giftMessage.trim().slice(0, 140) : '';
@@ -1409,7 +1420,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
         return;
       }
 
-      const { targetPayloadJson } = sanitizeTargetPayloadInput(body.targetPayload, item);
+      const { targetPayloadJson } = checkoutTarget(body.targetPayload, item);
       const quote = computeStripeProductQuote({
         item,
         quantity,
@@ -1423,13 +1434,13 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
       const txId = buildDeterministicStripeTxId('guest_product', guestEmail, idempotencyKey);
       const internalRef = buildInternalStripeRef('guest_product', txId);
 
-      const baseUrl = resolvePublicBaseUrl(req, env.appUrl);
+      const baseUrl: string = res.locals.checkoutOrigin;
       const successUrl = `${baseUrl}/?stripe_checkout=success&flow=guest_product&tx_ref=${encodeURIComponent(
         internalRef
-      )}&tx_id=${encodeURIComponent(txId)}&session_id={CHECKOUT_SESSION_ID}`;
+      )}&session_id={CHECKOUT_SESSION_ID}`;
       const cancelUrl = `${baseUrl}/?stripe_checkout=cancel&flow=guest_product&tx_ref=${encodeURIComponent(
         internalRef
-      )}&tx_id=${encodeURIComponent(txId)}&session_id={CHECKOUT_SESSION_ID}`;
+      )}&session_id={CHECKOUT_SESSION_ID}`;
 
       const metadata: Record<string, string> = {
         etpFlow: 'guest_product',
@@ -1450,7 +1461,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
         etpHexzId: quote.hexzProductId.slice(0, 128),
         etpQty: String(quote.quantity),
         etpUnitP: String(quote.unitPrice),
-        ...(targetPayloadJson ? { etpTarget: targetPayloadJson.slice(0, 480) } : {}),
+        ...(targetPayloadJson ? { etpTarget: targetPayloadJson } : {}),
         ...(giftMessage ? { etpGiftMsg: giftMessage.slice(0, 140) } : {}),
         etpCustEmail: guestEmail,
         etpCustName: guestName,
@@ -1480,6 +1491,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           : undefined,
       });
 
+      issueCheckoutReturn(res, (env.secretKey || '').trim(), runtime.mode, session.id, internalRef, 'guest_product');
       res.status(201).json({
         txId,
         internalRef,
@@ -1492,72 +1504,51 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
         res.status(err.status).json({ error: err.message, code: err.code });
         return;
       }
-      const msg = err instanceof Error ? err.message : 'Erreur paiement invité Stripe.';
-      res.status(502).json({ error: `Impossible d'initialiser Stripe Checkout : ${msg}` });
+      res.status(502).json({ error: checkoutFailure });
     }
   });
 
   // Strict read-only return check (NEVER credits wallet or triggers HEXZ)
   router.get('/stripe/return-status', async (req: Request, res: Response) => {
-    const sessionId =
-      typeof req.query.session_id === 'string' ? req.query.session_id.trim() : '';
-    const txRef = typeof req.query.tx_ref === 'string' ? req.query.tx_ref.trim().slice(0, 64) : '';
-    const outcome = typeof req.query.outcome === 'string' ? req.query.outcome.trim() : '';
-
-    if (outcome === 'cancel') {
-      res.json({
-        verificationStatus: 'CANCELLED',
-        internalRef: txRef || null,
-        sessionId: sessionId || null,
-        manualVerificationRequired: true,
-        walletCredited: false,
-        hexzTriggered: false,
-      });
+    res.set('Cache-Control', 'private, no-store');
+    const sessionId = typeof req.query.session_id === 'string' ? req.query.session_id : '';
+    const txRef = typeof req.query.tx_ref === 'string' ? req.query.tx_ref : '';
+    const flags = { manualVerificationRequired: true, walletCredited: false, hexzTriggered: false };
+    const unavailable = { ...flags, verificationStatus: 'UNAVAILABLE', internalRef: null, sessionId: null };
+    if (req.query.outcome === 'cancel') {
+      res.json({ ...unavailable, verificationStatus: 'CANCELLED' });
       return;
     }
 
     const env = getEnv();
-    const secretKey = (env.secretKey || '').trim();
-    if (secretKey && /^cs_(test|live)_[a-zA-Z0-9]+$/.test(sessionId)) {
-      try {
-        const stripe = factory(secretKey);
-        const sess = await stripe.checkout.sessions.retrieve(sessionId);
-        const paymentStatus = String(sess.payment_status || 'unpaid');
-        const sessionStatus = String(sess.status || 'open');
-        const verificationStatus =
-          sessionStatus === 'expired'
-            ? 'EXPIRED'
-            : paymentStatus === 'paid'
-            ? 'PENDING_ADMIN_VERIFICATION'
-            : 'UNPAID';
-        res.json({
-          verificationStatus,
-          internalRef: sess.metadata?.etpRef || sess.client_reference_id || txRef || null,
-          flow: sess.metadata?.etpFlow || null,
-          stripeMode: sess.livemode ? 'live' : 'test',
-          livemode: Boolean(sess.livemode),
-          sessionId: sess.id,
-          stripeStatus: sessionStatus,
-          paymentStatus,
-          amountUsd: fromStripeMinorUnits(sess.amount_total ?? 0, sess.currency || 'usd'),
-          manualVerificationRequired: true,
-          walletCredited: false,
-          hexzTriggered: false,
-        });
-        return;
-      } catch {
-        // Fall through cleanly without leaking errors
-      }
-    }
-
-    res.json({
-      verificationStatus: 'PENDING_ADMIN_VERIFICATION',
-      internalRef: txRef || null,
-      sessionId: sessionId || null,
-      manualVerificationRequired: true,
-      walletCredited: false,
-      hexzTriggered: false,
+    const secret = (env.secretKey || '').trim();
+    const runtime = validateStripeRuntimeMode({
+      stripeModeEnv: env.stripeMode ?? env.mode, secretKey: secret, publishableKey: env.publishableKey,
     });
+    const flow = runtime.modeValid && readCheckoutReturn(req, secret, runtime.mode, sessionId, txRef);
+    if (!flow) {
+      res.json(unavailable);
+      return;
+    }
+    try {
+      const sess = await factory(secret).checkout.sessions.retrieve(sessionId);
+      if (sess.id !== sessionId || sess.livemode !== (runtime.mode === 'live') ||
+          sess.metadata?.etpMode !== runtime.mode || sess.metadata.etpFlow !== flow ||
+          sess.metadata.etpRef !== txRef) {
+        res.json(unavailable);
+        return;
+      }
+      const verificationStatus = sess.status === 'expired' ? 'EXPIRED'
+        : sess.payment_status === 'paid' ? 'PENDING_ADMIN_VERIFICATION' : 'UNPAID';
+      res.json({
+        ...flags, verificationStatus, internalRef: txRef, flow, stripeMode: runtime.mode,
+        livemode: sess.livemode, sessionId, stripeStatus: sess.status, paymentStatus: sess.payment_status,
+        ...(sess.currency === 'usd' && sess.amount_total !== null
+          ? { amountUsd: fromStripeMinorUnits(sess.amount_total, 'usd') } : {}),
+      });
+    } catch {
+      res.json(unavailable);
+    }
   });
 
   // Legacy read-only status endpoint (kept for existing unit tests)
@@ -1656,37 +1647,52 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
     secretKey: string
   ): Promise<StripeTransaction[]> {
     if (!deps.txStore) return [];
-    const existingList = await deps.txStore.listStripeTransactionsAdmin(adminToken, 80);
-    const seenSessionIds = new Set(existingList.map((t) => t.stripeSessionId).filter(Boolean));
-    const seenTxIds = new Set(existingList.map((t) => t.id));
+    const store = deps.txStore;
+    const readCurrent = async () => (await store.listStripeTransactionsAdmin(adminToken, 80))
+      .filter(tx => tx.stripeMode === runtimeMode && tx.livemode === (runtimeMode === 'live'));
+    const existingList = await readCurrent();
+    if (!secretKey) return existingList;
 
-    if (secretKey) {
-      try {
-        const stripe = factory(secretKey);
-        const sessions = await stripe.checkout.sessions.list({
+    const sessions = new Set(existingList.map(tx => tx.stripeSessionId));
+    const transactions = new Set(existingList.map(tx => tx.id));
+    const intents = new Set(existingList.map(tx => tx.stripePaymentIntentId).filter(Boolean));
+    const cursors = new Set<string>();
+    let cursor: string | undefined;
+    let attempts = 0;
+    try {
+      const stripe = factory(secretKey);
+      // A refresh scans at most three pages and retains the historical write ceiling.
+      for (let page = 0; page < 3 && attempts < 40; page++) {
+        const batch: Stripe.ApiList<Stripe.Checkout.Session> = await stripe.checkout.sessions.list({
           limit: 40,
           expand: ['data.payment_intent'],
+          ...(cursor ? { starting_after: cursor } : {}),
         });
-        for (const sess of sessions.data) {
-          const rebuilt = reconstructTxFromStripeSession(sess);
+        if (!batch.data.length || batch.data.length > 40) break;
+        for (const session of batch.data) {
+          if (sessions.has(session.id) || session.livemode !== (runtimeMode === 'live')) continue;
+          const rebuilt = reconstructTxFromStripeSession(session);
           if (!rebuilt) continue;
-          // Only surface sessions belonging to active runtime mode (strict isolation)
-          if (rebuilt.tx.stripeMode !== runtimeMode) continue;
-          if (!seenTxIds.has(rebuilt.txId) && !seenSessionIds.has(sess.id)) {
-            await deps.txStore
-              .upsertDiscoveredSessionAdmin(rebuilt.txId, rebuilt.tx, adminToken)
-              .catch(() => false);
-            seenTxIds.add(rebuilt.txId);
-            seenSessionIds.add(sess.id);
-          }
+          const { txId, tx } = rebuilt;
+          const intent = tx.stripePaymentIntentId;
+          // Remember the session even when the same payment was already imported.
+          sessions.add(session.id);
+          if (transactions.has(txId) || (intent && intents.has(intent))) continue;
+          transactions.add(txId);
+          if (intent) intents.add(intent);
+          attempts++;
+          await store.upsertDiscoveredSessionAdmin(txId, tx, adminToken).catch(() => false);
+          if (attempts === 40) break;
         }
-        return await deps.txStore.listStripeTransactionsAdmin(adminToken, 80);
-      } catch {
-        return existingList;
+        const last = batch.data[batch.data.length - 1].id;
+        if (!batch.has_more || !last || cursors.has(last)) break;
+        cursors.add(last);
+        cursor = last;
       }
+    } catch {
+      // A later page can fail after earlier sessions were persisted.
     }
-
-    return existingList;
+    return attempts ? readCurrent().catch(() => existingList) : existingList;
   }
 
   router.get(
@@ -1707,7 +1713,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           transactions = await syncAndListAdminTransactions(
             adminToken,
             runtime.mode,
-            (env.secretKey || '').trim()
+            runtime.modeValid ? (env.secretKey || '').trim() : ''
           );
         } else if (deps.store && status.adminFirestoreReady) {
           [config, recentDeposits] = await Promise.all([
@@ -1760,12 +1766,11 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
         const transactions = await syncAndListAdminTransactions(
           req.adminToken,
           runtime.mode,
-          (env.secretKey || '').trim()
+          runtime.modeValid ? (env.secretKey || '').trim() : ''
         );
         res.json({ transactions, mode: runtime.mode });
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Erreur chargement transactions Stripe.';
-        res.status(500).json({ error: msg });
+        res.status(500).json({ error: 'Erreur chargement transactions Stripe.' });
       }
     }
   );
@@ -1807,12 +1812,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           });
           return;
         }
-        res.status(500).json({
-          error:
-            err instanceof Error
-              ? err.message
-              : 'Erreur enregistrement configuration Stripe.',
-        });
+        res.status(500).json({ error: 'Erreur enregistrement configuration Stripe.' });
       }
     }
   );
@@ -1843,7 +1843,16 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
       let sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
 
       try {
+        if (txId && !/^[a-zA-Z0-9_-]{1,120}$/.test(txId)) {
+          res.status(400).json({ error: 'Identifiant de transaction invalide.' });
+          return;
+        }
         let tx = txId ? await deps.txStore.getStripeTransaction(txId, req.adminToken) : null;
+        if (tx && (tx.stripeMode !== runtime.mode || tx.livemode !== (runtime.mode === 'live') ||
+            (sessionId && tx.stripeSessionId !== sessionId))) {
+          res.status(409).json({ error: 'Cette session ne correspond pas à la transaction.' });
+          return;
+        }
         if (!sessionId && tx?.stripeSessionId) {
           sessionId = tx.stripeSessionId;
         }
@@ -1860,35 +1869,45 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           ],
         });
 
+        if (session.id !== sessionId || session.livemode !== (runtime.mode === 'live') ||
+            (session.metadata?.etpMode && session.metadata.etpMode !== runtime.mode)) {
+          res.status(409).json({ error: 'Session incompatible avec le mode actif.' });
+          return;
+        }
         if (!tx) {
           const rebuilt = reconstructTxFromStripeSession(session);
-          if (!rebuilt) {
+          if (!rebuilt || (txId && txId !== rebuilt.txId)) {
             res.status(404).json({ error: 'Transaction e-Topup introuvable pour cette session.' });
             return;
           }
-          await deps.txStore.upsertDiscoveredSessionAdmin(
-            rebuilt.txId,
-            rebuilt.tx,
-            req.adminToken
-          );
+          await deps.txStore.upsertDiscoveredSessionAdmin(rebuilt.txId, rebuilt.tx, req.adminToken);
           tx = await deps.txStore.getStripeTransaction(rebuilt.txId, req.adminToken);
           if (!tx) {
-            tx = {
-              ...rebuilt.tx,
-              id: rebuilt.txId,
-              createdAtIso: new Date().toISOString(),
-              updatedAtIso: new Date().toISOString(),
-            };
+            res.status(503).json({ error: 'Enregistrement de la session non confirmé.' });
+            return;
           }
         }
+        const intentId = typeof session.payment_intent === 'string'
+          ? session.payment_intent : session.payment_intent?.id;
+        if ((tx.stripePaymentIntentId && tx.stripePaymentIntentId !== intentId) ||
+            tx.stripeSessionId !== session.id || tx.stripeMode !== runtime.mode ||
+            tx.livemode !== session.livemode || (session.metadata?.etpTxId && session.metadata.etpTxId !== tx.id)) {
+          res.status(409).json({ error: 'Cette session ne correspond pas à la transaction.' });
+          return;
+        }
 
-        if (tx.status === 'APPROUVE' || tx.status === 'REJETE') {
+        if (finalStripeStatuses.has(tx.status)) {
           res.json({
             ok: true,
             unchanged: true,
             message: `Transaction déjà finalisée (${tx.status}).`,
             tx,
           });
+          return;
+        }
+
+        if (!matchesCheckoutEvidence(tx, session)) {
+          res.status(409).json({error:'Les détails du paiement ne correspondent pas à la transaction.'});
           return;
         }
 
@@ -1943,7 +1962,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
             : {}),
         };
 
-        await deps.txStore.updateStripeTransactionAdmin(tx.id, patch, req.adminToken);
+        await deps.txStore.updateStripeTransactionAdmin(tx.id, patch, req.adminToken, tx);
         const updatedTx = await deps.txStore.getStripeTransaction(tx.id, req.adminToken);
 
         res.json({
@@ -1952,11 +1971,39 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           tx: updatedTx ?? { ...tx, ...patch },
         });
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Erreur vérification Stripe.';
-        res.status(502).json({ error: msg });
+        if (respondToWriteRefusal(err, res)) return;
+        res.status(502).json({ error: 'Erreur vérification Stripe.' });
       }
     }
   );
+
+  async function readManualDecision(store: StripeCheckoutStore, token: string, txId: string, res: Response) {
+    // Never let document ID normalization select a different transaction.
+    if (!/^[a-zA-Z0-9_-]{1,120}$/.test(txId)) {
+      res.status(400).json({ error: 'Identifiant de transaction invalide.' });
+      return;
+    }
+    const env = getEnv();
+    const runtime = validateStripeRuntimeMode({
+      stripeModeEnv: env.stripeMode ?? env.mode,
+      secretKey: env.secretKey,
+      publishableKey: env.publishableKey,
+    });
+    if (!runtime.modeValid) {
+      res.status(503).json({ error: 'Configuration du mode Stripe incohérente.' });
+      return;
+    }
+    const tx = await store.getStripeTransaction(txId, token);
+    if (!tx) {
+      res.status(404).json({ error: 'Transaction Stripe introuvable.' });
+      return;
+    }
+    if (tx.id !== txId || tx.stripeMode !== runtime.mode || tx.livemode !== (runtime.mode === 'live')) {
+      res.status(409).json({ error: 'Transaction incompatible avec la référence ou le mode actif.' });
+      return;
+    }
+    return {tx, runtime};
+  }
 
   // Admin manual approval: STRICT TEST-VS-LIVE ISOLATION!
   router.post(
@@ -1968,28 +2015,14 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
         return;
       }
 
-      const env = getEnv();
-      const runtime = validateStripeRuntimeMode({
-        stripeModeEnv: env.stripeMode ?? env.mode,
-        secretKey: env.secretKey,
-        publishableKey: env.publishableKey,
-      });
-
       const body = req.body as { txId?: unknown; adminNote?: unknown };
-      const txId = typeof body.txId === 'string' ? body.txId.trim() : '';
+      const txId = typeof body?.txId === 'string' ? body.txId : '';
       const adminNote =
-        typeof body.adminNote === 'string' ? body.adminNote.trim().slice(0, 300) : '';
-      if (!txId) {
-        res.status(400).json({ error: 'Identifiant transaction manquant.' });
-        return;
-      }
-
+        typeof body?.adminNote === 'string' ? body.adminNote.trim().slice(0, 300) : '';
       try {
-        const tx = await deps.txStore.getStripeTransaction(txId, req.adminToken);
-        if (!tx) {
-          res.status(404).json({ error: 'Transaction Stripe introuvable.' });
-          return;
-        }
+        const decision = await readManualDecision(deps.txStore, req.adminToken, txId, res);
+        if (!decision) return;
+        const {tx, runtime} = decision;
         if (tx.status === 'APPROUVE' || tx.walletCredited || tx.hexzTriggered) {
           res.status(409).json({
             error: 'Cette transaction a déjà été approuvée. Aucun double traitement effectué.',
@@ -2009,7 +2042,7 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
         const nowIso = new Date().toISOString();
 
         // STRICT TEST-MODE GUARD: test transactions NEVER touch real wallets or real HEXZ
-        if (runtime.mode !== 'live' || tx.stripeMode !== 'live' || tx.livemode !== true) {
+        if (runtime.mode === 'test') {
           const simNote =
             adminNote ||
             'Mode TEST validé en simulation uniquement : aucun solde portefeuille réel crédité et aucune commande réelle HEXZ envoyée.';
@@ -2022,7 +2055,8 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
               approvedAtIso: nowIso,
               adminNote: simNote.slice(0, 300),
             },
-            req.adminToken
+            req.adminToken,
+            tx
           );
           const updated = await deps.txStore.getStripeTransaction(tx.id, req.adminToken);
           res.json({
@@ -2059,6 +2093,11 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           return;
         }
 
+        // The order document must preserve the entire destination, including on manual fulfillment.
+        if (!validStoredTarget(tx.targetPayloadJson)) {
+          res.status(409).json({error:'Vérifiez le destinataire avant la livraison.'});
+          return;
+        }
         // LIVE product checkout (client_product or guest_product)
         const orderId = `stord-${tx.id}`.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 120);
         const receiptNumber = tx.internalRef || `ETP-STR-${tx.id.slice(-6).toUpperCase()}`;
@@ -2081,12 +2120,12 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           tx.hexzProductId
         ) {
           let targetPayload: Record<string, string> | undefined;
-          if (tx.targetPayloadJson) {
-            try {
-              targetPayload = JSON.parse(tx.targetPayloadJson) as Record<string, string>;
-            } catch {
-              targetPayload = undefined;
-            }
+          try {
+            if (!catItem || catItem.hexzProductId !== tx.hexzProductId) throw new Error();
+            targetPayload = checkoutTarget(tx.targetPayloadJson ? JSON.parse(tx.targetPayloadJson) : undefined, catItem).targetPayload;
+          } catch {
+            res.status(409).json({error:'Vérifiez le produit et le destinataire avant la livraison.'});
+            return;
           }
           hexzResult = await deps.triggerLiveHexzOrder({
             orderId,
@@ -2122,8 +2161,8 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           tx: updated ?? tx,
         });
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Erreur approbation Stripe.';
-        res.status(500).json({ error: msg });
+        if (respondToWriteRefusal(err, res)) return;
+        res.status(500).json({ error: 'Erreur approbation Stripe.' });
       }
     }
   );
@@ -2139,25 +2178,18 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
       }
 
       const body = req.body as { txId?: unknown; adminNote?: unknown };
-      const txId = typeof body.txId === 'string' ? body.txId.trim() : '';
+      const txId = typeof body?.txId === 'string' ? body.txId : '';
       const adminNote =
-        typeof body.adminNote === 'string' && body.adminNote.trim()
+        typeof body?.adminNote === 'string' && body.adminNote.trim()
           ? body.adminNote.trim().slice(0, 300)
           : 'Rejeté manuellement par l’administrateur.';
-      if (!txId) {
-        res.status(400).json({ error: 'Identifiant transaction manquant.' });
-        return;
-      }
-
       try {
-        const tx = await deps.txStore.getStripeTransaction(txId, req.adminToken);
-        if (!tx) {
-          res.status(404).json({ error: 'Transaction Stripe introuvable.' });
-          return;
-        }
-        if (tx.status === 'APPROUVE' || tx.walletCredited || tx.hexzTriggered) {
+        const decision = await readManualDecision(deps.txStore, req.adminToken, txId, res);
+        if (!decision) return;
+        const {tx} = decision;
+        if (finalStripeStatuses.has(tx.status) || tx.walletCredited || tx.hexzTriggered) {
           res.status(409).json({
-            error: 'Impossible de rejeter une transaction déjà approuvée/exécutée.',
+            error: 'Impossible de rejeter une transaction déjà finalisée.',
           });
           return;
         }
@@ -2170,7 +2202,8 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
             approvedByEmail: (req.adminEmail || 'admin@e-topup.local').slice(0, 254),
             approvedAtIso: new Date().toISOString(),
           },
-          req.adminToken
+          req.adminToken,
+          tx
         );
         const updated = await deps.txStore.getStripeTransaction(tx.id, req.adminToken);
         res.json({
@@ -2179,8 +2212,8 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
           tx: updated ?? tx,
         });
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Erreur rejet Stripe.';
-        res.status(500).json({ error: msg });
+        if (respondToWriteRefusal(err, res)) return;
+        res.status(500).json({ error: 'Erreur rejet Stripe.' });
       }
     }
   );

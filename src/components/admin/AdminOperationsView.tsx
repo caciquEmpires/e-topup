@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import {
   Activity,
   AlertTriangle,
@@ -35,11 +34,11 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { db } from '../../firebase';
 import {
   approveAdminStripeTransaction,
   approveClientDepositAtomic,
   approveClientRefundAtomic,
+  rejectClientRefundAtomic,
   deletePublicCatalogItemAdmin,
   fetchAdminStripeOverview,
   rebuildPublicPlatformsAdmin,
@@ -174,6 +173,7 @@ interface AdminOperationsViewProps {
   clients: ClientProfile[];
   onStorefrontMutated?: () => Promise<void> | void;
   onPlatformsIndexed?: (nextPlatforms: PublicPlatform[]) => void;
+  defaultSubTab?: AdminSubTab;
   onSubTabChange?: (tab: AdminSubTab) => void;
 }
 
@@ -190,9 +190,10 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
   clients,
   onStorefrontMutated,
   onPlatformsIndexed,
+  defaultSubTab = 'catalog',
   onSubTabChange,
 }) => {
-  const [subTab, setSubTab] = useState<AdminSubTab>('catalog');
+  const [subTab, setSubTab] = useState<AdminSubTab>(defaultSubTab);
   const [catalogPage, setCatalogPage] = useState<number>(1);
   const [depositsLimit, setDepositsLimit] = useState<number>(ADMIN_TABLE_PAGE_SIZE);
   const [ordersLimit, setOrdersLimit] = useState<number>(ADMIN_TABLE_PAGE_SIZE);
@@ -874,7 +875,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 max-w-full">
             {quotaHealth && (
               <button
                 type="button"
@@ -942,6 +943,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
               key={id}
               type="button"
               onClick={() => setSubTab(id)}
+              aria-pressed={subTab === id}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer ${
                 subTab === id
                   ? 'bg-amber-500 text-zinc-950 border-amber-500'
@@ -2525,10 +2527,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                         type="button"
                         onClick={async () => {
                           try {
-                            await updateDoc(doc(db, 'clientOrders', ord.id), {
-                              refundStatus: 'REJETE',
-                              updatedAt: serverTimestamp(),
-                            });
+                            await rejectClientRefundAtomic(ord);
                             notifyOk('Demande de remboursement refusée.');
                           } catch (err) {
                             notifyErr(err);

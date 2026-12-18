@@ -1,10 +1,15 @@
+import { checkoutPromoCode, readCheckoutPromo } from '../utils/checkoutPromo.ts';
+import { assertManualDepositQuote, assertManualFulfillmentReview, assertRefundReview, creditBalance, refundBalance, sameManualDeposit } from '../utils/financialReview';
 import type { User } from 'firebase/auth';
 import {
   collection,
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
+  getDocsFromServer,
+  documentId,
   increment,
   limit,
   onSnapshot,
@@ -37,6 +42,8 @@ import {
   computeLoyaltyPointsEarned,
   computeRetailPricesFromUsdCost,
   evaluateReferralBonusEligibility,
+  referralOwner,
+  validReferralCode,
   generateReferralCode,
   getClientLoyaltyPointsByCurrency,
   getDeviceSessionMetadata,
@@ -46,6 +53,7 @@ import {
   roundForCurrency,
   serializePricingRegionRules,
   serializeTargetSchema,
+  readActiveCurrencies,
   WALLET_CURRENCIES,
 } from '../utils/clientMath';
 import {
@@ -55,10 +63,8 @@ import {
   type HexzOrderDetail,
   type HexzPlayerValidationResult,
 } from '../utils/hexzApi';
-import {
-  normalizePublicCatalogItem,
-  serializeTargetPayloadSafe,
-} from '../utils/catalogNormalization';
+import { normalizePublicCatalogItem } from '../utils/catalogNormalization';
+import { matchesStoredTarget, TargetError, validateTarget } from '../utils/checkoutTarget';
 import { normalizeServiceCategoryId } from '../utils/receiptCategory';
 import {
   clearAllStorefrontIdbCaches,
@@ -78,6 +84,7 @@ import {
 } from '../utils/storefrontCacheDb';
 import { HOME_SHOWCASE_LIMIT, mergeCatalogItems } from '../utils/listenerPlan';
 import {
+  CheckoutValidationError,
   buildDeterministicOrderId,
   generateCheckoutIdempotencyKey,
   selectPublishedPlatformsForIndex,
@@ -343,11 +350,7 @@ async function readPlatformsViaIndexWithFallback(
 function mapStoreSettingsDoc(d: Record<string, unknown>): StoreSettings {
   return {
     isPublic: d.isPublic !== false,
-    activeCurrencies: Array.isArray(d.activeCurrencies)
-      ? (d.activeCurrencies.filter((c): c is WalletCurrency =>
-          WALLET_CURRENCIES.includes(c as WalletCurrency)
-        ) as WalletCurrency[])
-      : ['HTG', 'DOP', 'USD'],
+    activeCurrencies: readActiveCurrencies(d.activeCurrencies),
     dopPerUsd: typeof d.dopPerUsd === 'number' && d.dopPerUsd > 0 ? d.dopPerUsd : 68,
     htgPerUsd: typeof d.htgPerUsd === 'number' && d.htgPerUsd > 0 ? d.htgPerUsd : 148.99,
     whatsappNumber: String(d.whatsappNumber ?? ''),
@@ -1997,16 +2000,18 @@ export async function claimReferralCodeForClient(
   uid: string,
   referralCodeInput: string
 ): Promise<void> {
-  const code = clamp(referralCodeInput.toUpperCase(), 32).replace(/[^A-Z0-9_-]/g, '');
-  if (!code || code.length < 4) {
+  const raw = referralCodeInput.trim();
+  if (!validReferralCode(raw)) {
     throw new Error('Code de parrainage invalide.');
   }
+  const code = raw.toUpperCase();
   const refSnap = await getDoc(doc(db, 'referralCodes', code));
   if (!refSnap.exists()) {
     throw new Error('Code de parrainage introuvable. Vérifiez que votre parrain a activé son compte.');
   }
-  const ownerUid = String(refSnap.data()?.ownerUid ?? '');
-  if (!ownerUid || ownerUid === uid) {
+  const ownerUid = referralOwner(code, refSnap.data());
+  if (!ownerUid) throw new Error('Code de parrainage invalide.');
+  if (ownerUid === uid) {
     throw new Error('Vous ne pouvez pas utiliser votre propre code de parrainage.');
   }
   const path = `clients/${uid}`;
@@ -2068,45 +2073,85 @@ export async function submitDepositRequest(params: {
   paymentRef: string;
   senderName: string;
   note: string;
+  idempotencyKey?: string;
 }): Promise<string> {
   if (params.method.kind === 'gateway' || params.method.id === STRIPE_GATEWAY_METHOD_ID) {
     throw new Error('Utilisez le paiement sécurisé Stripe Checkout pour cette méthode.');
   }
-  const depositId = sanitizeId(`dep-${params.uid.slice(0, 8)}-${Date.now()}`);
+  const methodId = params.method.id;
+  if (params.method.kind !== 'manual' || !/^[a-zA-Z0-9_-]{1,80}$/.test(methodId)) {
+    throw new Error('Méthode de dépôt invalide.');
+  }
+  const key = params.idempotencyKey ?? generateCheckoutIdempotencyKey();
+  if (!/^[a-zA-Z0-9_-]{8,48}$/.test(key) || params.paymentRef.trim().length > 120 ||
+      params.senderName.trim().length > 120 || params.note.trim().length > 300) {
+    throw new Error('Référence ou informations de dépôt invalides.');
+  }
+  const depositId = sanitizeId(`dep-${params.uid.slice(0, 8)}-${key}`);
+  const depositRef = doc(db, 'clientDeposits', depositId);
+  const request = {
+    ownerUid: params.uid,
+    clientEmail: clamp(params.clientEmail, 254),
+    clientName: clamp(params.clientName, 120) || 'Client E-TOPUP',
+    methodId,
+    methodName: clamp(params.method.nameFr, 80),
+    currency: params.method.currency,
+    grossAmount: params.grossAmount,
+    feeAmount: params.feeAmount,
+    netCreditAmount: params.netCreditAmount,
+    paymentRef: clamp(params.paymentRef, 120),
+    senderName: clamp(params.senderName, 120),
+    note: clamp(params.note, 300),
+  };
   const path = `clientDeposits/${depositId}`;
   try {
-    await setDoc(doc(db, 'clientDeposits', depositId), {
-      ownerUid: params.uid,
-      clientEmail: clamp(params.clientEmail, 254),
-      clientName: clamp(params.clientName, 120) || 'Client E-TOPUP',
-      methodId: clamp(params.method.id, 80),
-      methodName: clamp(params.method.nameFr, 80),
-      currency: params.method.currency,
-      grossAmount: params.grossAmount,
-      feeAmount: params.feeAmount,
-      netCreditAmount: params.netCreditAmount,
-      paymentRef: clamp(params.paymentRef, 120),
-      senderName: clamp(params.senderName, 120),
-      note: clamp(params.note, 300),
-      status: 'EN_ATTENTE',
-      adminNote: '',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (tx) => {
+      const settings = await tx.get(doc(db, 'storeSettings', 'public'));
+      // Mirror the storefront fallback only for a genuinely empty visible catalogue.
+      // A failed read must never be interpreted as a missing method.
+      const fallback = DEFAULT_DEPOSIT_METHODS.find(m => m.id === methodId && m.kind === 'manual');
+      const useDefault = fallback && (await getDocsFromServer(query(
+        collection(db, 'depositMethods'), where('visibleInClient', '==', true), limit(1)
+      ))).empty;
+      const method = useDefault ? fallback : (await tx.get(doc(db, 'depositMethods', methodId))).data();
+      assertManualDepositQuote(params, method, settings.data()?.activeCurrencies);
+      tx.set(depositRef, {
+        ...request,
+        status: 'EN_ATTENTE',
+        adminNote: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
     });
     return depositId;
   } catch (err) {
+    // A second create cannot overwrite a pending deposit. Resolve an uncertain
+    // first commit from the server only, never from the local Firestore cache.
+    if (params.idempotencyKey) {
+      const saved = await getDocFromServer(depositRef).catch(() => undefined);
+      const data = saved?.data();
+      if (data) {
+        if ((data.kind !== undefined && data.kind !== 'manual') ||
+            !Object.entries(request).every(([field, value]) => data[field] === value)) {
+          throw new Error('Cette référence correspond à une autre demande de dépôt.');
+        }
+        if (data.status === 'EN_ATTENTE' || data.status === 'APPROUVE') return depositId;
+        throw new Error('Cette demande de dépôt est clôturée. Vérifiez son historique.');
+      }
+    }
+    if (err instanceof Error && /Dépôt non enregistré|Montant invalide/.test(err.message)) throw err;
     handleFirestoreError(err, OperationType.CREATE, path);
   }
 }
 
 export async function lookupPromoCode(codeRaw: string): Promise<PromoCode | null> {
-  const code = codeRaw.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-  if (code.length < 2 || code.length > 40) return null;
+  const code = checkoutPromoCode(codeRaw);
+  if (!code) return null;
   try {
     const snap = await getDoc(doc(db, 'promoCodes', code));
     recordFirestoreRead('promoCodes', 1, 'lookupPromoCode');
     if (!snap.exists()) return null;
-    return mapPromoCodeDoc(snap.id, snap.data() as Record<string, unknown>);
+    return readCheckoutPromo(code, snap.data());
   } catch {
     return null;
   }
@@ -2133,9 +2178,16 @@ export async function createClientOrderAtomic(params: {
   orderId: string;
   receiptNumber: string;
   alreadyExists?: boolean;
+  autoFulfillAllowed: boolean;
   existingHexzOrderId?: string;
   existingFulfillmentStatus?: string;
+  existingRefundStatus?: string;
+  existingHexzProductId?: string;
 }> {
+  const promoCode = checkoutPromoCode(params.promo?.code);
+  if (params.promo && !promoCode) {
+    throw new CheckoutValidationError('PROMO_INVALID', 'Code promotionnel invalide.');
+  }
   const attemptKey = params.idempotencyKey || generateCheckoutIdempotencyKey();
   const orderId = buildDeterministicOrderId(params.uid, attemptKey);
   const receiptNumber = `ETP-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${Math.floor(
@@ -2149,16 +2201,58 @@ export async function createClientOrderAtomic(params: {
   try {
     const txResult = await runTransaction(db, async (tx) => {
       const orderRef = doc(db, 'clientOrders', orderId);
-      const existingOrderSnap = await tx.get(orderRef);
+      // A direct get of a missing order is forbidden. Only probe this owner's
+      // exact key. The immutable ledger entry with the same ID prevents a second
+      // debit even if another transaction wins after the query.
+      const matches = await getDocsFromServer(query(
+        collection(db, 'clientOrders'),
+        where('ownerUid', '==', params.uid),
+        where(documentId(), '>=', orderId),
+        where(documentId(), '<=', orderId),
+        limit(1)
+      ));
       totalReads += 1;
-      if (existingOrderSnap.exists()) {
+      if (!matches.empty) {
+        const existingOrderSnap = await tx.get(orderRef);
+        totalReads += 1;
+        if (!existingOrderSnap.exists()) {
+          throw new CheckoutValidationError('ORDER_CONFLICT', 'Cette commande ne peut pas être reprise.');
+        }
         const existingData = existingOrderSnap.data();
+        // Bind every retry to the original purchase before returning any receipt.
+        if (existingData.paymentMethod !== 'WALLET' || existingData.paymentStatus !== 'PAYE' ||
+            typeof existingData.receiptNumber !== 'string' || existingData.receiptNumber.trim().length < 3 ||
+            existingData.receiptNumber.length > 64) {
+          throw new CheckoutValidationError('ORDER_CONFLICT', 'Cette commande ne peut pas être reprise.');
+        }
+        if (existingData.ownerUid !== params.uid || existingData.catalogItemId !== params.item.id ||
+            existingData.promoCode !== promoCode ||
+            existingData.saleCurrency !== params.saleCurrency || existingData.quantity !== params.quantity ||
+            existingData.unitPrice !== params.unitPrice || existingData.discountAmount !== params.discountAmount ||
+            existingData.totalAmount !== params.totalAmount ||
+            !matchesStoredTarget(params.targetPayload, existingData.targetPayloadJson) ||
+            existingData.giftMessage !== clamp(params.giftMessage, 140)) {
+          throw new CheckoutValidationError(
+            existingData.promoCode || params.promo ? 'PROMO_INVALID' : 'ORDER_CONFLICT',
+            'Cette référence correspond à une autre commande.'
+          );
+        }
+        let autoFulfillAllowed = false;
+        if (existingData.hexzProductId && !existingData.hexzOrderId && existingData.refundStatus === 'AUCUN' &&
+            ['EN_ATTENTE', 'EN_COURS'].includes(existingData.fulfillmentStatus)) {
+          const publicSettings = await tx.get(doc(db, 'storeSettings', 'public'));
+          totalReads += 1;
+          autoFulfillAllowed = publicSettings.data()?.autoFulfillHexz === true;
+        }
         return {
           orderId,
-          receiptNumber: String(existingData?.receiptNumber ?? receiptNumber),
+          receiptNumber: existingData.receiptNumber,
+          autoFulfillAllowed,
           alreadyExists: true,
           existingHexzOrderId: String(existingData?.hexzOrderId ?? ''),
-          existingFulfillmentStatus: String(existingData?.fulfillmentStatus ?? ''),
+          existingFulfillmentStatus: String(existingData.fulfillmentStatus ?? ''),
+          existingRefundStatus: String(existingData.refundStatus ?? ''),
+          existingHexzProductId: String(existingData.hexzProductId ?? ''),
         };
       }
 
@@ -2166,9 +2260,7 @@ export async function createClientOrderAtomic(params: {
       const settingsRef = doc(db, 'storeSettings', 'public');
       const walletRef = doc(db, 'clientWallets', walletId);
       const clientRef = doc(db, 'clients', params.uid);
-      const promoRef = params.promo?.code
-        ? doc(db, 'promoCodes', params.promo.code.trim().toUpperCase())
-        : null;
+      const promoRef = promoCode ? doc(db, 'promoCodes', promoCode) : null;
 
       const [catalogSnap, settingsSnap, walletSnap, clientSnap, promoSnap] = await Promise.all([
         tx.get(catalogRef),
@@ -2184,34 +2276,21 @@ export async function createClientOrderAtomic(params: {
         : null;
       const serverSettings = settingsSnap.exists()
         ? mapStoreSettingsDoc(settingsSnap.data() as Record<string, unknown>)
-        : params.settings;
-      const serverWalletBalance = walletSnap.exists()
-        ? Number(walletSnap.data()?.balance ?? 0)
-        : 0;
-      const serverProfile = clientSnap.exists()
-        ? mapClientProfileDoc(clientSnap.id, clientSnap.data() as Record<string, unknown>)
-        : params.profile;
-      const serverPromo =
-        promoSnap && promoSnap.exists()
-          ? mapPromoCodeDoc(promoSnap.id, promoSnap.data() as Record<string, unknown>)
-          : null;
-
-      // Optional referral reads (must happen BEFORE any tx.set/tx.update)
-      let sponsorUid = '';
-      if (serverProfile.referredByUid && !serverProfile.referralRewarded) {
-        const refDoc = await tx.get(doc(db, 'referralCodes', serverProfile.referredByUid));
-        totalReads += 1;
-        if (refDoc.exists()) {
-          const ownerUid = String(refDoc.data()?.ownerUid ?? '').trim();
-          if (ownerUid && ownerUid !== params.uid) {
-            const sponsorSnap = await tx.get(doc(db, 'clients', ownerUid));
-            totalReads += 1;
-            if (sponsorSnap.exists()) {
-              sponsorUid = ownerUid;
-            }
-          }
-        }
+        : { ...DEFAULT_STORE_SETTINGS, autoFulfillHexz: false };
+      const walletData = walletSnap.data();
+      if (walletSnap.exists() && (walletData?.ownerUid !== params.uid ||
+          walletData.currency !== params.saleCurrency || typeof walletData.balance !== 'number')) {
+        throw new CheckoutValidationError('INVALID_BALANCE', 'Portefeuille incohérent avec la commande.');
       }
+      const serverWalletBalance = walletData?.balance ?? 0;
+      const profileData = clientSnap.data();
+      // Check the persisted status before the display mapper can default it to ACTIF.
+      if (!profileData || profileData.uid !== params.uid ||
+          !['ACTIF', 'SUSPENDU', 'SUPPRESSION_DEMANDEE'].includes(profileData.accountStatus)) {
+        throw new CheckoutValidationError('INVALID_PROFILE', 'Profil client absent ou incohérent.');
+      }
+      const serverProfile = mapClientProfileDoc(clientSnap.id, profileData);
+      const serverPromo = readCheckoutPromo(promoCode, promoSnap?.data());
 
       const validated = validateServerOrderTransactionInputs({
         serverItem,
@@ -2219,7 +2298,7 @@ export async function createClientOrderAtomic(params: {
         serverWalletBalance,
         serverSettings,
         serverPromo,
-        requestedPromoCode: params.promo?.code ?? null,
+        requestedPromoCode: promoCode || null,
         saleCurrency: params.saleCurrency,
         quantity: params.quantity,
         expectedUnitPrice: params.unitPrice,
@@ -2227,20 +2306,42 @@ export async function createClientOrderAtomic(params: {
         accountStatus: serverProfile.accountStatus,
       });
 
+      if (params.promo && (!validated.validatedPromo || params.discountAmount !== validated.serverDiscountAmount)) {
+        throw new CheckoutValidationError('PROMO_INVALID', 'La remise a changé. Veuillez vérifier la commande.');
+      }
       const liveItem = serverItem!;
+      let targetPayloadJson: string;
+      try {
+        targetPayloadJson = validateTarget(params.targetPayload, liveItem).targetPayloadJson;
+      } catch (error) {
+        if (error instanceof TargetError) throw new CheckoutValidationError('INVALID_TARGET', error.message);
+        throw error;
+      }
+      // Display defaults must never reopen a referral window or infer an unpaid bonus.
+      const referralCode = typeof profileData.referredByUid === 'string' ? profileData.referredByUid : '';
       const referralEval = evaluateReferralBonusEligibility({
-        referredByUid: serverProfile.referredByUid,
-        referralRewarded: serverProfile.referralRewarded,
-        accountCreatedAtMs: Date.parse(serverProfile.createdAtIso),
+        referredByUid: referralCode,
+        referralRewarded: profileData.referralRewarded !== false,
+        accountCreatedAtMs: profileData.createdAt instanceof Timestamp ? profileData.createdAt.toMillis() : NaN,
         orderCreatedAtMs: Date.now(),
         orderTotalAmount: validated.serverTotalAmount,
         orderCurrency: params.saleCurrency,
         settings: serverSettings,
       });
-      const qualifiedSponsorUid =
-        referralEval.eligible && referralEval.bonusUsdPoints > 0 && sponsorUid ? sponsorUid : '';
+      // The buyer can read the referral code, never the sponsor's private profile.
+      // The atomic update below requires an existing sponsor and uses increment.
+      let qualifiedSponsorUid = '';
+      if (referralEval.eligible && referralEval.bonusUsdPoints > 0 && validReferralCode(referralCode)) {
+        const refDoc = await tx.get(doc(db, 'referralCodes', referralCode));
+        totalReads += 1;
+        const ownerUid = referralOwner(referralCode, refDoc.data());
+        if (ownerUid && ownerUid !== params.uid) qualifiedSponsorUid = ownerUid;
+      }
 
-      const hasHexzAuto = Boolean(liveItem.hexzProductId && serverSettings.autoFulfillHexz);
+      const productId = clamp(liveItem.hexzProductId, 128);
+      // Match the delivery route. Display defaults cannot authorize fulfillment.
+      const hasHexzAuto = Boolean(productId) && settingsSnap.data()?.autoFulfillHexz === true;
+      const fulfillmentStatus = hasHexzAuto ? 'EN_COURS' : 'EN_ATTENTE';
       let writesInTx = 0;
 
       // 1. Update independent currency wallet balance
@@ -2271,14 +2372,14 @@ export async function createClientOrderAtomic(params: {
       tx.set(orderRef, {
         ownerUid: params.uid,
         receiptNumber,
-        clientEmail: clamp(params.clientEmail, 254),
-        clientName: clamp(params.clientName, 120) || 'Client E-TOPUP',
+        clientEmail: clamp(serverProfile.email, 254),
+        clientName: clamp(serverProfile.displayName, 120) || 'Client E-TOPUP',
         catalogItemId: liveItem.id,
         category: liveItem.category,
         brand: clamp(liveItem.brand, 80),
         productName: clamp(liveItem.productName, 140),
         region: clamp(liveItem.region, 80),
-        hexzProductId: clamp(liveItem.hexzProductId, 128),
+        hexzProductId: productId,
         quantity: params.quantity,
         unitPrice: validated.serverUnitPrice,
         promoCode: validated.validatedPromo ? validated.validatedPromo.code : '',
@@ -2287,12 +2388,12 @@ export async function createClientOrderAtomic(params: {
         saleCurrency: params.saleCurrency,
         paymentMethod: 'WALLET',
         paymentStatus: 'PAYE',
-        fulfillmentStatus: hasHexzAuto ? 'EN_COURS' : 'EN_ATTENTE',
+        fulfillmentStatus,
         hexzOrderId: '',
         hexzReferenceCode: '',
         giftCardCode: '',
         deliveredCodes: [],
-        targetPayloadJson: serializeTargetPayloadSafe(params.targetPayload, 400),
+        targetPayloadJson,
         giftMessage: clamp(params.giftMessage, 140),
         fulfillmentError: '',
         loyaltyPointsEarned: validated.loyaltyPointsEarned,
@@ -2332,7 +2433,7 @@ export async function createClientOrderAtomic(params: {
           lastReferralOrderId: orderId,
           updatedAt: serverTimestamp(),
         });
-        const minUsdLabel = serverSettings.referralMinOrderUsd || 10;
+        const minUsdLabel = serverSettings.referralMinOrderUsd ?? 10;
         const winDaysLabel = serverSettings.referralWindowDays || 7;
         tx.set(doc(db, 'clientNotifications', sanitizeId(`notif-ref-${orderId}`)), {
           ownerUid: qualifiedSponsorUid,
@@ -2380,6 +2481,10 @@ export async function createClientOrderAtomic(params: {
         orderId,
         receiptNumber,
         alreadyExists: false,
+        autoFulfillAllowed: hasHexzAuto,
+        existingFulfillmentStatus: fulfillmentStatus,
+        existingRefundStatus: 'AUCUN',
+        existingHexzProductId: productId,
         existingHexzOrderId: '',
       };
     });
@@ -2415,7 +2520,7 @@ export async function convertLoyaltyPointsAtomic(params: {
     params.settings
   );
   if (
-    creditAmount <= 0 ||
+    !WALLET_CURRENCIES.includes(params.currency) || creditAmount <= 0 ||
     params.pointsToRedeem < MIN_LOYALTY_REDEEM_POINTS ||
     params.pointsToRedeem > params.currentCurrencyLoyaltyPoints
   ) {
@@ -2424,10 +2529,6 @@ export async function convertLoyaltyPointsAtomic(params: {
 
   const txId = sanitizeId(`loy-${params.uid.slice(0, 6)}-${Date.now()}`);
   const walletId = `${params.uid}_${params.currency}`;
-  const balanceAfter = roundForCurrency(
-    params.currentWalletBalance + creditAmount,
-    params.currency
-  );
   const bucketField =
     params.currency === 'USD'
       ? 'loyaltyPointsUsd'
@@ -2435,36 +2536,63 @@ export async function convertLoyaltyPointsAtomic(params: {
       ? 'loyaltyPointsDop'
       : 'loyaltyPointsHtg';
 
-  const batch = writeBatch(db);
-  batch.update(doc(db, 'clients', params.uid), {
-    [bucketField]: params.currentCurrencyLoyaltyPoints - params.pointsToRedeem,
-    lastLoyaltyTxId: txId,
-    lastLoyaltyCurrency: params.currency,
-    updatedAt: serverTimestamp(),
-  });
-  batch.update(doc(db, 'clientWallets', walletId), {
-    balance: balanceAfter,
-    lastTxId: txId,
-    updatedAt: serverTimestamp(),
-  });
-  batch.set(doc(db, 'clientLedger', txId), {
-    ownerUid: params.uid,
-    currency: params.currency,
-    type: 'LOYALTY_CONVERSION',
-    direction: 'CREDIT',
-    amount: creditAmount,
-    balanceBefore: params.currentWalletBalance,
-    balanceAfter,
-    reference: `${params.pointsToRedeem} PTS ${params.currency}`,
-    descriptionFr: `Conversion fidélité (${params.pointsToRedeem} pts -> ${creditAmount} ${params.currency})`,
-    descriptionEs: `Conversión fidelidad (${params.pointsToRedeem} pts -> ${creditAmount} ${params.currency})`,
-    createdAt: serverTimestamp(),
-  });
-
+  const clientRef = doc(db, 'clients', params.uid);
+  const walletRef = doc(db, 'clientWallets', walletId);
   try {
-    await batch.commit();
+    await runTransaction(db, async (batch) => {
+      const [profileSnapshot, walletSnapshot, settingsSnapshot] = await Promise.all([
+        batch.get(clientRef),
+        batch.get(walletRef),
+        batch.get(doc(db, 'storeSettings', 'public')),
+      ]);
+      const client = profileSnapshot.data();
+      const wallet = walletSnapshot.data();
+      if (!client || client.uid !== params.uid || client.accountStatus !== 'ACTIF') {
+        throw new Error('Profil indisponible pour cette conversion.');
+      }
+      // Recheck the confirmed amount on every retry, including when settings were deleted.
+      const settings = settingsSnapshot.data();
+      const rate = settings?.loyaltyRedeemPtsPerUnit;
+      if ((settings && Object.hasOwn(settings, 'loyaltyRedeemPtsPerUnit') &&
+          (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0)) ||
+          computeLoyaltyConversionCredit(params.pointsToRedeem, params.currency, settings) !== creditAmount) {
+        throw new Error('Taux de conversion modifié ou invalide. Actualisez avant de confirmer.');
+      }
+      if (!wallet || wallet.ownerUid !== params.uid || wallet.currency !== params.currency ||
+          !Number.isSafeInteger(params.pointsToRedeem) || !Number.isFinite(creditAmount) ||
+          !Number.isFinite(wallet.balance) || wallet.balance !== params.currentWalletBalance ||
+          !Number.isSafeInteger(client[bucketField]) || client[bucketField] !== params.currentCurrencyLoyaltyPoints) {
+        throw new Error('Solde ou points modifiés. Actualisez avant de confirmer.');
+      }
+      const balanceAfter = creditBalance(wallet.balance, creditAmount);
+      batch.update(clientRef, {
+        [bucketField]: params.currentCurrencyLoyaltyPoints - params.pointsToRedeem,
+        lastLoyaltyTxId: txId,
+        lastLoyaltyCurrency: params.currency,
+        updatedAt: serverTimestamp(),
+      });
+      batch.update(walletRef, {
+        balance: balanceAfter,
+        lastTxId: txId,
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'clientLedger', txId), {
+        ownerUid: params.uid,
+        currency: params.currency,
+        type: 'LOYALTY_CONVERSION',
+        direction: 'CREDIT',
+        amount: creditAmount,
+        balanceBefore: params.currentWalletBalance,
+        balanceAfter,
+        reference: `${params.pointsToRedeem} PTS ${params.currency}`,
+        descriptionFr: `Conversion fidélité (${params.pointsToRedeem} pts -> ${creditAmount} ${params.currency})`,
+        descriptionEs: `Conversión fidelidad (${params.pointsToRedeem} pts -> ${creditAmount} ${params.currency})`,
+        createdAt: serverTimestamp(),
+      });
+    });
     return creditAmount;
   } catch (err) {
+    if (err instanceof Error && /Solde ou points modifiés|Montant invalide|Taux de conversion modifié|Profil indisponible pour cette conversion/.test(err.message)) throw err;
     handleFirestoreError(err, OperationType.WRITE, `clientLedger/${txId}`);
   }
 }
@@ -3097,25 +3225,29 @@ export async function savePromoCodeAdmin(promo: PromoCode): Promise<void> {
   if (codeId.length < 2) throw new Error('Code promo invalide.');
   const ref = doc(db, 'promoCodes', codeId);
   try {
-    const snap = await getDoc(ref);
-    const payload = {
-      code: codeId,
-      discountType: promo.discountType,
-      discountValue: Math.max(0, promo.discountValue),
-      currency: promo.currency,
-      minOrderAmount: Math.max(0, promo.minOrderAmount),
-      maxUses: Math.max(1, Math.round(promo.maxUses)),
-      usedCount: snap.exists() ? Number(snap.data().usedCount ?? 0) : 0,
-      lastOrderId: snap.exists() ? String(snap.data().lastOrderId ?? '') : '',
-      active: promo.active,
-      expiresAtIso: clamp(promo.expiresAtIso, 64),
-      updatedAt: serverTimestamp(),
-    };
-    if (snap.exists()) {
-      await updateDoc(ref, payload);
-    } else {
-      await setDoc(ref, { ...payload, createdAt: serverTimestamp() });
-    }
+    // A concurrent redemption must never be rolled back by an editor.
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      const payload = {
+        code: codeId,
+        discountType: promo.discountType,
+        discountValue: Math.max(0, promo.discountValue),
+        currency: promo.currency,
+        minOrderAmount: Math.max(0, promo.minOrderAmount),
+        maxUses: Math.max(1, Math.round(promo.maxUses)),
+        active: promo.active,
+        expiresAtIso: clamp(promo.expiresAtIso, 64),
+        updatedAt: serverTimestamp(),
+      };
+      if (snap.exists()) {
+        if (payload.maxUses < snap.data().usedCount) {
+          throw new Error('La limite est inférieure aux utilisations déjà enregistrées.');
+        }
+        tx.update(ref, payload);
+      } else {
+        tx.set(ref, { ...payload, usedCount: 0, lastOrderId: '', createdAt: serverTimestamp() });
+      }
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `promoCodes/${codeId}`);
   }
@@ -3205,16 +3337,28 @@ export async function approveClientDepositAtomic(
       }
       assertManualDepositPendingForTransition(String(depData.status ?? ''), 'approve');
 
-      const ownerUid = String(depData.ownerUid ?? deposit.ownerUid);
-      const currency = (WALLET_CURRENCIES.includes(depData.currency as WalletCurrency)
-        ? depData.currency
-        : deposit.currency) as WalletCurrency;
-      const netCreditAmount = Number(depData.netCreditAmount ?? deposit.netCreditAmount);
-      const methodName = String(depData.methodName ?? deposit.methodName);
-      const paymentRef = String(depData.paymentRef ?? deposit.paymentRef);
+      // The wallet path was selected from the reviewed snapshot. Never redirect a stale approval.
+      const { ownerUid, currency, netCreditAmount, methodName, paymentRef } = deposit;
+      const wallet = wSnap.exists() ? wSnap.data() : null;
+      const unchanged = sameManualDeposit(deposit, depData, depData.updatedAt ? tsToIso(depData.updatedAt) : '');
+      const blocked = 'Ce dépôt ne peut plus être approuvé. Actualisez et vérifiez les montants et le portefeuille.';
+      if (!unchanged || !ownerUid || !WALLET_CURRENCIES.includes(currency) ||
+          !deposit.methodId || !paymentRef ||
+          (wallet && (wallet.ownerUid !== ownerUid || wallet.currency !== currency))) {
+        throw new Error(blocked);
+      }
 
-      const currentBalance = wSnap.exists() ? Number(wSnap.data().balance ?? 0) : 0;
-      const nextBalance = roundForCurrency(currentBalance + netCreditAmount, currency);
+      const cents = (value: number) => {
+        const units = Math.round(value * 100);
+        if (!Number.isSafeInteger(units) || units < 0 || units / 100 !== value) throw new Error(blocked);
+        return units;
+      };
+      const net = cents(netCreditAmount);
+      if (!net || cents(deposit.grossAmount) - cents(deposit.feeAmount) !== net) throw new Error(blocked);
+      const currentBalance = wallet ? wallet.balance : 0;
+      const total = cents(currentBalance) + net;
+      const nextBalance = total / 100;
+      if (cents(nextBalance) !== total) throw new Error(blocked);
 
       if (wSnap.exists()) {
         tx.update(walletRef, {
@@ -3294,6 +3438,10 @@ export async function rejectClientDepositAdmin(
       }
       assertManualDepositPendingForTransition(String(depData.status ?? ''), 'reject');
 
+      if (!sameManualDeposit(deposit, depData, depData.updatedAt ? tsToIso(depData.updatedAt) : '')) {
+        throw new Error('Ce dépôt ne peut plus être rejeté. Actualisez et vérifiez la demande.');
+      }
+
       tx.update(depositRef, {
         status: 'REJETE',
         adminNote: clamp(adminNote, 300) || 'Justificatif non validé',
@@ -3320,68 +3468,88 @@ export async function rejectClientDepositAdmin(
   }
 }
 
+export async function rejectClientRefundAtomic(order: ClientOrder): Promise<void> {
+  const orderRef = doc(db, 'clientOrders', order.id);
+  await runTransaction(db, async tx => {
+    const current = (await tx.get(orderRef)).data();
+    assertRefundReview(order, current, current?.updatedAt ? tsToIso(current.updatedAt) : '');
+    tx.update(orderRef, { refundStatus: 'REJETE', updatedAt: serverTimestamp() });
+  });
+}
+
 export async function approveClientRefundAtomic(order: ClientOrder): Promise<void> {
-  const walletId = `${order.ownerUid}_${order.saleCurrency}`;
-  const walletRef = doc(db, 'clientWallets', walletId);
-  const wSnap = await getDoc(walletRef);
-  const currentBalance = wSnap.exists() ? Number(wSnap.data().balance ?? 0) : 0;
-  const nextBalance = roundForCurrency(currentBalance + order.totalAmount, order.saleCurrency);
-  const txId = sanitizeId(`ref-${order.id}`);
-
-  const batch = writeBatch(db);
-  if (wSnap.exists()) {
-    batch.update(walletRef, {
-      balance: nextBalance,
-      lastTxId: txId,
-      updatedAt: serverTimestamp(),
-    });
-  } else {
-    batch.set(walletRef, {
-      ownerUid: order.ownerUid,
-      currency: order.saleCurrency,
-      balance: nextBalance,
-      lastTxId: txId,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  }
-
-  batch.set(doc(db, 'clientLedger', txId), {
-    ownerUid: order.ownerUid,
-    currency: order.saleCurrency,
-    type: 'REFUND',
-    direction: 'CREDIT',
-    amount: order.totalAmount,
-    balanceBefore: currentBalance,
-    balanceAfter: nextBalance,
-    reference: order.receiptNumber,
-    descriptionFr: `Remboursement commande ${order.receiptNumber}`,
-    descriptionEs: `Reembolso pedido ${order.receiptNumber}`,
-    createdAt: serverTimestamp(),
-  });
-
-  batch.update(doc(db, 'clientOrders', order.id), {
-    paymentStatus: 'REMBOURSE',
-    refundStatus: 'APPROUVE',
-    updatedAt: serverTimestamp(),
-  });
-
-  batch.set(doc(db, 'clientNotifications', sanitizeId(`notif-${txId}`)), {
-    ownerUid: order.ownerUid,
-    kind: 'refund',
-    titleFr: `Remboursement crédité (${order.totalAmount} ${order.saleCurrency})`,
-    titleEs: `Reembolso acreditado (${order.totalAmount} ${order.saleCurrency})`,
-    bodyFr: `La commande ${order.receiptNumber} a été remboursée sur votre portefeuille.`,
-    bodyEs: `El pedido ${order.receiptNumber} ha sido reembolsado a tu billetera.`,
-    read: false,
-    linkView: 'orders',
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-
+  const orderRef = doc(db, 'clientOrders', order.id);
+  const walletRef = doc(db, 'clientWallets', order.ownerUid + '_' + order.saleCurrency);
+  const txId = sanitizeId('ref-' + order.id);
   try {
-    await batch.commit();
+    await runTransaction(db, async (batch) => {
+      const current = (await batch.get(orderRef)).data();
+      assertRefundReview(order, current, current?.updatedAt ? tsToIso(current.updatedAt) : '');
+      if (order.paymentMethod !== 'WALLET' || order.ownerUid === 'guest' ||
+          !WALLET_CURRENCIES.includes(order.saleCurrency)) {
+        throw new Error('Remboursement bloqué. Vérifier le moyen de paiement d’origine.');
+      }
+      const [wSnap, purchase] = await Promise.all([
+        batch.get(walletRef), batch.get(doc(db, 'clientLedger', order.id)),
+      ]);
+      const wallet = wSnap.data();
+      if (wallet && (wallet.ownerUid !== order.ownerUid || wallet.currency !== order.saleCurrency)) {
+        throw new Error('Portefeuille incompatible.');
+      }
+      const currentBalance = wallet ? wallet.balance : 0;
+      const nextBalance = refundBalance(order, purchase.data(), currentBalance);
+      if (wSnap.exists()) {
+        batch.update(walletRef, {
+          balance: nextBalance,
+          lastTxId: txId,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(walletRef, {
+          ownerUid: order.ownerUid,
+          currency: order.saleCurrency,
+          balance: nextBalance,
+          lastTxId: txId,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      batch.set(doc(db, 'clientLedger', txId), {
+        ownerUid: order.ownerUid,
+        currency: order.saleCurrency,
+        type: 'REFUND',
+        direction: 'CREDIT',
+        amount: order.totalAmount,
+        balanceBefore: currentBalance,
+        balanceAfter: nextBalance,
+        reference: order.receiptNumber,
+        descriptionFr: `Remboursement commande ${order.receiptNumber}`,
+        descriptionEs: `Reembolso pedido ${order.receiptNumber}`,
+        createdAt: serverTimestamp(),
+      });
+
+      batch.update(orderRef, {
+        paymentStatus: 'REMBOURSE',
+        refundStatus: 'APPROUVE',
+        updatedAt: serverTimestamp(),
+      });
+
+      batch.set(doc(db, 'clientNotifications', sanitizeId(`notif-${txId}`)), {
+        ownerUid: order.ownerUid,
+        kind: 'refund',
+        titleFr: `Remboursement crédité (${order.totalAmount} ${order.saleCurrency})`,
+        titleEs: `Reembolso acreditado (${order.totalAmount} ${order.saleCurrency})`,
+        bodyFr: `La commande ${order.receiptNumber} a été remboursée sur votre portefeuille.`,
+        bodyEs: `El pedido ${order.receiptNumber} ha sido reembolsado a tu billetera.`,
+        read: false,
+        linkView: 'orders',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
   } catch (err) {
+    if (err instanceof Error && /Remboursement bloqué|Portefeuille incompatible|Montant invalide/.test(err.message)) throw err;
     handleFirestoreError(err, OperationType.WRITE, `clientOrders/${order.id}`);
   }
 }
@@ -3391,29 +3559,41 @@ export async function updateClientOrderManualFulfillAdmin(params: {
   fulfillmentStatus: ClientOrder['fulfillmentStatus'];
   giftCardCode: string;
 }): Promise<void> {
-  const batch = writeBatch(db);
-  batch.update(doc(db, 'clientOrders', params.order.id), {
-    fulfillmentStatus: params.fulfillmentStatus,
-    giftCardCode: clamp(params.giftCardCode, 400),
-    deliveredCodes: params.giftCardCode ? [clamp(params.giftCardCode, 200)] : [],
-    updatedAt: serverTimestamp(),
-  });
-  batch.set(doc(db, 'clientNotifications', sanitizeId(`notif-ord-${Date.now()}`)), {
-    ownerUid: params.order.ownerUid,
-    kind: 'order',
-    titleFr: `Mise à jour commande ${params.order.receiptNumber}`,
-    titleEs: `Actualización pedido ${params.order.receiptNumber}`,
-    bodyFr: `Statut livraison : ${params.fulfillmentStatus}`,
-    bodyEs: `Estado de entrega: ${params.fulfillmentStatus}`,
-    read: false,
-    linkView: 'orders',
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
+  const { order, fulfillmentStatus } = params;
+  const code = params.giftCardCode.trim();
+  if (code.length > 400) throw Error('Code de livraison trop long.');
+  const orderRef = doc(db, 'clientOrders', order.id);
+  const notificationRef = doc(collection(db, 'clientNotifications'));
   try {
-    await batch.commit();
+    await runTransaction(db, async tx => {
+      const current = (await tx.get(orderRef)).data();
+      assertManualFulfillmentReview(order, current,
+        current?.updatedAt instanceof Timestamp ? tsToIso(current.updatedAt) : '');
+      // A status-only edit must preserve all codes, including multi-code orders.
+      tx.update(orderRef, {
+        fulfillmentStatus,
+        ...(code === (order.giftCardCode ?? '').trim() ? {} : {
+          giftCardCode: code,
+          deliveredCodes: code ? [code] : [],
+        }),
+        updatedAt: serverTimestamp(),
+      });
+      tx.set(notificationRef, {
+        ownerUid: order.ownerUid,
+        kind: 'order',
+        titleFr: `Mise à jour commande ${order.receiptNumber}`,
+        titleEs: `Actualización pedido ${order.receiptNumber}`,
+        bodyFr: `Statut livraison : ${fulfillmentStatus}`,
+        bodyEs: `Estado de entrega: ${fulfillmentStatus}`,
+        read: false,
+        linkView: 'orders',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `clientOrders/${params.order.id}`);
+    if (err instanceof Error && err.message.startsWith('Livraison bloquée')) throw err;
+    handleFirestoreError(err, OperationType.WRITE, `clientOrders/${order.id}`);
   }
 }
 
@@ -3712,6 +3892,7 @@ export async function createStripeProductCheckoutSession(
     quantity: number;
     saleCurrency: WalletCurrency;
     promoCode?: string;
+    promoQuote?: { discountMinor: number; netMinor: number };
     targetPayload?: Record<string, string>;
     giftMessage?: string;
     paymentMethodChoice?: 'card' | 'crypto';
@@ -3730,7 +3911,8 @@ export async function createStripeProductCheckoutSession(
       catalogItemId: params.catalogItemId,
       quantity: params.quantity,
       saleCurrency: params.saleCurrency,
-      promoCode: params.promoCode || undefined,
+      promoCode: params.promoCode,
+      promoQuote: params.promoQuote,
       targetPayload: params.targetPayload,
       giftMessage: params.giftMessage || undefined,
       paymentMethodChoice: params.paymentMethodChoice ?? 'card',
@@ -3797,7 +3979,7 @@ export async function createGuestStripeCheckoutSession(params: {
 }
 
 export interface StripeReturnStatusResponse {
-  verificationStatus: 'CANCELLED' | 'EXPIRED' | 'PENDING_ADMIN_VERIFICATION' | 'UNPAID';
+  verificationStatus: 'CANCELLED' | 'EXPIRED' | 'PENDING_ADMIN_VERIFICATION' | 'UNPAID' | 'UNAVAILABLE';
   internalRef: string | null;
   flow?: 'wallet_topup' | 'client_product' | 'guest_product' | null;
   stripeMode?: 'test' | 'live';

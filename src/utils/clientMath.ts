@@ -15,6 +15,14 @@ import { roundMoney } from './orderMath.ts';
 
 export const WALLET_CURRENCIES: readonly WalletCurrency[] = ['HTG', 'DOP', 'USD'] as const;
 
+// Older settings omitted the field. An explicit invalid list cannot grant a currency.
+export function readActiveCurrencies(value: unknown): WalletCurrency[] {
+  if (value === undefined) return [...WALLET_CURRENCIES];
+  if (!Array.isArray(value) || value.length > WALLET_CURRENCIES.length ||
+      !value.every(currency => WALLET_CURRENCIES.includes(currency))) return [];
+  return [...new Set<WalletCurrency>(value)];
+}
+
 export const DEFAULT_FX_RATES = {
   dopPerUsd: 68,
   htgPerUsd: 148.99,
@@ -327,7 +335,7 @@ export function validateAndComputePromo(
   }
   if (promo.expiresAtIso) {
     const exp = Date.parse(promo.expiresAtIso);
-    if (Number.isFinite(exp) && exp < now.getTime()) {
+    if (!Number.isFinite(exp) || !Number.isFinite(now.getTime()) || exp <= now.getTime()) {
       return { valid: false, reason: 'expired', discountAmount: 0 };
     }
   }
@@ -467,7 +475,7 @@ export function evaluateReferralBonusEligibility(params: {
   const bonusUsd =
     typeof params.settings.referralBonusUsd === 'number' &&
     Number.isFinite(params.settings.referralBonusUsd) &&
-    params.settings.referralBonusUsd > 0
+    params.settings.referralBonusUsd >= 0
       ? roundMoney(params.settings.referralBonusUsd)
       : 0.1;
   const bonusUsdPoints = Math.max(0, Math.round(bonusUsd * 100));
@@ -526,6 +534,17 @@ export function getReferralWindowRemaining(
     daysLeft: Math.floor(remainingMs / (24 * 60 * 60 * 1000)),
     hoursLeft: Math.ceil(remainingMs / (60 * 60 * 1000)),
   };
+}
+
+export function validReferralCode(code: string): boolean {
+  return /^[A-Za-z0-9_-]{4,32}$/.test(code);
+}
+
+// Never coerce a legacy field or trim a document ID into another account.
+export function referralOwner(code: string, mapping?: { code?: unknown; ownerUid?: unknown }): string {
+  if (!validReferralCode(code) || mapping?.code !== code) return '';
+  const owner = mapping.ownerUid;
+  return typeof owner === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(owner) ? owner : '';
 }
 
 export function generateReferralCode(uid: string): string {

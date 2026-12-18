@@ -73,9 +73,20 @@ export const SupplierScanModal: React.FC<SupplierScanModalProps> = ({
   const [scanResult, setScanResult] = useState<ScanExtractionResult | null>(null);
   const [isEditingManual, setIsEditingManual] = useState(false);
 
+  const generation = useRef(0);
+  const active = useRef<AbortController | null>(null);
+  React.useEffect(() => () => {
+    generation.current++;
+    active.current?.abort();
+    active.current = null;
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const resetModalState = () => {
+    generation.current++;
+    active.current?.abort();
+    active.current = null;
     setPreviewUrl(null);
     setFileName('');
     setScanResult(null);
@@ -90,6 +101,8 @@ export const SupplierScanModal: React.FC<SupplierScanModalProps> = ({
   };
 
   const handleFile = (file: File) => {
+    resetModalState();
+    const current = generation.current;
     const validTypes = ['image/png', 'image/jpeg', 'image/jpg'];
     if (!validTypes.includes(file.type.toLowerCase())) {
       setErrorMessage('Format non pris en charge. Importez une image PNG, JPG ou JPEG.');
@@ -108,6 +121,7 @@ export const SupplierScanModal: React.FC<SupplierScanModalProps> = ({
           reader.result,
           file.type || 'image/png'
         );
+        if (generation.current !== current) return;
         setPreviewUrl(optimized.dataUrl);
         setMimeType(optimized.mimeType);
       }
@@ -116,11 +130,12 @@ export const SupplierScanModal: React.FC<SupplierScanModalProps> = ({
   };
 
   const handleAnalyze = async () => {
-    if (!previewUrl) return;
+    if (!previewUrl || active.current) return;
     setIsAnalyzing(true);
     setErrorMessage(null);
 
     const controller = new AbortController();
+    active.current = controller;
     const timeoutId = setTimeout(() => controller.abort(), 28000);
 
     try {
@@ -129,6 +144,7 @@ export const SupplierScanModal: React.FC<SupplierScanModalProps> = ({
         throw new Error('Connectez-vous avec Google pour utiliser le scan de capture.');
       }
       const idToken = await currentUser.getIdToken();
+      if (active.current !== controller) return;
       const response = await fetch('/api/scan-supplier-screenshot', {
         method: 'POST',
         headers: {
@@ -154,8 +170,9 @@ export const SupplierScanModal: React.FC<SupplierScanModalProps> = ({
         throw new Error(parsed.error);
       }
 
-      setScanResult(parsed.data);
+      if (active.current === controller) setScanResult(parsed.data);
     } catch (error) {
+      if (active.current !== controller) return;
       if (error instanceof DOMException && error.name === 'AbortError') {
         setErrorMessage(
           "L'analyse a pris trop de temps. Vérifiez votre connexion ou réessayez dans un instant."
@@ -169,7 +186,10 @@ export const SupplierScanModal: React.FC<SupplierScanModalProps> = ({
       }
     } finally {
       clearTimeout(timeoutId);
-      setIsAnalyzing(false);
+      if (active.current === controller) {
+        active.current = null;
+        setIsAnalyzing(false);
+      }
     }
   };
 

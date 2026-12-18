@@ -11,6 +11,7 @@ import {
   evaluateDailyCatalogMaintenanceGuard,
   findOrdersEligibleForAutoRecovery,
   findStaleUndeliveredPaidOrders,
+  createCheckoutAttempt,
   generateCheckoutIdempotencyKey,
   getFirestoreQuotaHealth,
   getPacificDateKey,
@@ -369,42 +370,26 @@ function makeOrder(overrides: Partial<ClientOrder> = {}): ClientOrder {
   };
 }
 
-test('shouldRetryCheckoutFulfillment triggers fulfillClientOrderServer on alreadyExists when hexzOrderId is empty', () => {
-  assert.equal(
-    shouldRetryCheckoutFulfillment({
-      alreadyExists: false,
-      hexzProductId: 'hx-psn-10',
-      autoFulfillHexz: true,
-    }),
-    true
-  );
-  assert.equal(
-    shouldRetryCheckoutFulfillment({
-      alreadyExists: true,
-      existingHexzOrderId: '',
-      hexzProductId: 'hx-psn-10',
-      autoFulfillHexz: true,
-    }),
-    true
-  );
-  assert.equal(
-    shouldRetryCheckoutFulfillment({
-      alreadyExists: true,
-      existingHexzOrderId: 'hz-ord-999',
-      hexzProductId: 'hx-psn-10',
-      autoFulfillHexz: true,
-    }),
-    false
-  );
-  assert.equal(
-    shouldRetryCheckoutFulfillment({
-      alreadyExists: true,
-      existingHexzOrderId: '',
-      hexzProductId: 'hx-psn-10',
-      autoFulfillHexz: false,
-    }),
-    false
-  );
+test('checkout retries only the original pending product without refund or provider order', () => {
+  const initial = { hexzProductId: 'hx-psn-10', autoFulfillHexz: true };
+  assert.equal(shouldRetryCheckoutFulfillment({ ...initial, alreadyExists: false }), false);
+  assert.equal(shouldRetryCheckoutFulfillment({ ...initial, alreadyExists: true }), false);
+  const retry = {
+    ...initial, alreadyExists: true, existingHexzOrderId: '', existingRefundStatus: 'AUCUN',
+    existingFulfillmentStatus: 'EN_COURS', existingHexzProductId: initial.hexzProductId,
+  };
+  assert.equal(shouldRetryCheckoutFulfillment(retry), true);
+  const created = { ...retry, alreadyExists: false };
+  assert.equal(shouldRetryCheckoutFulfillment(created), true);
+  assert.equal(shouldRetryCheckoutFulfillment({ ...created, existingFulfillmentStatus: 'EN_ATTENTE' }), false);
+  assert.equal(shouldRetryCheckoutFulfillment({ ...created, existingHexzProductId: 'changed' }), false);
+  assert.equal(shouldRetryCheckoutFulfillment({ ...retry, existingFulfillmentStatus: 'EN_ATTENTE' }), true);
+  for (const change of [
+    { existingHexzOrderId: 'hz-ord-999' }, { autoFulfillHexz: false },
+    { existingRefundStatus: 'DEMANDE' }, { existingRefundStatus: 'APPROUVE' },
+    { existingFulfillmentStatus: 'LIVRE' }, { existingFulfillmentStatus: 'ECHEC' },
+    { existingHexzProductId: '' }, { existingHexzProductId: 'other' },
+  ]) assert.equal(shouldRetryCheckoutFulfillment({ ...retry, ...change }), false);
 });
 
 test('findOrdersEligibleForAutoRecovery & isClientOrderRetryEligible select only auto-HEXZ PAYE orders missing hexzOrderId and exclude manual delivery', () => {
@@ -640,3 +625,45 @@ test('selectPublishedPlatformsForIndex keeps only published non-empty platforms 
   assert.equal(capped.truncated, true);
 });
 
+
+test('checkout rejects fractional quantities, unsafe balances and invalid price confirmations', () => {
+  const input = {
+    serverItem: makeItem(), serverWalletExists: true, serverWalletBalance: 50,
+    serverSettings: makeSettings(), serverPromo: null, requestedPromoCode: null,
+    saleCurrency: 'USD', quantity: 1, expectedUnitPrice: 11.5, expectedTotalAmount: 11.5,
+    accountStatus: 'ACTIF',
+  } as const;
+  for (const quantity of [1.1, 1.5, NaN, Infinity, 501]) {
+    assert.throws(() => validateServerOrderTransactionInputs({
+      ...input, quantity, serverItem: makeItem({ maxQuantity: 999 }),
+    }), { code: 'INVALID_QUANTITY' });
+  }
+  for (const serverWalletBalance of [50.005, NaN, Infinity, -1, Number.MAX_SAFE_INTEGER]) {
+    assert.throws(() => validateServerOrderTransactionInputs({ ...input, serverWalletBalance }),
+      { code: 'INVALID_BALANCE' });
+  }
+  for (const invalid of [NaN, Infinity, -1]) {
+    for (const change of [{ expectedUnitPrice: invalid }, { expectedTotalAmount: invalid }]) {
+      assert.throws(() => validateServerOrderTransactionInputs({ ...input, ...change }), { code: 'PRICE_CHANGED' });
+    }
+  }
+  assert.equal(validateServerOrderTransactionInputs({ ...input, serverWalletBalance: 11.51 }).serverBalanceAfter, 0.01);
+});
+
+test('a pending checkout key stays local to the form, account and exact order',()=>{
+  const attempt=createCheckoutAttempt();
+  const input={currency:'USD',amount:10,target:{player:'demo'}};
+  const first=attempt.keyFor('buyer',input);
+  assert.equal(attempt.keyFor('buyer',structuredClone(input)),first);
+  assert.notEqual(createCheckoutAttempt().keyFor('buyer',input),first);
+  const second=attempt.keyFor('other',input);
+  assert.notEqual(second,first);
+  input.target.player='changed';
+  const third=attempt.keyFor('other',input);
+  assert.notEqual(third,second);
+  input.amount=12;
+  const fourth=attempt.keyFor('other',input);
+  assert.notEqual(fourth,third);
+  attempt.clear();
+  assert.notEqual(attempt.keyFor('other',input),fourth);
+});

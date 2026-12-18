@@ -15,6 +15,7 @@ import {
   getPublicItemPricing,
   roundForCurrency,
   validateAndComputePromo,
+  readActiveCurrencies,
   WALLET_CURRENCIES,
 } from './clientMath.ts';
 
@@ -453,11 +454,7 @@ export function computeStripeTopupQuote(params: {
     throw new StripeTopupValidationError('Devise de portefeuille invalide.', 400, 'invalid_currency');
   }
 
-  if (
-    Array.isArray(params.settings?.activeCurrencies) &&
-    params.settings.activeCurrencies.length > 0 &&
-    !params.settings.activeCurrencies.includes(params.requestedCurrency)
-  ) {
+  if (!readActiveCurrencies(params.settings?.activeCurrencies).includes(params.requestedCurrency)) {
     throw new StripeTopupValidationError(
       `La devise ${params.requestedCurrency} est actuellement désactivée.`,
       400,
@@ -578,11 +575,7 @@ export function computeStripeProductQuote(params: {
   if (!WALLET_CURRENCIES.includes(saleCurrency)) {
     throw new StripeTopupValidationError('Devise de vente invalide.', 400, 'invalid_currency');
   }
-  if (
-    Array.isArray(params.settings?.activeCurrencies) &&
-    params.settings.activeCurrencies.length > 0 &&
-    !params.settings.activeCurrencies.includes(saleCurrency)
-  ) {
+  if (!readActiveCurrencies(params.settings?.activeCurrencies).includes(saleCurrency)) {
     throw new StripeTopupValidationError(
       `La devise ${saleCurrency} est actuellement désactivée.`,
       400,
@@ -590,10 +583,10 @@ export function computeStripeProductQuote(params: {
     );
   }
 
-  const quantity = Math.trunc(Number(params.quantity));
+  const quantity = params.quantity;
   const minQty = Math.max(1, item.minQuantity || 1);
-  const maxQty = Math.max(minQty, item.maxQuantity || 100);
-  if (!Number.isInteger(quantity) || quantity < minQty || quantity > maxQty) {
+  const maxQty = Math.min(500, Math.max(minQty, item.maxQuantity || 100));
+  if (!Number.isSafeInteger(quantity) || quantity < minQty || quantity > maxQty) {
     throw new StripeTopupValidationError(
       `La quantité doit être comprise entre ${minQty} et ${maxQty}.`,
       400,
@@ -615,7 +608,7 @@ export function computeStripeProductQuote(params: {
   let discountAmount = 0;
   if (params.promo) {
     const check = validateAndComputePromo(subtotal, params.promo, saleCurrency);
-    if (!check.valid) {
+    if (!check.valid || !Number.isFinite(check.discountAmount) || check.discountAmount <= 0) {
       throw new StripeTopupValidationError(
         'Ce code promo n’est pas applicable à cette commande.',
         400,

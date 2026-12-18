@@ -8,6 +8,7 @@ import type {
   WalletCurrency,
 } from '../types/client';
 import {
+  readActiveCurrencies,
   computeLoyaltyPointsEarned,
   getPublicItemPricing,
   roundForCurrency,
@@ -22,10 +23,15 @@ export const STALE_ORDER_ALERT_THRESHOLD_MS = 5 * 60 * 1000;
 export type CheckoutValidationErrorCode =
   | 'PRODUCT_UNAVAILABLE'
   | 'STOCK_INSUFFICIENT'
+  | 'INVALID_TARGET'
   | 'INVALID_QUANTITY'
+  | 'INVALID_PROFILE'
+  | 'CURRENCY_DISABLED'
   | 'ACCOUNT_SUSPENDED'
   | 'PRICE_CHANGED'
   | 'PROMO_INVALID'
+  | 'ORDER_CONFLICT'
+  | 'INVALID_BALANCE'
   | 'INSUFFICIENT_BALANCE'
   | 'WALLET_MISSING';
 
@@ -140,6 +146,21 @@ export function generateCheckoutIdempotencyKey(): string {
   return `${Date.now().toString(36)}_${rand}`;
 }
 
+// One pending authenticated request per mounted form. Never persist the target or account.
+export function createCheckoutAttempt() {
+  let pending: {signature: string; key: string} | undefined;
+  return {
+    keyFor(uid: string, request: object) {
+      const signature = JSON.stringify([uid, request]);
+      if (pending?.signature !== signature) {
+        pending = {signature, key: generateCheckoutIdempotencyKey()};
+      }
+      return pending.key;
+    },
+    clear() { pending = undefined; },
+  };
+}
+
 export function buildDeterministicOrderId(uid: string, idempotencyKey: string): string {
   const uidPart = sanitizeOrderIdSegment(uid.slice(0, 8), 'u').slice(0, 8);
   const keyPart = sanitizeOrderIdSegment(idempotencyKey, `${Date.now()}`).slice(0, 48);
@@ -186,6 +207,10 @@ export function validateServerOrderTransactionInputs(
     );
   }
 
+  if (!readActiveCurrencies(input.serverSettings.activeCurrencies).includes(input.saleCurrency)) {
+    throw new CheckoutValidationError('CURRENCY_DISABLED', 'Cette devise est désactivée. Choisissez une autre devise.');
+  }
+
   const item = input.serverItem;
   if (!item || !item.published || item.hexzRemoved || !item.inStock) {
     throw new CheckoutValidationError(
@@ -198,10 +223,10 @@ export function validateServerOrderTransactionInputs(
     );
   }
 
-  const qty = Math.round(Number(input.quantity) || 0);
+  const qty = input.quantity;
   const minQty = Math.max(1, item.minQuantity || 1);
-  const maxQty = Math.max(minQty, item.maxQuantity || 10);
-  if (qty < minQty || qty > maxQty) {
+  const maxQty = Math.min(500, Math.max(minQty, item.maxQuantity || 10));
+  if (!Number.isSafeInteger(qty) || qty < minQty || qty > maxQty) {
     throw new CheckoutValidationError(
       'INVALID_QUANTITY',
       `Quantité invalide (autorisée : ${minQty} à ${maxQty}).`
@@ -235,7 +260,15 @@ export function validateServerOrderTransactionInputs(
     );
   }
 
+  if (!Number.isFinite(input.expectedUnitPrice) || input.expectedUnitPrice <= 0 ||
+      (input.expectedTotalAmount !== undefined &&
+       (!Number.isFinite(input.expectedTotalAmount) || input.expectedTotalAmount < 0))) {
+    throw new CheckoutValidationError('PRICE_CHANGED', 'Veuillez vérifier le montant de la commande.');
+  }
   const subtotal = roundForCurrency(serverUnitPrice * qty, input.saleCurrency);
+  if (subtotal <= 0 || !Number.isSafeInteger(Math.round(subtotal * 100))) {
+    throw new CheckoutValidationError('PRODUCT_UNAVAILABLE', 'Montant hors limites pour cette commande.');
+  }
 
   let validatedPromo: PromoCode | null = null;
   let serverDiscountAmount = 0;
@@ -246,7 +279,12 @@ export function validateServerOrderTransactionInputs(
       input.saleCurrency,
       input.nowMs !== undefined ? new Date(input.nowMs) : undefined
     );
-    if (!input.serverPromo || !check.valid) {
+    const code = input.requestedPromoCode.trim().toUpperCase();
+    if (!input.serverPromo || !check.valid || !/^[A-Z0-9_-]{2,40}$/.test(code) ||
+        input.serverPromo.code !== code || input.serverPromo.id !== code ||
+        !Number.isSafeInteger(input.serverPromo.usedCount) || input.serverPromo.usedCount < 0 ||
+        !Number.isSafeInteger(input.serverPromo.maxUses) || input.serverPromo.maxUses < 1 ||
+        !Number.isFinite(check.discountAmount) || check.discountAmount <= 0) {
       throw new CheckoutValidationError(
         'PROMO_INVALID',
         'Ce code promotionnel n’est plus valide ou a atteint sa limite.'
@@ -260,6 +298,14 @@ export function validateServerOrderTransactionInputs(
     0,
     roundForCurrency(subtotal - serverDiscountAmount, input.saleCurrency)
   );
+
+  // A coupon quote must still match the exact amount confirmed at checkout.
+  if (validatedPromo && (serverUnitPrice !== input.expectedUnitPrice ||
+      serverTotalAmount !== input.expectedTotalAmount)) {
+    throw new CheckoutValidationError('PRICE_CHANGED',
+      'Le montant avec remise a changé. Veuillez confirmer le nouveau total.',
+      { serverUnitPrice, serverTotalAmount });
+  }
 
   // Refuser si le prix affiché en cache diverge du prix serveur réel
   if (Math.abs(serverUnitPrice - input.expectedUnitPrice) > 0.01) {
@@ -296,7 +342,11 @@ export function validateServerOrderTransactionInputs(
     );
   }
 
-  const serverBalanceBefore = roundForCurrency(input.serverWalletBalance, input.saleCurrency);
+  const serverBalanceBefore = input.serverWalletBalance;
+  const cents = Math.round(serverBalanceBefore * 100);
+  if (serverBalanceBefore < 0 || !Number.isSafeInteger(cents) || cents / 100 !== serverBalanceBefore) {
+    throw new CheckoutValidationError('INVALID_BALANCE', 'Solde du portefeuille invalide.');
+  }
   const serverBalanceAfter = roundForCurrency(
     serverBalanceBefore - serverTotalAmount,
     input.saleCurrency
@@ -379,13 +429,19 @@ export function getFirestoreQuotaHealth(
 export function shouldRetryCheckoutFulfillment(params: {
   alreadyExists?: boolean;
   existingHexzOrderId?: string | null;
+  existingFulfillmentStatus?: string;
+  existingRefundStatus?: string;
+  existingHexzProductId?: string;
   hexzProductId?: string | null;
   autoFulfillHexz: boolean;
 }): boolean {
   const hasAutoProduct = Boolean(params.hexzProductId?.trim()) && params.autoFulfillHexz;
   if (!hasAutoProduct) return false;
-  if (!params.alreadyExists) return true;
-  return !(params.existingHexzOrderId ?? '').trim();
+  if (!params.alreadyExists && params.existingFulfillmentStatus !== 'EN_COURS') return false;
+  return !(params.existingHexzOrderId ?? '').trim() &&
+    params.existingRefundStatus === 'AUCUN' &&
+    (params.existingFulfillmentStatus === 'EN_COURS' || params.existingFulfillmentStatus === 'EN_ATTENTE') &&
+    params.existingHexzProductId?.trim() === params.hexzProductId?.trim();
 }
 
 export function isClientOrderRetryEligible(

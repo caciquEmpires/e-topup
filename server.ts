@@ -24,14 +24,13 @@ import {
   type HexzPlatformSummary,
 } from './src/utils/hexzApi.ts';
 import { buildHexzAuthHeaders, parseHexzApiKey } from './src/utils/hexzServerCrypto.ts';
-import { classifyScanFailure, runHedgedModelCall } from './src/utils/scanResilience.ts';
-import { createRateLimiter } from './src/utils/rateLimit.ts';
-import { buildHexzOrderNote, isHexzOrderBoundTo } from './src/utils/hexzBinding.ts';
-import { detectImageMime, estimateBase64Bytes, MAX_SCAN_IMAGE_BYTES } from './src/utils/imageGuard.ts';
-import {
-  buildFirestorePatchCommitBody,
-  decodeFirestoreFields,
-} from './src/utils/firestoreRest.ts';
+import { runHedgedModelCall } from './src/utils/scanResilience.ts';
+import { createVerifiedUser, type AuthenticatedUserRequest } from './src/server/verifiedUser.ts';
+import { createVerifiedAdmin, mountAdminSession } from './src/server/verifiedAdmin.ts';
+import { buildHexzOrderNote } from './src/utils/hexzBinding.ts';
+import { mountSupplierScan } from './src/server/supplierScan.ts';
+import { mountOrderDelivery } from './src/server/orderDelivery.ts';
+import { readFirestoreDocRest, commitFirestoreWritesRest } from './src/utils/firestoreRest.ts';
 import { resolveStripeKeysFromEnv } from './src/utils/stripeTopup.ts';
 import { FirestoreAdminStripeStore } from './src/server/firestoreAdminStripeStore.ts';
 import { StarterTierFirestoreStripeStore } from './src/server/stripeRestStore.ts';
@@ -70,180 +69,14 @@ const firebaseAdminApp = firebaseProjectId
     : initializeApp({ projectId: firebaseProjectId })
   : null;
 
-interface AuthenticatedAdminRequest extends Request {
-  adminEmail?: string;
-  adminUid?: string;
-  adminToken?: string;
-}
+const requireVerifiedAdmin = createVerifiedAdmin(
+  firebaseAdminApp ? token => getAuth(firebaseAdminApp).verifyIdToken(token) : null,
+  AUTHORIZED_ADMIN_EMAILS
+);
 
-interface AuthenticatedUserRequest extends Request {
-  userEmail?: string;
-  userUid?: string;
-  userName?: string;
-  userToken?: string;
-}
-
-async function requireVerifiedAdmin(
-  req: AuthenticatedAdminRequest,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  if (!firebaseAdminApp) {
-    res.status(503).json({
-      error: 'Configuration Firebase serveur indisponible.',
-    });
-    return;
-  }
-
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    res.status(401).json({
-      error: 'Authentification requise pour accéder à l’API fournisseur HEXZ.',
-    });
-    return;
-  }
-
-  const idToken = authHeader.slice('Bearer '.length).trim();
-  if (!idToken) {
-    res.status(401).json({
-      error: 'Jeton d’authentification manquant.',
-    });
-    return;
-  }
-
-  try {
-    const decoded = await getAuth(firebaseAdminApp).verifyIdToken(idToken);
-    const email = typeof decoded.email === 'string' ? decoded.email.trim().toLowerCase() : '';
-    if (
-      decoded.email_verified !== true ||
-      !email ||
-      !(AUTHORIZED_ADMIN_EMAILS as readonly string[]).includes(email)
-    ) {
-      res.status(403).json({
-        error: 'Accès strictement réservé au compte marchand vérifié E-TOPUP.',
-      });
-      return;
-    }
-    req.adminEmail = email;
-    req.adminUid = decoded.uid;
-    req.adminToken = idToken;
-    next();
-  } catch {
-    res.status(401).json({
-      error: 'Session expirée ou jeton invalide. Reconnectez-vous avec Google.',
-    });
-  }
-}
-
-async function requireVerifiedUser(
-  req: AuthenticatedUserRequest,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  if (!firebaseAdminApp) {
-    res.status(503).json({
-      error: 'Configuration Firebase serveur indisponible.',
-    });
-    return;
-  }
-
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    res.status(401).json({
-      error: 'Authentification requise.',
-    });
-    return;
-  }
-
-  const idToken = authHeader.slice('Bearer '.length).trim();
-  if (!idToken) {
-    res.status(401).json({
-      error: 'Jeton d’authentification manquant.',
-    });
-    return;
-  }
-
-  try {
-    const decoded = await getAuth(firebaseAdminApp).verifyIdToken(idToken);
-    const email = typeof decoded.email === 'string' ? decoded.email.trim().toLowerCase() : '';
-    if (decoded.email_verified !== true || !email) {
-      res.status(403).json({
-        error: 'Un compte Google avec adresse e-mail vérifiée est requis.',
-      });
-      return;
-    }
-    req.userEmail = email;
-    req.userUid = decoded.uid;
-    req.userName = typeof decoded.name === 'string' ? decoded.name.trim() : undefined;
-    req.userToken = idToken;
-    next();
-  } catch {
-    res.status(401).json({
-      error: 'Session expirée ou jeton invalide. Reconnectez-vous avec Google.',
-    });
-  }
-}
-
-async function readFirestoreDocAsUser(
-  userToken: string,
-  collection: string,
-  docId: string
-): Promise<{ ok: boolean; status: number; data: Record<string, unknown> | null }> {
-  if (!firebaseProjectId) {
-    return { ok: false, status: 503, data: null };
-  }
-  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-    firebaseProjectId
-  )}/databases/${encodeURIComponent(
-    firebaseDatabaseId
-  )}/documents/${encodeURIComponent(collection)}/${encodeURIComponent(docId)}`;
-  const res = await fetch(url, {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${userToken}`,
-      Accept: 'application/json',
-    },
-  });
-  if (!res.ok) {
-    return { ok: false, status: res.status, data: null };
-  }
-  const json = (await res.json()) as { fields?: Record<string, unknown> };
-  return {
-    ok: true,
-    status: 200,
-    data: decodeFirestoreFields(json.fields ?? {}),
-  };
-}
-
-async function patchFirestoreDocAsUser(
-  userToken: string,
-  collection: string,
-  docId: string,
-  patchFields: Record<string, unknown>
-): Promise<boolean> {
-  if (!firebaseProjectId) return false;
-  const commitUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-    firebaseProjectId
-  )}/databases/${encodeURIComponent(firebaseDatabaseId)}/documents:commit`;
-  const body = buildFirestorePatchCommitBody({
-    projectId: firebaseProjectId,
-    databaseId: firebaseDatabaseId,
-    collection,
-    docId,
-    patchFields,
-    serverTimestampField: 'updatedAt',
-  });
-  const res = await fetch(commitUrl, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${userToken}`,
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
-    body: JSON.stringify(body),
-  });
-  return res.ok;
-}
+const requireVerifiedUser = createVerifiedUser(
+  firebaseAdminApp ? token => getAuth(firebaseAdminApp).verifyIdToken(token) : null
+);
 
 function mapHexzUpstreamError(status: number, payload: Record<string, unknown> | null): string {
   const errObj =
@@ -455,67 +288,6 @@ RÈGLES :
 - Extrais toute notice ou avertissement client visible sur la capture (ex: dans le bandeau jaune/orange sous Códigos tel que "Cualquier persona con el código puede canjearlo. Esta consulta queda registrada.") exactement tel quel dans "supplierNotice", sinon null.
 - Liste les champs ambigus dans "uncertainFields" et rédige "confidenceNotes" en français (1-2 phrases).`;
 
-function sanitizeScanResponse(raw: Record<string, unknown>) {
-  const cleanStr = (v: unknown): string | null => {
-    if (typeof v !== 'string') return null;
-    const t = v.trim();
-    return t.length > 0 ? t : null;
-  };
-  const cleanNum = (v: unknown): number | null => {
-    if (typeof v === 'number' && Number.isFinite(v) && v >= 0) return v;
-    if (typeof v === 'string') {
-      const normalized = v.trim().replace(',', '.');
-      if (!normalized) return null;
-      const n = Number(normalized);
-      return Number.isFinite(n) && n >= 0 ? n : null;
-    }
-    return null;
-  };
-
-  const labels: Array<[string, string]> = [
-    ['brand', 'Marque'],
-    ['productName', 'Nom du produit'],
-    ['faceValue', 'Valeur faciale'],
-    ['currency', 'Devise'],
-    ['region', 'Région'],
-    ['quantity', 'Quantité'],
-    ['giftCardCode', 'Code / PIN carte cadeau'],
-    ['supplierPurchasePrice', "Prix d'achat fournisseur"],
-    ['supplierOrderRef', 'Référence commande fournisseur'],
-    ['supplierOrderDate', 'Date de commande fournisseur'],
-    ['supplierOrderStatus', 'Statut commande fournisseur'],
-  ];
-
-  const quantityRaw = cleanNum(raw.quantity);
-  const result = {
-    brand: cleanStr(raw.brand),
-    productName: cleanStr(raw.productName),
-    faceValue: cleanNum(raw.faceValue),
-    currency: cleanStr(raw.currency),
-    region: cleanStr(raw.region),
-    quantity: quantityRaw !== null && quantityRaw >= 1 ? Math.round(quantityRaw) : null,
-    giftCardCode: cleanStr(raw.giftCardCode),
-    supplierPurchasePrice: cleanNum(raw.supplierPurchasePrice),
-    supplierOrderRef: cleanStr(raw.supplierOrderRef),
-    supplierOrderDate: cleanStr(raw.supplierOrderDate),
-    supplierOrderStatus: cleanStr(raw.supplierOrderStatus),
-    supplierNotice: cleanStr(raw.supplierNotice),
-    uncertainFields: Array.isArray(raw.uncertainFields)
-      ? raw.uncertainFields.filter((f): f is string => typeof f === 'string' && f.trim().length > 0)
-      : [],
-    missingFields: [] as string[],
-    confidenceNotes: cleanStr(raw.confidenceNotes) ?? '',
-  };
-
-  for (const [key, label] of labels) {
-    if ((result as Record<string, unknown>)[key] === null) {
-      result.missingFields.push(label);
-    }
-  }
-
-  return result;
-}
-
 const SCAN_RESPONSE_SCHEMA = {
   type: Type.OBJECT,
   properties: {
@@ -540,9 +312,62 @@ const SCAN_RESPONSE_SCHEMA = {
   required: ['uncertainFields', 'confidenceNotes'],
 };
 
-// Limites anti-abus (coût Gemini) : par utilisateur vérifié.
-const scanMinuteLimiter = createRateLimiter({ windowMs: 60_000, max: 4 });
-const scanDayLimiter = createRateLimiter({ windowMs: 24 * 60 * 60_000, max: 150 });
+async function analyzeSupplierImage(cleanBase64: string, resolvedMime: string) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return null;
+
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      timeout: 20000,
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+
+  const callModel = async (
+    model: string,
+    thinkingLevel: ThinkingLevel,
+    abortSignal: AbortSignal
+  ) => {
+    const response = await ai.models.generateContent({
+      model,
+      contents: {
+        parts: [
+          {
+            inlineData: {
+              mimeType: resolvedMime,
+              data: cleanBase64,
+            },
+          },
+          {
+            text: "Extrais uniquement les champs visibles de carte cadeau ou de commande depuis cette capture fournisseur.",
+          },
+        ],
+      },
+      config: {
+        abortSignal,
+        systemInstruction: SCAN_SYSTEM_INSTRUCTION,
+        thinkingConfig: { thinkingLevel },
+        responseMimeType: 'application/json',
+        responseSchema: SCAN_RESPONSE_SCHEMA,
+      },
+    });
+    return response.text;
+  };
+
+  // Launch primary gemini-4-hydrogen immediately; if it stalls >6.5s or hits a transient
+  // 503/429 error, hedge in parallel with fast gemini-3.1-flash-lite within a 22s total cap.
+  const rawText = (
+    await runHedgedModelCall(
+      (signal) => callModel('gemini-4-hydrogen', ThinkingLevel.LOW, signal),
+      (signal) => callModel('gemini-3.1-flash-lite', ThinkingLevel.MINIMAL, signal),
+      { hedgeAfterMs: 6500, totalTimeoutMs: 22000 }
+    )
+  ).trim();
+  return rawText;
+}
 
 async function startServer() {
   const app = express();
@@ -570,7 +395,9 @@ async function startServer() {
     : null;
 
   // Webhook Stripe DOIT être monté AVANT express.json() pour conserver le Buffer brut
-  if (stripeStore) {
+  // Manual reconciliation only. IAM availability alone must never enable legacy credits.
+  const webhookReconciled = false;
+  if (stripeStore && webhookReconciled) {
     app.post(
       '/api/stripe/webhook',
       express.raw({ type: 'application/json' }),
@@ -578,12 +405,16 @@ async function startServer() {
     );
   } else {
     app.post('/api/stripe/webhook', (_req: Request, res: Response) => {
-      res.status(503).json({ error: 'Configuration Firebase serveur indisponible.' });
+      res.status(503).json({ error: 'Webhook suspendu pour rapprochement manuel.' });
     });
   }
 
+  mountSupplierScan(app, requireVerifiedAdmin, analyzeSupplierImage);
+
   // 6 Mo d'image en base64 ≈ 8 Mo de JSON.
   app.use(express.json({ limit: '8mb' }));
+
+  mountAdminSession(app, requireVerifiedAdmin);
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true });
@@ -672,123 +503,6 @@ async function startServer() {
       })
     );
   }
-
-  app.post(
-    '/api/scan-supplier-screenshot',
-    requireVerifiedUser,
-    async (req: AuthenticatedUserRequest, res: Response) => {
-    try {
-      const limiterKey = req.userUid || 'anonymous';
-      if (!scanMinuteLimiter.consume(limiterKey) || !scanDayLimiter.consume(limiterKey)) {
-        const retry = Math.max(
-          scanMinuteLimiter.retryAfterSeconds(limiterKey),
-          scanDayLimiter.retryAfterSeconds(limiterKey)
-        );
-        res.setHeader('Retry-After', String(retry));
-        res.status(429).json({
-          error: 'Trop de scans. Patientez quelques instants avant de réessayer.',
-        });
-        return;
-      }
-
-      const { imageBase64, mimeType } = req.body as {
-        imageBase64?: string;
-        mimeType?: string;
-      };
-
-      if (!imageBase64 || typeof imageBase64 !== 'string') {
-        res.status(400).json({ error: 'Aucune image valide fournie.' });
-        return;
-      }
-
-      if (estimateBase64Bytes(imageBase64) > MAX_SCAN_IMAGE_BYTES) {
-        res.status(413).json({ error: 'Image trop volumineuse (6 Mo maximum).' });
-        return;
-      }
-      // Le type réel est déduit du contenu (magic bytes), pas du champ mimeType déclaré.
-      const detectedMime = detectImageMime(imageBase64);
-      if (!detectedMime) {
-        res.status(400).json({ error: 'Le fichier doit être une image PNG ou JPEG valide.' });
-        return;
-      }
-      void mimeType;
-      const resolvedMime = detectedMime;
-
-      const apiKey = process.env.GEMINI_API_KEY;
-      if (!apiKey) {
-        res.status(503).json({
-          error:
-            "Clé API Gemini non configurée côté serveur. Vérifiez votre panneau Settings > Secrets.",
-        });
-        return;
-      }
-
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          timeout: 20000,
-          headers: {
-            'User-Agent': 'aistudio-build',
-          },
-        },
-      });
-
-      const cleanBase64 = imageBase64.replace(/^data:image\/[a-zA-Z+]+;base64,/, '');
-
-      const callModel = async (
-        model: string,
-        thinkingLevel: ThinkingLevel,
-        abortSignal: AbortSignal
-      ) => {
-        const response = await ai.models.generateContent({
-          model,
-          contents: {
-            parts: [
-              {
-                inlineData: {
-                  mimeType: resolvedMime,
-                  data: cleanBase64,
-                },
-              },
-              {
-                text: "Extrais uniquement les champs visibles de carte cadeau ou de commande depuis cette capture fournisseur.",
-              },
-            ],
-          },
-          config: {
-            abortSignal,
-            systemInstruction: SCAN_SYSTEM_INSTRUCTION,
-            thinkingConfig: { thinkingLevel },
-            responseMimeType: 'application/json',
-            responseSchema: SCAN_RESPONSE_SCHEMA,
-          },
-        });
-        return response.text;
-      };
-
-      // Launch primary gemini-4-hydrogen immediately; if it stalls >6.5s or hits a transient
-      // 503/429 error, hedge in parallel with fast gemini-3.1-flash-lite within a 22s total cap.
-      const rawText = (
-        await runHedgedModelCall(
-          (signal) => callModel('gemini-4-hydrogen', ThinkingLevel.LOW, signal),
-          (signal) => callModel('gemini-3.1-flash-lite', ThinkingLevel.MINIMAL, signal),
-          { hedgeAfterMs: 6500, totalTimeoutMs: 22000 }
-        )
-      ).trim();
-
-      const parsed = JSON.parse(rawText || '{}') as Record<string, unknown>;
-      const sanitized = sanitizeScanResponse(parsed);
-      res.json(sanitized);
-    } catch (error) {
-      const classified = classifyScanFailure(error);
-      if (classified.isExpectedUpstream) {
-        console.warn(`[scan-ocr] Service amont indisponible (${classified.status}): ${classified.reason}`);
-      } else {
-        console.error('Erreur interne lors du scan fournisseur:', error);
-      }
-      res.status(classified.status).json({ error: classified.userMessage });
-    }
-  });
 
   app.get('/api/hexz/status', requireVerifiedAdmin, async (_req: Request, res: Response) => {
     const rawKey = process.env.HEXZ_API_KEY?.trim() ?? '';
@@ -1413,302 +1127,13 @@ async function startServer() {
     }
   );
 
-  app.post(
-    '/api/client/orders/:orderId/fulfill',
-    requireVerifiedUser,
-    async (req: AuthenticatedUserRequest, res: Response) => {
-      const orderId = typeof req.params.orderId === 'string' ? req.params.orderId.trim() : '';
-      if (!/^[A-Za-z0-9_-]{3,128}$/.test(orderId)) {
-        res.status(400).json({ error: 'Identifiant commande invalide.' });
-        return;
-      }
-
-      const userToken = req.userToken!;
-      const userUid = req.userUid!;
-
-      const orderDoc = await readFirestoreDocAsUser(userToken, 'clientOrders', orderId);
-      if (!orderDoc.ok || !orderDoc.data) {
-        res.status(orderDoc.status === 404 ? 404 : 403).json({
-          error: 'Commande introuvable ou accès refusé.',
-        });
-        return;
-      }
-
-      const order = orderDoc.data;
-      if (order.ownerUid !== userUid) {
-        res.status(403).json({ error: 'Accès non autorisé à cette commande.' });
-        return;
-      }
-      if (order.paymentStatus !== 'PAYE') {
-        res.status(400).json({ error: 'Cette commande n’est pas dans un statut payé.' });
-        return;
-      }
-
-      const existingHexzId =
-        typeof order.hexzOrderId === 'string' ? order.hexzOrderId.trim() : '';
-      if (existingHexzId) {
-        const fetched = await fetchHexzOrderWithCodes(existingHexzId);
-        if (fetched.ok && fetched.order) {
-          // hexzOrderId est modifiable par le client : on exige que la commande HEXZ
-          // ait été créée par ce serveur pour CE client et CETTE commande.
-          if (!isHexzOrderBoundTo(fetched.order.note, userUid, orderId)) {
-            res.status(403).json({
-              error: 'Cette commande fournisseur n’est pas associée à votre commande.',
-            });
-            return;
-          }
-          const allCodes =
-            fetched.order.codes.length > 0
-              ? fetched.order.codes
-              : fetched.order.items.flatMap((line) => line.codes);
-          const nextStatus =
-            fetched.order.status === 'completed' ||
-            fetched.order.status === 'partially_completed'
-              ? 'LIVRE'
-              : fetched.order.status === 'failed' ||
-                fetched.order.status === 'cancelled' ||
-                fetched.order.status === 'refunded'
-              ? 'ECHEC'
-              : 'EN_COURS';
-
-          const patched = await patchFirestoreDocAsUser(userToken, 'clientOrders', orderId, {
-            fulfillmentStatus: nextStatus,
-            hexzOrderId: fetched.order.id || existingHexzId,
-            hexzReferenceCode: fetched.order.referenceCode || existingHexzId,
-            giftCardCode: allCodes.join(' · ').slice(0, 400),
-            deliveredCodes: allCodes.slice(0, 50),
-            fulfillmentError: (fetched.order.statusReasonMessage || '').slice(0, 290),
-          });
-
-          res.json({
-            ok: true,
-            patched,
-            fulfillmentStatus: nextStatus,
-            hexzOrder: fetched.order,
-          });
-          return;
-        }
-      }
-
-      const catalogItemId =
-        typeof order.catalogItemId === 'string' ? order.catalogItemId.trim() : '';
-      const catDoc = catalogItemId
-        ? await readFirestoreDocAsUser(userToken, 'publicCatalog', catalogItemId)
-        : { ok: false, status: 404, data: null };
-
-      // Seul le catalogue public (écrit par l'admin) fait foi : order.hexzProductId est
-      // fourni par le client et ne doit jamais déterminer ce qui est acheté chez HEXZ.
-      const hexzProductId =
-        (typeof catDoc.data?.hexzProductId === 'string' && catDoc.data.hexzProductId.trim()) ||
-        '';
-
-      if (!hexzProductId) {
-        await patchFirestoreDocAsUser(userToken, 'clientOrders', orderId, {
-          fulfillmentStatus: 'EN_ATTENTE',
-          fulfillmentError: '',
-        });
-        res.json({
-          ok: true,
-          manualFulfillment: true,
-          fulfillmentStatus: 'EN_ATTENTE',
-        });
-        return;
-      }
-
-      const settingsDoc = await readFirestoreDocAsUser(userToken, 'storeSettings', 'public');
-      if (settingsDoc.ok && settingsDoc.data && settingsDoc.data.autoFulfillHexz === false) {
-        await patchFirestoreDocAsUser(userToken, 'clientOrders', orderId, {
-          fulfillmentStatus: 'EN_ATTENTE',
-          fulfillmentError: '',
-        });
-        res.json({
-          ok: true,
-          manualFulfillment: true,
-          fulfillmentStatus: 'EN_ATTENTE',
-        });
-        return;
-      }
-
-      let targetPayload: Record<string, string> | undefined;
-      if (typeof order.targetPayloadJson === 'string' && order.targetPayloadJson.trim()) {
-        try {
-          const parsed = JSON.parse(order.targetPayloadJson) as Record<string, unknown>;
-          const clean: Record<string, string> = {};
-          for (const [k, v] of Object.entries(parsed)) {
-            if (typeof v === 'string' && v.trim()) {
-              clean[k] = v.trim().slice(0, 160);
-            }
-          }
-          if (Object.keys(clean).length > 0) targetPayload = clean;
-        } catch {
-          targetPayload = undefined;
-        }
-      }
-
-      const quantity =
-        typeof order.quantity === 'number' && order.quantity >= 1
-          ? Math.round(order.quantity)
-          : 1;
-      const giftMessage =
-        typeof order.giftMessage === 'string' && order.giftMessage.trim()
-          ? order.giftMessage.trim().slice(0, 120)
-          : undefined;
-
-      const hexzPayload: Record<string, unknown> = {
-        items: [
-          {
-            catalog_item_id: hexzProductId,
-            quantity,
-            ...(targetPayload ? { target_payload: targetPayload } : {}),
-            ...(giftMessage ? { gift_message: giftMessage } : {}),
-          },
-        ],
-        on_failure: 'refund',
-        note: buildHexzOrderNote(userUid, orderId),
-      };
-
-      const idempotencyKey = `etp-cli-${orderId}`.slice(0, 64);
-      const createdRes = await callHexzApi(
-        'POST',
-        '/api/v1/orders',
-        hexzPayload,
-        idempotencyKey
-      );
-
-      if (!createdRes.ok || !createdRes.data) {
-        const errMsg = (createdRes.errorMessage || 'Livraison automatique HEXZ refusée.').slice(
-          0,
-          290
-        );
-        await patchFirestoreDocAsUser(userToken, 'clientOrders', orderId, {
-          fulfillmentStatus: 'ECHEC',
-          fulfillmentError: errMsg,
-        });
-        res.status(createdRes.status).json({
-          error: errMsg,
-          fulfillmentStatus: 'ECHEC',
-        });
-        return;
-      }
-
-      const createdOrder = normalizeHexzOrder(createdRes.data);
-      if (
-        createdOrder &&
-        (createdOrder.status === 'confirmed' || createdOrder.status === 'processing')
-      ) {
-        await new Promise((resolve) => setTimeout(resolve, 450));
-      }
-
-      const lookupId = createdOrder?.id || createdOrder?.referenceCode || '';
-      const hydrated = lookupId ? await fetchHexzOrderWithCodes(lookupId) : null;
-      const finalHexz = hydrated?.ok && hydrated.order ? hydrated.order : createdOrder;
-
-      const allCodes = finalHexz
-        ? finalHexz.codes.length > 0
-          ? finalHexz.codes
-          : finalHexz.items.flatMap((line) => line.codes)
-        : [];
-
-      const nextStatus =
-        finalHexz?.status === 'completed' || finalHexz?.status === 'partially_completed'
-          ? 'LIVRE'
-          : finalHexz?.status === 'failed' ||
-            finalHexz?.status === 'cancelled' ||
-            finalHexz?.status === 'refunded'
-          ? 'ECHEC'
-          : 'EN_COURS';
-
-      const patched = await patchFirestoreDocAsUser(userToken, 'clientOrders', orderId, {
-        fulfillmentStatus: nextStatus,
-        hexzOrderId: finalHexz?.id || '',
-        hexzReferenceCode: finalHexz?.referenceCode || '',
-        giftCardCode: allCodes.join(' · ').slice(0, 400),
-        deliveredCodes: allCodes.slice(0, 50),
-        fulfillmentError: (finalHexz?.statusReasonMessage || '').slice(0, 290),
-      });
-
-      res.json({
-        ok: true,
-        patched,
-        fulfillmentStatus: nextStatus,
-        hexzOrder: finalHexz,
-      });
-    }
-  );
-
-  app.post(
-    '/api/client/orders/:orderId/sync',
-    requireVerifiedUser,
-    async (req: AuthenticatedUserRequest, res: Response) => {
-      const orderId = typeof req.params.orderId === 'string' ? req.params.orderId.trim() : '';
-      if (!/^[A-Za-z0-9_-]{3,128}$/.test(orderId)) {
-        res.status(400).json({ error: 'Identifiant commande invalide.' });
-        return;
-      }
-
-      const userToken = req.userToken!;
-      const userUid = req.userUid!;
-      const orderDoc = await readFirestoreDocAsUser(userToken, 'clientOrders', orderId);
-      if (!orderDoc.ok || !orderDoc.data || orderDoc.data.ownerUid !== userUid) {
-        res.status(404).json({ error: 'Commande introuvable.' });
-        return;
-      }
-
-      const hexzOrderId =
-        typeof orderDoc.data.hexzOrderId === 'string' ? orderDoc.data.hexzOrderId.trim() : '';
-      if (!hexzOrderId) {
-        res.json({
-          ok: true,
-          fulfillmentStatus: orderDoc.data.fulfillmentStatus,
-          hexzOrder: null,
-        });
-        return;
-      }
-
-      const fetched = await fetchHexzOrderWithCodes(hexzOrderId);
-      if (!fetched.ok || !fetched.order) {
-        res.status(fetched.status).json({ error: fetched.errorMessage });
-        return;
-      }
-      if (!isHexzOrderBoundTo(fetched.order.note, userUid, orderId)) {
-        res.status(403).json({
-          error: 'Cette commande fournisseur n’est pas associée à votre commande.',
-        });
-        return;
-      }
-
-      const allCodes =
-        fetched.order.codes.length > 0
-          ? fetched.order.codes
-          : fetched.order.items.flatMap((line) => line.codes);
-      const nextStatus =
-        fetched.order.status === 'completed' ||
-        fetched.order.status === 'partially_completed'
-          ? 'LIVRE'
-          : fetched.order.status === 'failed' ||
-            fetched.order.status === 'cancelled' ||
-            fetched.order.status === 'refunded'
-          ? 'ECHEC'
-          : 'EN_COURS';
-
-      if (orderDoc.data.fulfillmentStatus === 'EN_ATTENTE' || orderDoc.data.fulfillmentStatus === 'EN_COURS') {
-        await patchFirestoreDocAsUser(userToken, 'clientOrders', orderId, {
-          fulfillmentStatus: nextStatus,
-          hexzOrderId: fetched.order.id || hexzOrderId,
-          hexzReferenceCode: fetched.order.referenceCode || hexzOrderId,
-          giftCardCode: allCodes.join(' · ').slice(0, 400),
-          deliveredCodes: allCodes.slice(0, 50),
-          fulfillmentError: (fetched.order.statusReasonMessage || '').slice(0, 290),
-        });
-      }
-
-      res.json({
-        ok: true,
-        fulfillmentStatus: nextStatus,
-        hexzOrder: fetched.order,
-      });
-    }
-  );
+  mountOrderDelivery(app, requireVerifiedUser, {
+    target: {projectId: firebaseProjectId ?? '', databaseId: firebaseDatabaseId},
+    read: readFirestoreDocRest,
+    commit: commitFirestoreWritesRest,
+    lookup: fetchHexzOrderWithCodes,
+    create: (payload, key) => callHexzApi('POST', '/api/v1/orders', payload, key),
+  });
 
   // Ensure any unknown /api/* route returns JSON instead of HTML SPA fallback
   app.use('/api', (_req: Request, res: Response) => {
