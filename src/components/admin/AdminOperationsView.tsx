@@ -3468,12 +3468,9 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                   <input
                     type="checkbox"
                     checked={stripeConfigDraft.active}
-                    onChange={(e) => {
-                      setStripeConfigDirty(true);
-                      setStripeConfigDraft((p) => ({ ...p, active: e.target.checked }));
-                    }}
+                    disabled
                   />
-                  <span className="font-semibold">Activer Stripe Checkout côté client</span>
+                  <span className="font-semibold">Stripe Checkout · activation verrouillée avant validation</span>
                 </label>
 
                 <label className="flex items-center gap-2 cursor-pointer">

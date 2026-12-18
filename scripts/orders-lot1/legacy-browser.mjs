@@ -172,7 +172,7 @@ try{
   const screens={
     order:'Informations client',history:'Aucune commande enregistrée',
     catalog:'Catalogue fournisseur',giftcards:'E-Wallet cartes cadeaux',
-    deposits:'Dépôts Clients',clients:'Clients (',marketing:'Codes Promo',storefront:'Catalogue Public ('
+    settings:'Paramètres',deposits:'Dépôts Clients',clients:'Clients (',marketing:'Codes Promo',storefront:'Catalogue Public ('
   };
   for(const theme of ['light','dark']){
     if(theme==='dark'){
@@ -204,7 +204,7 @@ try{
       if(['giftcards','deposits'].includes(id))await tool(id);
       else await nav(id);
       await page.waitForURL('**/admin#'+id);
-      if(['clients','marketing','deposits','storefront'].includes(id))
+      if(['clients','marketing','deposits','storefront','settings'].includes(id))
         await area.locator('button[aria-pressed=true]').filter({hasText:label}).waitFor();
       else await area.getByText(label).first().waitFor();
       for(const width of [320,390,768,1440]){
@@ -280,5 +280,5 @@ try{
   }
   console.log('OK client and merchant journeys at 320/390/768/1024/1440 px');
   assert.deepEqual(errors,[]);
-  console.log('OK 8 modules × 2 themes × 4 widths, 5 historical links, renewal, denial, logout');
+  console.log('OK 9 modules × 2 themes × 4 widths, 5 historical links, renewal, denial, logout');
 }finally{await browser.close();server.close();}

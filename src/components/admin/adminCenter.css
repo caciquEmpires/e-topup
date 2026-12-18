@@ -185,3 +185,7 @@
   .admin-center .orders-row > :first-child { grid-column: 1 / -1; }
   .admin-center .orders-detail { grid-template-columns: 1fr; }
 }
+.admin-center .merchant-controls {display:flex;flex-wrap:wrap;align-items:center;gap:var(--gap);margin-top:16px;overflow-wrap:anywhere}
+.admin-center .merchant-controls :is(h2,p,div) {flex-basis:100%;min-width:0}
+.admin-center .merchant-controls select {padding:8px;background:var(--surface);border:1px solid var(--field);border-radius:8px;max-width:100%}
+.admin-center .merchant-controls .btn:hover {background:var(--selected)}

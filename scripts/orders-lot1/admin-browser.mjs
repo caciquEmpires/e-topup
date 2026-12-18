@@ -22,7 +22,7 @@ const doubles={
       return {data:()=>({count:q[0].at(-1)==='walletCards'?9:q.some(x=>x.includes('HTG'))?12345:0})}}
     export async function getAggregateFromServer(q){window.calls.push(q);if(q[1][2]==='USD')throw Error('permission-denied');return {data:()=>({balance:q[1][2]==='HTG'?765.25:0})}}`,
   '../../App':`export default function Workspace({workspace}) {
-    return <output id="legacy">{workspace.view+':'+(workspace.subTab??'')}</output>;
+    return <div id="legacy">{workspace.view+':'+(workspace.subTab??'')}</div>;
   }`,
   '../../ordersDemo':"export const ordersDemo=location.hash==='#orders';",
   './CatalogDraftView':'export default function Disabled(){throw Error()}',
@@ -63,6 +63,12 @@ try {
   await ctx.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url());
     if(url.origin!==origin) {errors.push(url.origin);return route.abort();}
+    if(url.pathname==='/api/hexz/status'){
+      assert.equal(req.headers().authorization,'Bearer demo-operator');
+      return route.fulfill({json:{configured:true,connected:true,sandbox:true,currency:'USD',availableBalance:'12.00'}});
+    }
+    if(url.pathname==='/api/health')return route.fulfill({json:{ok:true}});
+    if(url.pathname==='/api/stripe/config')return route.fulfill({json:{active:false}});
     if(url.pathname==='/api/admin/session'){
       sessions.push(req.headers().authorization);
       return route.fulfill({status,headers:{'cache-control':'no-store'}});
@@ -104,10 +110,38 @@ try {
   assert.deepEqual(sessions,['Bearer demo-disabled','Bearer demo-operator','Bearer demo-operator']);
   console.log('PASS session, denial, outage, retry and direct navigation');
   const select=async id=>page.evaluate(x=>location.hash=x,id);
-  for(const [id,view] of Object.entries({order:'order:',catalog:'catalog:',clients:'storefront:clients',giftcards:'ewallet:',deposits:'storefront:deposits',marketing:'storefront:promos',storefront:'storefront:'})){
+  for(const [id,view] of Object.entries({order:'order:',catalog:'catalog:',clients:'storefront:clients',giftcards:'ewallet:',deposits:'storefront:deposits',marketing:'storefront:promos',settings:'storefront:settings',storefront:'storefront:'})){
     await select(id);
     await page.waitForFunction(v=>document.querySelector('#legacy')?.textContent===v,view);
   }
+  for(const width of [320,1440]){
+    await page.setViewportSize({width,height:1000});
+    for(const id of ['finance','suppliers','appearance','extensions','users','tools']){
+      await select(id);
+      await page.locator('nav a[href="#'+id+'"][aria-current="page"]').waitFor({state:'attached'});
+      const panel=page.locator('.merchant-controls');
+      await panel.waitFor();
+      if(id==='finance'){
+        await panel.locator('select').first().selectOption('USD');
+        await panel.getByText('Indisponible').first().waitFor({state:"attached"});
+        await panel.locator('select').first().selectOption('HTG');
+        await panel.getByText(/765,25/).first().waitFor({state:"attached"});
+      }
+      if(id==='appearance'){
+        await btn('Passer au thème sombre').click();
+        await btn('Passer au thème clair').click();
+      }
+      if(id==='users')await panel.getByText(/délégation/).waitFor();
+      if(id==='extensions')await panel.getByText(/pages, navigation, media, catalog/).waitFor();
+      const probe={tools:['Tester le serveur','Serveur disponible'],extensions:['Vérifier le statut Stripe','Stripe désactivé'],suppliers:['Consulter HEXZ','12.00 USD']}[id];
+      if(probe){
+        await btn(probe[0]).click();
+        await panel.getByText(probe[1],{exact:false}).waitFor({state:"attached"});
+      }
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,id);
+    }
+  }
+  console.log('PASS seven merchant destinations');
   await select('dashboard');
   await page.getByRole('heading',{name:'Tableau de bord',exact:true}).waitFor();
   await page.getByText('0',{exact:true}).first().waitFor();
@@ -142,7 +176,7 @@ try {
   await page.keyboard.press('Control+k');
   const dialog=page.getByRole('dialog');
   const field=dialog.getByRole('searchbox');
-  assert.equal(await dialog.getByRole('link').count(),10);
+  assert.equal(await dialog.getByRole('link').count(),17);
   await field.fill('PORTEFEUILLES');
   assert.equal(await dialog.getByRole('link',{name:'e-Wallet'}).count(),1);
   await field.fill('ocr');
@@ -235,7 +269,7 @@ try {
   await sign('reader');
   await btn('DEMO-02').waitFor();
   await page.keyboard.press('Control+k');
-  assert.equal(await dialog.getByRole('link').count(),13);
+  assert.equal(await dialog.getByRole('link').count(),20);
   await field.fill('commercial catalogue');
   await dialog.getByRole('link',{name:'Catalogue commercial'}).waitFor();
   await field.press('Escape');

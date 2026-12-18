@@ -1785,6 +1785,11 @@ export function createStripeApiRouter(deps: StripeRouterDeps): express.Router {
         return;
       }
 
+      if (validated.config.active) {
+        res.status(403).json({ error: 'Activation Stripe suspendue avant validation.' });
+        return;
+      }
+
       try {
         if (deps.txStore && req.adminToken) {
           const saved = await deps.txStore.saveAdminPaymentConfig(

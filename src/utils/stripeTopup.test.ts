@@ -1847,9 +1847,13 @@ test('Stripe Checkout API manual-verification flow supports Guest (Card & USDC f
     assert.equal(txStore.transactions.size,count);
     txStore.listStripeTransactionsAdmin=async()=>{throw Error('private-fixture-detail');};
     txStore.saveAdminPaymentConfig=async()=>{throw Error('private-fixture-detail');};
+    const activation = await fetch(baseUrl+'/api/admin/stripe/config',{
+      method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({...txStore.config,active:true}),
+    });
+    assert.equal(activation.status,403);
     for(const route of ['transactions','config']){
       const response=await fetch(baseUrl+'/api/admin/stripe/'+route,route==='config'?{
-        method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(txStore.config),
+        method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({...txStore.config,active:false}),
       }:{});
       assert.equal(response.status,500,route);
       assert.doesNotMatch(await response.text(),/private-fixture-detail/);

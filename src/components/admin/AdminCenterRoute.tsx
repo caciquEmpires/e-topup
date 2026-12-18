@@ -5,6 +5,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { MerchantPanel, panels, isPanel, type Panel } from './MerchantPanel';
 import App from '../../App';
 import { auth, signInOrdersDemo, signInWithGooglePopup, signOutUser } from '../../firebase';
 import { ordersDemo } from '../../ordersDemo';
@@ -33,6 +34,7 @@ const commercialCatalog = 'commercial-catalog';
 const customerProfiles = 'customer-profiles';
 
 const modules = {
+  settings: {view: 'storefront', subTab: 'settings', title: 'Paramètres'},
   order: { view: 'order', title: 'Nouvelle commande' },
   history: { view: 'history', title: 'Historique marchand' },
   catalog: { view: 'catalog', title: 'Catalogue marchand' },
@@ -44,9 +46,10 @@ const modules = {
 } satisfies Record<string, {view: LegacyAdminView; subTab?: AdminSubTab; title: string}>;
 type ModuleId = keyof typeof modules;
 type ViewId = typeof designDashboard | typeof walletOverview | typeof ordersList | typeof commercialCatalog |
-  typeof customerProfiles | ModuleId;
+  typeof customerProfiles | Panel | ModuleId;
 
 const tools = [
+  ...Object.entries(panels).map(([id,title]) => [id,title,'']),
   [designDashboard, 'Tableau de bord', 'indicateurs statistiques'],
   [walletOverview, 'e-Wallet', 'ewallet soldes portefeuilles'],
   ...Object.entries(modules).map(([id, module]) => [id, module.title, id === 'order' ? 'commandes reçu scanner OCR' : '']),
@@ -58,21 +61,21 @@ const tools = [
 ];
 const normalized = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
-const merchantNav: { label: string; icon: LucideIcon; target?: ViewId }[] = [
+const merchantNav: { label: string; icon: LucideIcon; target: ViewId }[] = [
   { label: 'Tableau de bord', icon: LayoutDashboard, target: designDashboard },
   { label: 'Commandes', icon: ShoppingBag, target: ordersDemo ? ordersList : 'order' },
   { label: 'Catalogue', icon: Package, target: ordersDemo ? commercialCatalog : 'catalog' },
   { label: 'Clients', icon: Users, target: ordersDemo ? customerProfiles : 'clients' },
   { label: 'e-Wallet', icon: Wallet, target: walletOverview },
-  { label: 'Finances', icon: Landmark },
-  { label: 'Fournisseurs', icon: Truck },
+  { label: 'Finances', icon: Landmark, target: 'finance' },
+  { label: 'Fournisseurs', icon: Truck, target: 'suppliers' },
   { label: 'Marketing', icon: Megaphone, target: 'marketing' },
   { label: 'Boutique', icon: Store, target: 'storefront' },
-  { label: 'Apparence', icon: Palette },
-  { label: 'Extensions', icon: Puzzle },
-  { label: 'Utilisateurs', icon: UserRoundCog },
-  { label: 'Outils', icon: Wrench },
-  { label: 'Paramètres', icon: Settings },
+  { label: 'Apparence', icon: Palette, target: 'appearance' },
+  { label: 'Extensions', icon: Puzzle, target: 'extensions' },
+  { label: 'Utilisateurs', icon: UserRoundCog, target: 'users' },
+  { label: 'Outils', icon: Wrench, target: 'tools' },
+  { label: 'Paramètres', icon: Settings, target: 'settings' },
 ];
 
 const walletSections = [
@@ -91,7 +94,7 @@ function isModule(id: string): id is ModuleId {
 
 function readLocation() {
   const [view = '', section = ''] = window.location.hash.slice(1).split('/');
-  const id: ViewId = isModule(view) || view === walletOverview ||
+  const id: ViewId = isPanel(view) || isModule(view) || view === walletOverview ||
     (ordersDemo && (view === ordersList || view === commercialCatalog || view === customerProfiles)) ? view : designDashboard;
   return { id, section: id === walletOverview ? section : '' };
 }
@@ -292,7 +295,6 @@ export default function AdminCenterRoute() {
           <p className="nav-heading">Espace marchand</p>
           <ul>{merchantNav.map(({ label, icon: Icon, target }) => {
             const icon = <Icon size={17} aria-hidden="true" />;
-            if (!target) return <li key={label}><span className="nav-item" aria-disabled="true">{icon}{label}<span className="soon">Prévu</span></span></li>;
             if (target === walletOverview && walletActive) return <li key={label}>
               <details open>
                 <summary className="nav-item" aria-current="page">{icon}{label}</summary>
@@ -335,6 +337,9 @@ export default function AdminCenterRoute() {
           <CustomersReadView key={uid} user={auth.currentUser} scope="demo-commerce" />
         )}
         {position.id === walletOverview && <WalletOverview uid={uid} />}
+        {isPanel(position.id) && !refreshing && auth.currentUser?.uid === uid &&
+          <MerchantPanel key={uid + ':' + position.id} panel={position.id} user={auth.currentUser}
+            theme={theme} toggleTheme={toggleTheme} verify={() => setRetry(n => n + 1)} />}
         {selectedModule && <div hidden={!isModule(position.id)}>
           <div className="design-view"><p className="crumb">Administration{walletActive ? ' / e-Wallet' : ''}</p><h1>{selectedModule.title}</h1></div>
           <App key={uid} workspace={{ uid, view: selectedModule.view, subTab: selectedModule.subTab, theme, onNavigate: navigateLegacy }} />
