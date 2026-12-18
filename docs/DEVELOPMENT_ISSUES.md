@@ -84,3 +84,6 @@ La synchronisation HEXZ pouvait enregistrer un brouillon et la sauvegarde compl�
 
 ## AC7-03 · ouvert · 18 décembre 2026 · [cf3e34c](https://github.com/caciquEmpires/e-topup/commit/cf3e34cec957024f0ad9c8b95f13a3eb7cdfc5cf)
 Ne pas monter le routeur financier tant que l’inventaire indépendant, les ouvertures et identités vérifiées, l’audit partagé et la recette des règles ne sont pas disponibles. Les volumes hors plafond sont refusés. Aucun relevé tronqué présenté comme exhaustif.
+
+## AC7-01 · actualisation Extensions · [7be7b08](https://github.com/caciquEmpires/e-topup/commit/7be7b082a8535ace9d3e21118a469944a51b05a5)
+Le panneau pilote maintenant le registre privé sur serveur local. Le blocage partagé reste ouvert. Le serveur public doit rester sans montage de ce routeur tant que l’autorité et la persistance partagée ne sont pas opérationnelles.

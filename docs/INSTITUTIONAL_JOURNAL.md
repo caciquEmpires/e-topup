@@ -54,3 +54,7 @@ Ajouter une entrée datée à chaque tranche significative, sans effacer l'histo
 ## 18 décembre 2026 · Fiabilité des rapprochements · [cf3e34c](https://github.com/caciquEmpires/e-topup/commit/cf3e34cec957024f0ad9c8b95f13a3eb7cdfc5cf)
 
 Un total net nul peut masquer des écarts opposés. Le rapport conserve désormais leur nombre et exige une couverture contrôlée. Le téléchargement privé exige une autorisation distincte et laisse une trace avant restitution. La lecture est plafonnée pour protéger Starter. Tests locaux sur données fictives, 272 réussites. Développement sur develop, sans effet sur les paiements ni la production. Prochaine action, relier les preuves d’ouverture et de périmètre puis valider sous émulateur. [Recette et limites](ADMIN_CENTER_7.md).
+
+## 18 décembre 2026 · Extensions · [7be7b08](https://github.com/caciquEmpires/e-topup/commit/7be7b082a8535ace9d3e21118a469944a51b05a5)
+
+Le graphe seul ne permettait pas d’administrer les modules. La commande exige désormais une lecture du registre, une confirmation et la vérification des droits et de la révision afin de préserver le travail concurrent. Le CMS privé consomme cet état. Chromium et SQLite locaux, 274 tests réussis avec identités fictives. Aucune dépense ni modification de la boutique publique. Développement sur develop. Prochaine action, raccorder sessions et persistance partagée avant toute intégration. [Preuves](ADMIN_CENTER_7.md).

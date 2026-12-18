@@ -465,3 +465,6 @@ Enregistrements transactionnels du formulaire existant, compteurs HEXZ séparés
 
 ## 18 décembre 2026 · [cf3e34c](https://github.com/caciquEmpires/e-topup/commit/cf3e34cec957024f0ad9c8b95f13a3eb7cdfc5cf)
 Synthèse financière, contrôle de couverture et export privé. 30/30 contrôles ciblés et 272/272 sur la suite. [État par module](ADMIN_CENTER_7.md).
+
+## 18 décembre 2026 · [7be7b08](https://github.com/caciquEmpires/e-topup/commit/7be7b082a8535ace9d3e21118a469944a51b05a5)
+Commandes du registre privé reliées au panneau Extensions et au CMS local. 32/32 ciblés et 274/274 sur la suite. [Preuves et limites](ADMIN_CENTER_7.md).

@@ -102,3 +102,21 @@ Source firestoreFinanceSource via SDK client lié à la session utilisateur. Seu
 Work, Node 24.24.0, Express local, SQLite temporaire, identités et documents synthétiques. 30/30 contrôles ciblés inclus dans 272/272 test:rc, lint TypeScript et Vite/PWA réussis. Aucun accès Firebase réel ni essai du SDK sur émulateur pour cette tranche.
 
 Recette Studio sur clone isolé de [cf3e34c](https://github.com/caciquEmpires/e-topup/commit/cf3e34cec957024f0ad9c8b95f13a3eb7cdfc5cf). Rejouer node --test scripts/orders-lot1/merchantFinance.test.ts, npm run test:rc, npm run lint et npm run build. Sous émulateur nommé, vérifier les règles, le refus hors marchand et le changement de session. Aucun montage public, aucune activation Stripe ni fusion.
+
+## 18 décembre 2026 · Commandes Extensions · [7be7b08](https://github.com/caciquEmpires/e-topup/commit/7be7b082a8535ace9d3e21118a469944a51b05a5)
+
+Base cc98d012425ae082f7b01990128d351f512a3cab. Le panneau demande explicitement le registre privé. Les états proviennent du serveur. Le graphe reste consultable en cas d’indisponibilité, sans commande de modification.
+
+| Module | Preuve Work | Action restante |
+|---|---|---|
+| Extensions | Panneau React, GET et POST /api/admin/extensions, registre SQLite sur fichier temporaire. Révision et périmètre contrôlés. Dépendances, annulation, confirmation, concurrence, refus du noyau et des identifiants non prévus. | Monter merchantRouter sous /api/admin seulement avec vérification réelle par requête et stockage partagé. Aucun montage dans server.ts. |
+| Apparence | Désactiver storefront suspend l’aperçu CMS privé. Réactiver retrouve le brouillon. | Relier l’éditeur visuel et la médiathèque. La boutique publique reste indépendante. |
+| Utilisateurs | extensions.manage vérifié à la lecture et à la mutation. Retrait des commandes après refus. | Connecter l’annuaire et les sessions de confiance. |
+| Outils | Deux changements confirmés donnent deux entrées de journal. La requête concurrente refusée ne crée pas d’événement. | Durabilité du journal partagé. |
+| Finances | Routeur privé regroupé avec le CMS et Extensions. Tests de rapprochement et refus rejoués. | Inventaire indépendant et branchement du panneau requis. |
+| Fournisseurs | Régression de la synchronisation sur données synthétiques. | Contrats et adaptateurs externes à valider. |
+| Paramètres | Contrôles des réglages et des compteurs rejoués. Aucun contrôle de paiement via Extensions. | Recette Firestore multi-session et centralisation des connecteurs. |
+
+Node 24, 32/32 ciblés, 274/274 test:rc, lint TypeScript et build Vite/PWA réussis. Chromium avec identité fictive et serveur Express local, persistance SQLite entre requêtes. Contrôles graphiques sur 320, 390, 768 et 1440 px en clair et sombre, sans débordement. Reprise de la carte, du thème et de la navigation approuvés, sans maquette dédiée à Extensions. Les autres parcours historiques du script admin-browser sont restés verts. Aucun appel Firestore pour le registre local. Mesure en vol inchangée sur double, 20 demandes pour une lecture. Aucun coût réel mesuré.
+
+Recette AI Studio sur copie isolée de [7be7b08](https://github.com/caciquEmpires/e-topup/commit/7be7b082a8535ace9d3e21118a469944a51b05a5). Lancer npm run test:rc, npm run lint et npm run build puis node scripts/orders-lot1/admin-browser.mjs avec ETOPUP_PLAYWRIGHT_MODULE et ETOPUP_CHROME_PATH. Tester la perte de session et la révision périmée. Ne pas activer les comptes de test hors environnement isolé ni synchroniser main.
