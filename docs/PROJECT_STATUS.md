@@ -119,3 +119,6 @@ Délégations et suivi des incidents fournisseurs testés sur stockage temporair
 
 ## 18 décembre 2026 · CMS après 2121e7b
 [CMS et sauvegarde](ADMIN_CENTER_7.md) vérifiés en isolation. Éditeur visuel et intégration Studio en attente. Aucune publication.
+
+## 18 décembre 2026 · Paramètres après dff984c
+[Réglages et compteurs HEXZ](ADMIN_CENTER_7.md) séparés sur develop. Recette Studio et Firestore sous émulateur en attente. Aucun changement de production.

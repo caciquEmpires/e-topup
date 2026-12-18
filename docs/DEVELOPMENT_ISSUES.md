@@ -78,3 +78,6 @@ Le service local sait révoquer et surveiller. Restent l’annuaire et les sessi
 
 ## AC7-01 · CMS après 2121e7b · ouvert
 Les éditions privées persistent en SQLite local. Ne pas monter la route sans stockage partagé, vérification des sessions et médiathèque de confiance. Prévoir gestion des clés et séparation physique des copies de secours.
+
+## AC7-02 · après dff984c · correctif sur develop, recette ouverte
+La synchronisation HEXZ pouvait enregistrer un brouillon et la sauvegarde complète pouvait écraser des réglages concurrents. Tests sur double réussis. Vérifier les parcours multi-session avec les règles sous émulateur. Les écritures de catalogue en lots restent distinctes de la transaction de paramètres.

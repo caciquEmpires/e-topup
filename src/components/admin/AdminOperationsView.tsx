@@ -1,3 +1,4 @@
+import {SettingsConflict} from '../../services/settingsMutation';
 import React, { useEffect, useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
@@ -286,6 +287,9 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
 
   // Settings & Deposit Methods draft
   const [settingsDraft, setSettingsDraft] = useState<StoreSettings>(settings);
+  const settingsBase = React.useRef(settings);
+  const draftSequence = React.useRef(0);
+  const pendingSave = React.useRef(false);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
   const [methodAccountDrafts, setMethodAccountDrafts] = useState<Record<string, string>>({});
@@ -345,12 +349,14 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
   }, [subTab]);
 
   const updateSettingsDraft = (updater: (prev: StoreSettings) => StoreSettings) => {
+    draftSequence.current++;
     setSettingsDirty(true);
     setSettingsDraft(updater);
   };
 
   useEffect(() => {
     if (!settingsDirty) {
+      settingsBase.current = settings;
       setSettingsDraft(settings);
     }
   }, [settings, settingsDirty]);
@@ -621,7 +627,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
         existingPublicItems: publicCatalog,
         existingAdminItems: adminHexzCatalog,
         existingPlatforms: platforms,
-        settings: settingsDraft,
+        settings,
       });
       const current = readDailyMaintenanceRecord(todayKey);
       const nextRec: DailyCatalogMaintenanceRecord = {
@@ -643,11 +649,31 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
     }
   };
 
+  const persistSettings = async (checkPrices = false) => {
+    if (pendingSave.current) throw new Error('Enregistrement déjà en cours.');
+    pendingSave.current = true;
+    const sequence = draftSequence.current;
+    try {
+      await saveStoreSettingsAdmin(settingsDraft, settingsBase.current, checkPrices);
+      settingsBase.current = settingsDraft;
+      if (sequence === draftSequence.current) setSettingsDirty(false);
+      else throw new Error('Version enregistrée. Vos modifications plus récentes restent à enregistrer.');
+    } catch (error) {
+      if (error instanceof SettingsConflict && sequence === draftSequence.current &&
+          window.confirm('Réglages modifiés ailleurs. Abandonner votre brouillon et reprendre les paramètres synchronisés ? Annuler conserve votre saisie.')) {
+        setSettingsDirty(false);
+        throw new Error('Brouillon abandonné. Vérifiez les réglages avant de reprendre.');
+      }
+      throw error;
+    } finally {
+      pendingSave.current = false;
+    }
+  };
+
   const handleSavePricingRules = async () => {
     setSavingSettings(true);
     try {
-      await saveStoreSettingsAdmin(settingsDraft);
-      setSettingsDirty(false);
+      await persistSettings();
       notifyOk('Règles de tarification et marges enregistrées.');
     } catch (err) {
       notifyErr(err);
@@ -668,8 +694,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
     setPendingConfirmKind(null);
     setRepricing(true);
     try {
-      await saveStoreSettingsAdmin(settingsDraft);
-      setSettingsDirty(false);
+      await persistSettings(true);
       const res = await recalculateNonCustomPricesAdmin({
         existingPublicItems: publicCatalog,
         existingAdminItems: adminHexzCatalog,
@@ -3085,8 +3110,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
               onClick={async () => {
                 setSavingSettings(true);
                 try {
-                  await saveStoreSettingsAdmin(settingsDraft);
-                  setSettingsDirty(false);
+                  await persistSettings();
                   notifyOk('Paramètres boutique enregistrés.');
                 } catch (err) {
                   notifyErr(err);

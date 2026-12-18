@@ -1,3 +1,4 @@
+import {commercialFields,settingsPatch,SettingsConflict,syncFields,InvalidPricing,validatePricing} from './settingsMutation.ts';
 import { checkoutPromoCode, readCheckoutPromo } from '../utils/checkoutPromo.ts';
 import { assertManualDepositQuote, assertManualFulfillmentReview, assertRefundReview, creditBalance, refundBalance, sameManualDeposit } from '../utils/financialReview';
 import type { User } from 'firebase/auth';
@@ -51,7 +52,6 @@ import {
   parsePricingRegionRulesJson,
   parseTargetSchemaJson,
   roundForCurrency,
-  serializePricingRegionRules,
   serializeTargetSchema,
   readActiveCurrencies,
   WALLET_CURRENCIES,
@@ -2722,48 +2722,34 @@ export async function fetchClientOtpStatus(user: User): Promise<OtpSecurityStatu
 
 // ==================== ADMIN STOREFRONT OPERATIONS ====================
 
-export async function saveStoreSettingsAdmin(settings: StoreSettings): Promise<void> {
+async function commitStoreSettings(plan:(current:StoreSettings|null)=>Record<string,unknown>):Promise<boolean>{
+  const ref=doc(db,'storeSettings','public');
   try {
-    await setDoc(doc(db, 'storeSettings', 'public'), {
-      isPublic: settings.isPublic,
-      activeCurrencies: settings.activeCurrencies,
-      dopPerUsd: settings.dopPerUsd,
-      htgPerUsd: settings.htgPerUsd,
-      whatsappNumber: clamp(settings.whatsappNumber, 40),
-      supportEmail: clamp(settings.supportEmail, 254),
-      promoBannerActive: settings.promoBannerActive,
-      promoBannerFr: clamp(settings.promoBannerFr, 240),
-      promoBannerEs: clamp(settings.promoBannerEs, 240),
-      loyaltyCashbackPercent: Math.max(0, Math.min(10, Number(settings.loyaltyCashbackPercent ?? 1))),
-      loyaltyRedeemPtsPerUnit: Math.max(1, Number(settings.loyaltyRedeemPtsPerUnit ?? 100)),
-      referralBonusUsd: Math.max(0, Math.min(50, Number(settings.referralBonusUsd ?? 0.1))),
-      referralMinOrderUsd: Math.max(0, Math.min(1000, Number(settings.referralMinOrderUsd ?? 10))),
-      referralWindowDays: Math.max(1, Math.min(365, Math.round(settings.referralWindowDays ?? 7))),
-      loyaltyEarnPerUsd: Math.max(0, Number(settings.loyaltyCashbackPercent ?? 1)),
-      loyaltyRedeemPtsPerUsd: Math.max(1, Number(settings.loyaltyRedeemPtsPerUnit ?? 100)),
-      loyaltyRedeemPtsPerDop: Math.max(1, Number(settings.loyaltyRedeemPtsPerUnit ?? 100)),
-      loyaltyRedeemPtsPerHtg: Math.max(1, Number(settings.loyaltyRedeemPtsPerUnit ?? 100)),
-      referralBonusPts: Math.max(0, Math.round((settings.referralBonusUsd ?? 0.1) * 100)),
-      autoFulfillHexz: settings.autoFulfillHexz,
-      pricingPercentMargin: Math.max(0, Math.min(300, Number(settings.pricingPercentMargin ?? 11))),
-      pricingFixedMarginUsd: Math.max(0, Math.min(500, Number(settings.pricingFixedMarginUsd ?? 0))),
-      pricingRoundingMode: settings.pricingRoundingMode || 'half_dollar',
-      pricingRegionRulesJson: serializePricingRegionRules(settings.pricingRegionRules || []),
-      ...(settings.lastHexzSyncAtIso ? { lastHexzSyncAtIso: clamp(settings.lastHexzSyncAtIso, 64) } : {}),
-      ...(typeof settings.lastSyncTotalProducts === 'number'
-        ? { lastSyncTotalProducts: Math.max(0, Math.round(settings.lastSyncTotalProducts)) }
-        : {}),
-      ...(typeof settings.lastSyncTopupCount === 'number'
-        ? { lastSyncTopupCount: Math.max(0, Math.round(settings.lastSyncTopupCount)) }
-        : {}),
-      ...(typeof settings.lastSyncGiftCardCount === 'number'
-        ? { lastSyncGiftCardCount: Math.max(0, Math.round(settings.lastSyncGiftCardCount)) }
-        : {}),
-      updatedAt: serverTimestamp(),
+    const changed=await runTransaction(db,async tx=>{
+      const snapshot=await tx.get(ref);
+      recordFirestoreRead('storeSettings',1,'commitStoreSettings');
+      const fields=plan(snapshot.exists()?mapStoreSettingsDoc(snapshot.data()):null);
+      if(!Object.keys(fields).length)return false;
+      const payload={...fields,updatedAt:serverTimestamp()};
+      if(snapshot.exists())tx.update(ref,payload);
+      else tx.set(ref,payload);
+      return true;
     });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, 'storeSettings/public');
+    if(changed)recordFirestoreWrite('storeSettings',1,'commitStoreSettings');
+    return changed;
+  }catch(err){
+    if(err instanceof SettingsConflict||err instanceof InvalidPricing)throw err;
+    handleFirestoreError(err,OperationType.WRITE,'storeSettings/public');
   }
+}
+
+export async function saveStoreSettingsAdmin(settings:StoreSettings,base:StoreSettings,checkPrices=false){
+  return commitStoreSettings(current=>{
+    if(current)return settingsPatch(base,settings,current,checkPrices);
+    if(base.updatedAtIso)throw new SettingsConflict();
+    validatePricing(settings);
+    return commercialFields(settings);
+  });
 }
 
 export async function saveDepositMethodAdmin(method: DepositMethod): Promise<void> {
@@ -3128,12 +3114,11 @@ export async function syncFullHexzCatalogAdmin(params: {
     await commitBatchedOpsInChunks(ops);
     await writePublicPlatformsIndexAdmin(Array.from(mergedPlatformMap.values()));
     invalidateStorefrontCache();
-    await saveStoreSettingsAdmin({
-      ...params.settings,
-      lastHexzSyncAtIso: nowIso,
-      lastSyncTotalProducts: plan.stats.totalFetched,
-      lastSyncTopupCount: plan.stats.topupCount,
-      lastSyncGiftCardCount: plan.stats.giftCardCount,
+    const counters=syncFields(nowIso,plan.stats);
+    await commitStoreSettings(current=>{
+      if(!current)return {...commercialFields(DEFAULT_STORE_SETTINGS),...counters};
+      if(current.lastHexzSyncAtIso && current.lastHexzSyncAtIso>nowIso)return {};
+      return counters;
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'publicCatalog/sync');
@@ -3627,13 +3612,7 @@ export async function seedStorefrontDataAdmin(): Promise<{
   let seededMethods = 0;
   let seededCatalog = 0;
 
-  const settingsSnap = await getDoc(doc(db, 'storeSettings', 'public'));
-  recordFirestoreRead('storeSettings', 1, 'seedStorefrontDataAdmin');
-  if (!settingsSnap.exists()) {
-    await saveStoreSettingsAdmin(DEFAULT_STORE_SETTINGS);
-    recordFirestoreWrite('storeSettings', 1, 'seedStorefrontDataAdmin');
-    seededSettings = true;
-  }
+  seededSettings = await commitStoreSettings(current=>current?{}:commercialFields(DEFAULT_STORE_SETTINGS));
 
   const methodsSnap = await getDocs(
     query(collection(db, 'depositMethods'), limit(SEED_QUERY_LIMITS.depositMethods))

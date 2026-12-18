@@ -459,3 +459,6 @@ Délégation persistante et surveillance multisource locales. 13 contrôles cibl
 
 ## 18 décembre 2026 · CMS après 2121e7b
 Versions privées, API locale, droits et récupération chiffrée. 18 tests ciblés inclus dans 260/260. [Détails](ADMIN_CENTER_7.md).
+
+## 18 décembre 2026 · Paramètres après dff984c
+Enregistrements transactionnels du formulaire existant, compteurs HEXZ séparés et détection des conflits. 24/24 contrôles ciblés inclus dans 266/266. [Détails](ADMIN_CENTER_7.md).

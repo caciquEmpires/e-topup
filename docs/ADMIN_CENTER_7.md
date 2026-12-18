@@ -66,3 +66,19 @@ Contrat privé merchantContentRouter(verify). Le serveur doit résoudre le jeton
 Work, Node 24.24.0, copie locale actualisée. 18/18 tests ciblés, 260/260 test:rc, lint TypeScript et build Vite/PWA réussis. Express local, SQLite temporaire et identités synthétiques. Cache en vol vérifié sur double, 20 demandes pour une lecture. Aucun appel Firestore réel. Pas de validation Studio à ce stade.
 
 Recette AI Studio sur copie isolée du commit contenant cette note. Exécuter node --test scripts/orders-lot1/merchantContent.test.ts puis npm run test:rc, npm run lint et npm run build. Vérifier les refus, les deux langues et la séparation brouillon/version. Ne pas activer le routeur sur une instance éphémère ni synchroniser main.
+
+## 18 décembre 2026 · Paramètres après dff984c4a5afb2aee01b48caff28840a817900ba
+
+| Module | Fonction et vérification isolée | Action restante |
+|---|---|---|
+| Paramètres | Les trois enregistrements du formulaire historique passent par la même transaction Firestore avec le SDK utilisateur. Comparaison du brouillon, de sa base et du document actuel. Seuls les champs commerciaux modifiés et leurs dérivés sont mis à jour. Aucun écrasement à l’initialisation concurrente. | Recette à deux sessions sur émulateur puis vérification des règles de la base nommée. Centralisation des paramètres techniques des connecteurs encore à faire. |
+| Fournisseurs | Synchronisation complète HEXZ à partir des réglages synchronisés, sans enregistrer la saisie en cours. Sur document existant seuls les compteurs et horodatages changent. | Les lots catalogue et la mise à jour finale restent distincts. Valider les flux externes hors production. |
+| Finances | Taux et marges vérifiés avant le lancement du recalcul, conversions historiques préservées. Les règles régionales incompatibles avec le format enregistré sont refusées. | Pas de verrou global entre les lots de recalcul. Relevés exhaustifs et export restent à raccorder. |
+| Apparence | Un changement du bandeau ne remplace plus une marge concurrente. Test avec le vrai service et un double Firestore. | Éditeur CMS visuel et médiathèque à intégrer. |
+| Outils | Métriques du service par tentative de lecture et écriture confirmée. Deux lectures sur reprise simulée, zéro écriture en conflit, une en fusion compatible. Cache en vol inchangé, 20 demandes pour une lecture sur double. | Mesure des quotas réels non effectuée. |
+| Utilisateurs | Session SDK et règles existantes conservées. Refus de lecture simulé, aucun enregistrement. | Annuaire et vérification d’accès en environnement isolé complet. |
+| Extensions | Aucun changement des connecteurs. Tests du registre rejoués. | Raccordement du panneau au registre partagé. |
+
+Work sur copie locale, fichiers modifiés comparés par identité de blob avec la base GitHub. Node 24.24, 24/24 tests ciblés et 266/266 test:rc, TypeScript et Vite/PWA réussis. Les tests transactionnels remplacent le SDK par un double sans réseau. Chaque tentative ajoute une lecture du document pour contrôler la concurrence. Aucun nouvel abonnement. Les écritures sans changement sont évitées. Pas de test sur données clients ni de mesure de facturation.
+
+Recette AI Studio à effectuer sur le commit contenant cette section. Vérifier sur émulateur deux modifications du même champ, deux champs distincts, annulation de l’abandon du brouillon et saisie pendant la sauvegarde. Contrôler le refus non marchand, les paramètres historiques et la connexion Google. Aucun déploiement ni activation de paiement.
