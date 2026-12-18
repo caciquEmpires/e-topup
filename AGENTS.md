@@ -14,3 +14,7 @@ Développer et intégrer par tranches utilisables, vérifier compilation, tests 
 - Obtenir l’approbation du propriétaire avant tout écart important de disposition, de navigation ou d’identité, ainsi qu’avant l’intégration définitive des maquettes dans l’Admin Center.
 
 Lire docs/knowledge-base/README.md et docs/DEVELOPMENT_ISSUES.md avant chaque tranche. Distinguer source AI Studio, preuve Work, hypothèse, recommandation et décision validée. Ne jamais publier le transfert brut ni un identifiant privé. Maintenir les 24 critères. Aucun webhook financier actif, jeton administrateur persistant, élargissement de règles, dépense ou donnée réelle. Tester les refus API et Firestore en environnement isolé. Préparer les index sans les déployer.
+
+## Mémoire institutionnelle
+
+Lire `docs/INSTITUTIONAL_JOURNAL.md` avant toute tranche significative. À chaque tranche significative, ajouter une entrée datée avec motif, décision, modifications, référence Git/PR, preuves, limites et état de livraison. Préserver les entrées antérieures et les décisions validées ; documenter les rectifications sans réécrire l'historique. Ne pas dupliquer les registres techniques ni publier de données privées. Cette obligation documentaire ne change aucune autorisation de production.
