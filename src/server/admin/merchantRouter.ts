@@ -1,0 +1,14 @@
+import {Router} from 'express';
+import {merchantContentRouter} from './merchantContentRouter.ts';
+import {merchantFinanceRouter} from './merchantFinanceRouter.ts';
+import {merchantExtensionsRouter} from './merchantExtensionsRouter.ts';
+
+// Private host only. Allocate one authenticated store per request. No default
+// identity, production mount, environment switch or fallback to demo policies.
+export function merchantRouter(verify:Parameters<typeof merchantExtensionsRouter>[0]){
+  const router=Router();
+  router.use('/extensions',merchantExtensionsRouter(verify));
+  router.use('/studio',merchantContentRouter(verify));
+  router.use('/finance',merchantFinanceRouter(verify));
+  return router;
+}

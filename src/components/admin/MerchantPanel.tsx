@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import type {User} from 'firebase/auth';
 import {auth} from '../../firebase';
+import {ExtensionRegistry} from './ExtensionRegistry';
 import {inspectModules, modules} from '../../server/admin/extensions';
 import {currencies, useClientWalletBalance, useMerchantOrderCount, defaultCommercialFilters, type MerchantCurrency} from './adminMetrics';
 
@@ -81,12 +82,13 @@ function Extensions({user}:{user:User}){
   const current=definitions.find(m=>m.id===id)!;
   return <>
     <h2>Dépendances des modules</h2>
-    <p>Définitions du code. Le registre actif et les changements d’état ne sont pas raccordés.</p>
+    <p>Consultez les dépendances puis vérifiez l’état du registre privé.</p>
     <label>Module <select value={id} onChange={e=>choose(e.target.value)}>
       {modules.map(m=><option key={m}>{m}</option>)}</select></label>
     <div aria-live="polite"><p>Requiert · {current.requires.join(', ')||'Aucune dépendance'}</p>
       <p>Utilisé par · {definitions.filter(m=>m.requires.some(d=>d===id)).map(m=>m.id).join(', ')||'Aucun module'}</p></div>
     <p>Impact théorique d’un arrêt, dépendances indirectes comprises · {id==='core'?'Noyau obligatoire':[...affected].join(', ')||'Aucune dépendance aval'}</p>
+    <ExtensionRegistry user={user} id={current.id}/>
     <Probe kind="stripe" user={user}/>
   </>;
 }

@@ -1,3 +1,4 @@
+import {extensionFixture} from './extensionFixture.ts';
 import {observeFixtureDelivery} from '../../src/server/orders/fixtureDelivery.ts';
 import {fixture,event,grant} from './proof-fixture.ts';
 import { build } from 'esbuild';
@@ -50,6 +51,7 @@ const resources=new Map([
 ]);
 for(const f of ['dashboard.html','ewallet.html','styles.css'])
   resources.set('/'+f,[f.endsWith('css')?'text/css':'text/html',readFileSync('docs/design/references/'+f)]);
+const registry=await extensionFixture();
 const browser=await chromium.launch({executablePath:process.env.ETOPUP_CHROME_PATH,args:['--disable-background-networking']});
 try {
   const ctx=await browser.newContext({viewport:{width:1440,height:1000},serviceWorkers:'block',colorScheme:'light'});
@@ -63,6 +65,11 @@ try {
   await ctx.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url());
     if(url.origin!==origin) {errors.push(url.origin);return route.abort();}
+    if(url.pathname==='/api/admin/extensions'){
+      const response=await fetch(registry.origin+url.pathname,{method:req.method(),
+        headers:{authorization:req.headers().authorization,'content-type':'application/json'},body:req.postData()});
+      return route.fulfill({status:response.status,contentType:response.headers.get('content-type'),body:await response.text()});
+    }
     if(url.pathname==='/api/hexz/status'){
       assert.equal(req.headers().authorization,'Bearer demo-operator');
       return route.fulfill({json:{configured:true,connected:true,sandbox:true,currency:'USD',availableBalance:'12.00'}});
@@ -142,6 +149,37 @@ try {
     }
   }
   console.log('PASS seven merchant destinations');
+  await select('extensions');
+  const registryPanel=page.locator('.merchant-controls');
+  await btn('Lire le registre').click();
+  await registryPanel.getByText(/révision 0/).waitFor();
+  await registryPanel.locator('select').selectOption('catalog');
+  await registryPanel.getByText(/Désactiver d’abord/).waitFor();
+  await registryPanel.locator('select').selectOption('storefront');
+  await btn('Désactiver storefront').click();
+  await btn('Annuler').click();
+  await btn('Désactiver storefront').click();
+  await btn('Confirmer').click();
+  await registryPanel.getByText(/révision 1/).waitFor();
+  await btn('Activer storefront').click();
+  for(const theme of ['dark','light']){
+    if(await page.locator('.admin-center').getAttribute('data-theme')!==theme)await btn('Basculer le thème').click();
+    for(const width of [1440,768,390,320]){
+      await page.setViewportSize({width,height:1000});
+      await btn('Confirmer').waitFor();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      if(process.env.ETOPUP_CAPTURE_DIR)
+        await page.screenshot({path:resolve(process.env.ETOPUP_CAPTURE_DIR,'extensions-'+theme+'-'+width+'.png'),fullPage:true});
+    }
+  }
+  await btn('Confirmer').click();
+  await registryPanel.getByText(/révision 2/).waitFor();
+  registry.policy.revoked=true;
+  await btn('Lire le registre').click();
+  await registryPanel.getByText('Accès au registre refusé.').waitFor();
+  assert.equal(await btn('Désactiver storefront').count(),0);
+  await page.setViewportSize({width:1440,height:1000});
+  console.log('PASS private registry, dependencies, confirmation, persistence, denial, 8 layouts');
   await select('dashboard');
   await page.getByRole('heading',{name:'Tableau de bord',exact:true}).waitFor();
   await page.getByText('0',{exact:true}).first().waitFor();
@@ -320,4 +358,4 @@ try {
   console.log('PASS order, receipt, history, permission changes, focus and 8 layouts');
   assert.deepEqual(errors,[]);
   console.log('PASS layouts, filters, keyboard, wallet and logout');
-} finally {await browser.close();}
+} finally {registry.close();await browser.close();}
