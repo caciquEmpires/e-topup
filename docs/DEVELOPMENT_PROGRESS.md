@@ -453,3 +453,6 @@ Sur la révision 2cefd4b9d9060d1ebd8b321e5fd777258628b393, correction du choix d
 
 ## Admin Center · 18 décembre 2026
 Après d1d5f9c, registre SQLite local, rapport audité et mutualisation des mesures en vol. 8/8 contrôles ciblés. Suivi séparé des 24 jalons dans [ADMIN_CENTER_7](ADMIN_CENTER_7.md).
+
+## 18 décembre 2026 · Admin Center A1 et C5 après 7a77990
+Délégation persistante et surveillance multisource locales. 13 contrôles ciblés inclus dans 255/255. [Recette par module](ADMIN_CENTER_7.md).

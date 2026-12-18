@@ -1,12 +1,18 @@
+import {merchantSupply,type SupplySource} from './merchantSupply.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { authorize, type Operator, type Policy, type Scope } from './access.ts';
 import { inspectModules, setModule, modules, type State, type ModuleId } from './extensions.ts';
 import { walletReport, type Statement } from './walletReport.ts';
 
-export type Principal = {actor: Operator; policy: Policy | undefined};
+import {merchantRoles,type Directory} from './merchantRoles.ts';
+// Authentication time in milliseconds and role revision from verified server sessions only.
+export type Principal = {actor: Operator; policy: Policy | undefined; secondFactor?:boolean;
+  authTime?:number; delegatedRole?:'editor'|'reviewer'|'analyst'};
 // Trusted server adapter only. Never bind a principal or statements from HTTP input.
 type Authority = {
+  directory?:Directory;
+  supply?:SupplySource;
   current: () => Principal;
   snapshot: (scope: Scope) => {principal: Principal; statements: readonly Statement[]};
 };
@@ -32,6 +38,8 @@ export function openMerchantStore(filename:string, authority: Authority) {
       throw error;
     }
   }
+  const roles=merchantRoles(db,authority.directory,()=>authority.current(),transaction);
+  const current=()=>roles.resolve(authority.current(),Date.now());
   function record(scope:Scope, actor:Operator, action:string, detail:string) {
     db.prepare('INSERT INTO events(scope,at,operatorHash,action,detail) VALUES(?,?,?,?,?)')
       .run(key(scope),Date.now(),digest(actor.uid),action,detail);
@@ -45,15 +53,18 @@ export function openMerchantStore(filename:string, authority: Authority) {
     return state;
   }
   return {
+    ...merchantSupply(db,authority.supply,current,transaction,key,record),
+    inspectRole:roles.inspect,
+    changeRole:roles.update,
     close:()=>db.close(),
     registry(scope:Scope){
-      const {actor,policy}=authority.current();
+      const {actor,policy}=current();
       authorize(policy,actor,'extensions.manage',scope,Date.now());
       return read(scope);
     },
     change(scope:Scope,expected:number,id:ModuleId,enabled:boolean){
       return transaction(()=>{
-        const {actor,policy}=authority.current();
+        const {actor,policy}=current();
         authorize(policy,actor,'extensions.manage',scope,Date.now());
         if(typeof id!=='string') throw Error('Module invalide');
         const old=read(scope);
@@ -67,16 +78,17 @@ export function openMerchantStore(filename:string, authority: Authority) {
       });
     },
     report(scope:Scope,csv=false){
-      const {actor,policy}=authority.current();
+      const {actor,policy,delegatedRole}=current();
       authorize(policy,actor,'wallets.reconcile',scope,Date.now());
       if(csv) authorize(policy,actor,'finance.export',scope,Date.now());
-      const {principal,statements}=authority.snapshot(scope);
-      if(principal.actor.uid!==actor.uid || principal.actor.version!==actor.version ||
+      const snapshot=authority.snapshot(scope);
+      const principal=roles.resolve(snapshot.principal,Date.now()), statements=snapshot.statements;
+      if(principal.delegatedRole!==delegatedRole || principal.actor.uid!==actor.uid || principal.actor.version!==actor.version ||
         statements.some(s=>key(s.scope)!==key(scope))) throw Error('Instantané incompatible');
       const report=walletReport(actor,principal.policy,statements,csv,Date.now());
       return transaction(()=>{
-        const fresh=authority.current();
-        if(fresh.actor.uid!==actor.uid || fresh.actor.version!==actor.version) throw Error('Session modifiée');
+        const fresh=current();
+        if(fresh.delegatedRole!==delegatedRole || fresh.actor.uid!==actor.uid || fresh.actor.version!==actor.version) throw Error('Session modifiée');
         authorize(fresh.policy,actor,'wallets.reconcile',scope,Date.now());
         if(csv) authorize(fresh.policy,actor,'finance.export',scope,Date.now());
         record(scope,actor,csv?'finance.export':'wallets.reconcile',JSON.stringify({count:statements.length}));
@@ -84,7 +96,7 @@ export function openMerchantStore(filename:string, authority: Authority) {
       });
     },
     history(scope:Scope,before=Number.MAX_SAFE_INTEGER){
-      const {actor,policy}=authority.current();
+      const {actor,policy}=current();
       authorize(policy,actor,'audit.read',scope,Date.now());
       if(!Number.isSafeInteger(before)||before<1) throw Error('Curseur invalide');
       return db.prepare('SELECT seq,at,operatorHash,action,detail FROM events WHERE scope=? AND seq<? ORDER BY seq DESC LIMIT 50')

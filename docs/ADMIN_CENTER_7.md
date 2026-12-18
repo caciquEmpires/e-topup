@@ -30,3 +30,21 @@ Comparer la branche develop à la base avant intégration. Préserver Google Aut
 - Fournisseurs, Apparence, Utilisateurs et Paramètres restent au niveau décrit dans le tableau. Priorité suivante aux habilitations persistantes et à la vérification des droits côté serveur. Ne jamais accepter de politique, d'identité ou de relevé fourni par le navigateur.
 - Work, Node 24.24.0, 8/8 via node --test scripts/orders-lot1/metrics.test.ts scripts/orders-lot1/merchantStore.test.ts. Base temporaire réelle, autorité et relevés synthétiques. Concurrence, refus, révocation, erreur de journal, réouverture et cache. Pas de validation distante.
 - Recette AI Studio à transmettre sur clone isolé de develop. Vérifier node:sqlite sur le runtime de test, npm run test:rc, npm run lint, npm run build, session Google, agrégats après renouvellement et refus. Aucun montage du magasin local en production, aucune synchronisation vers main.
+
+## 18 décembre 2026 · Suite de 7a779906a5ecedf6d005bc0773505b30e4ddffa7
+
+Fonctions serveur disponibles via openMerchantStore en environnement privé mono-instance. Aucun montage HTTP ni déploiement. Les fonctions internes restantes ne sont pas des dépendances externes.
+
+| Module | Travail et preuve Work | Suite et dépendances |
+|---|---|---|
+| Utilisateurs | inspectRole et changeRole, révision attendue, expiration à une heure maximum, MFA de cinq minutes maximum, annuaire de confiance, révocation et journal atomiques. analyst, editor et reviewer limités aux droits A1. | Brancher annuaire et session vérifiés. La révision du rôle doit être liée à la session serveur. Incrémenter les versions de politique à chaque changement ou récupération. Ne jamais lire ces valeurs depuis le corps HTTP. Les consommateurs editor et reviewer restent à intégrer. |
+| Finances | report revalide le rôle analyst avant lecture, sur instantané et avant restitution. Le CSV reste interdit au délégué. | Relevés exhaustifs et export marchand contrôlé à raccorder. |
+| Fournisseurs | syncSupply utilise supplyPreview et supplierAlerts. Autorisation de synchronisation distincte, 12 sources maximum, génération contrôlée, empreinte du brouillon, panne, reprise et journal durable. monitorSupply masque les observations après 60 secondes ou changement de brouillon. | Fournir un brouillon filtré par périmètre et des adaptateurs à délais bornés. Valider séparément les contrats fournisseurs et accès HEXZ. Aucune commande ni mise à jour du catalogue public. |
+| Outils | history conserve les événements de droits avec identifiants hachés et les compteurs de synchronisation. Test de panne de journal. | Restauration sécurisée et rétention à intégrer. |
+| Extensions | Régression du registre et contrôle des conflits testés. | Appliquer le registre aux consommateurs après mise en place du stockage partagé. |
+| Apparence | Droit cms.edit prévu par le rôle editor. | Relier le stockage et la gestion des versions au CMS. Aucun droit de publication délégué. |
+| Paramètres | Configuration historique préservée. | Centralisation technique et validation des connecteurs encore nécessaires. |
+
+Work, Node 24.24.0, copie de travail réutilisée avec fichiers de la tranche actualisés depuis GitHub. 13/13 contrôles ciblés, 255/255 test:rc, TypeScript et Vite/PWA réussis. SQLite sur fichiers temporaires réels. Horloge, MFA, annuaire, relevés et flux isolés. Mesure du cache en vol inchangée, 20 appels pour 1 lecture simulée. Aucune mesure Firestore réelle. Pas de changement de règles.
+
+Recette pour AI Studio sur clone isolé du commit contenant cette section. Rejouer node --test scripts/orders-lot1/merchantStore.test.ts scripts/orders-lot1/metrics.test.ts puis npm run test:rc, npm run lint et npm run build. Vérifier compatibilité SQLite du runtime, renouvellement Google et refus. Ne pas monter SQLite sur un système de fichiers éphémère, ne pas fusionner, publier ou activer Stripe.

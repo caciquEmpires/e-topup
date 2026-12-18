@@ -72,3 +72,6 @@ SEC-01 et STR-06 bénéficient des contrôles de refus sur la candidate. Les hab
 
 ## AC7-01 · P1 ouvert · 18 décembre 2026
 Le stockage SQLite local ne garantit pas la persistance multi-instance. Maintenir les routes fermées avant autorité serveur, stockage partagé contrôlé et source exhaustive. Voir [recette](ADMIN_CENTER_7.md).
+
+## AC7-01 · complément après 7a77990 · ouvert
+Le service local sait révoquer et surveiller. Restent l’annuaire et les sessions vérifiées, la persistance partagée et les sources filtrées. Conserver les routes fermées. Voir [actions](ADMIN_CENTER_7.md).
