@@ -462,3 +462,6 @@ Versions privées, API locale, droits et récupération chiffrée. 18 tests cibl
 
 ## 18 décembre 2026 · Paramètres après dff984c
 Enregistrements transactionnels du formulaire existant, compteurs HEXZ séparés et détection des conflits. 24/24 contrôles ciblés inclus dans 266/266. [Détails](ADMIN_CENTER_7.md).
+
+## 18 décembre 2026 · [cf3e34c](https://github.com/caciquEmpires/e-topup/commit/cf3e34cec957024f0ad9c8b95f13a3eb7cdfc5cf)
+Synthèse financière, contrôle de couverture et export privé. 30/30 contrôles ciblés et 272/272 sur la suite. [État par module](ADMIN_CENTER_7.md).

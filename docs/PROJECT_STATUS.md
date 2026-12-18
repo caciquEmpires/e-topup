@@ -122,3 +122,6 @@ Délégations et suivi des incidents fournisseurs testés sur stockage temporair
 
 ## 18 décembre 2026 · Paramètres après dff984c
 [Réglages et compteurs HEXZ](ADMIN_CENTER_7.md) séparés sur develop. Recette Studio et Firestore sous émulateur en attente. Aucun changement de production.
+
+## 18 décembre 2026 · Finances [cf3e34c](https://github.com/caciquEmpires/e-topup/commit/cf3e34cec957024f0ad9c8b95f13a3eb7cdfc5cf)
+[Rapport privé et export](ADMIN_CENTER_7.md) testés en isolation. Raccordement du panneau, sources réelles et validation Studio en attente.

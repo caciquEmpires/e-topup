@@ -81,3 +81,6 @@ Les éditions privées persistent en SQLite local. Ne pas monter la route sans s
 
 ## AC7-02 · après dff984c · correctif sur develop, recette ouverte
 La synchronisation HEXZ pouvait enregistrer un brouillon et la sauvegarde complète pouvait écraser des réglages concurrents. Tests sur double réussis. Vérifier les parcours multi-session avec les règles sous émulateur. Les écritures de catalogue en lots restent distinctes de la transaction de paramètres.
+
+## AC7-03 · ouvert · 18 décembre 2026 · [cf3e34c](https://github.com/caciquEmpires/e-topup/commit/cf3e34cec957024f0ad9c8b95f13a3eb7cdfc5cf)
+Ne pas monter le routeur financier tant que l’inventaire indépendant, les ouvertures et identités vérifiées, l’audit partagé et la recette des règles ne sont pas disponibles. Les volumes hors plafond sont refusés. Aucun relevé tronqué présenté comme exhaustif.

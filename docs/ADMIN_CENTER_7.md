@@ -82,3 +82,23 @@ Recette AI Studio sur copie isolée du commit contenant cette note. Exécuter no
 Work sur copie locale, fichiers modifiés comparés par identité de blob avec la base GitHub. Node 24.24, 24/24 tests ciblés et 266/266 test:rc, TypeScript et Vite/PWA réussis. Les tests transactionnels remplacent le SDK par un double sans réseau. Chaque tentative ajoute une lecture du document pour contrôler la concurrence. Aucun nouvel abonnement. Les écritures sans changement sont évitées. Pas de test sur données clients ni de mesure de facturation.
 
 Recette AI Studio à effectuer sur le commit contenant cette section. Vérifier sur émulateur deux modifications du même champ, deux champs distincts, annulation de l’abandon du brouillon et saisie pendant la sauvegarde. Contrôler le refus non marchand, les paramètres historiques et la connexion Google. Aucun déploiement ni activation de paiement.
+
+## 18 décembre 2026 · Finances C7/C8 · [cf3e34c](https://github.com/caciquEmpires/e-topup/commit/cf3e34cec957024f0ad9c8b95f13a3eb7cdfc5cf)
+
+Base eddfd489b47aad5476a49b01ad616ee0a7cc5c37. La livraison ci-dessous est privée sur develop. Le routeur ne figure pas dans server.ts.
+
+| Module | Fonction et preuve Work | Suite |
+|---|---|---|
+| Finances | financeReport reprend walletReport, vérifie inventaire, ouvertures et ordre des écritures. GET /wallets donne les totaux par devise en centimes exacts. Le statut reste en révision si deux écarts se compensent. POST /wallets/export produit un CSV minimisé sans identifiant. | Relier le panneau et fournir un inventaire indépendant et exhaustif par périmètre, avec date de clôture, ouvertures fiables et liste ordonnée des écritures. Ne jamais le reconstruire depuis le lot à vérifier. |
+| Utilisateurs | Session et périmètre injectés par le serveur. Droits relus après la source. Export réservé à wallets.reconcile et finance.export avec second facteur de moins de cinq minutes et sans délégation. | Raccorder le vérificateur de sessions et la source de droits réels. Authentification doublée dans les tests. |
+| Outils | Journal avant restitution. Échec du journal, révocation ou inventaire incomplet bloquent la réponse. | Stockage d’audit partagé requis. Les mesures locales ne sont pas la facturation réelle. |
+| Paramètres | Plafond de 60 documents par transaction de relevés, une tentative, hors coût de préparation de l’inventaire. | Prévoir un découpage comptable validé pour les lots supérieurs, sans troncature automatique. |
+| Fournisseurs | Régression de la surveillance sur flux synthétique. | Valider les accès et les flux externes. |
+| Apparence | Régression du CMS privé sur SQLite. | Éditeur visuel et médiathèque à raccorder. |
+| Extensions | Registre couvert par les tests de non-régression. | Relier le panneau au stockage partagé. |
+
+Source firestoreFinanceSource via SDK client lié à la session utilisateur. Seuls les documents clientWallets et clientLedger explicitement attendus sont demandés. Aucun résultat financier mis en cache. Sur double, quatre lectures distinctes pour deux portefeuilles et deux écritures. Zéro lecture pour les inventaires hors budget, hors périmètre ou avec identifiants répétés. Cache des mesures générales inchangé, 20 demandes simultanées pour une lecture sur double.
+
+Work, Node 24.24.0, Express local, SQLite temporaire, identités et documents synthétiques. 30/30 contrôles ciblés inclus dans 272/272 test:rc, lint TypeScript et Vite/PWA réussis. Aucun accès Firebase réel ni essai du SDK sur émulateur pour cette tranche.
+
+Recette Studio sur clone isolé de [cf3e34c](https://github.com/caciquEmpires/e-topup/commit/cf3e34cec957024f0ad9c8b95f13a3eb7cdfc5cf). Rejouer node --test scripts/orders-lot1/merchantFinance.test.ts, npm run test:rc, npm run lint et npm run build. Sous émulateur nommé, vérifier les règles, le refus hors marchand et le changement de session. Aucun montage public, aucune activation Stripe ni fusion.
