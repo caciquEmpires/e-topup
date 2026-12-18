@@ -1,3 +1,4 @@
+import {merchantFinance,type FinanceSource} from './merchantFinance.ts';
 import {merchantContent,type MediaLibrary} from './merchantContent.ts';
 import {merchantSupply,type SupplySource} from './merchantSupply.ts';
 import { DatabaseSync } from 'node:sqlite';
@@ -13,6 +14,7 @@ export type Principal = {actor: Operator; policy: Policy | undefined; secondFact
 // Trusted server adapter only. Never bind a principal or statements from HTTP input.
 type Authority = {
   media?:MediaLibrary;
+  finance?:FinanceSource;
   recoveryCopy?:boolean;
   directory?:Directory;
   supply?:SupplySource;
@@ -58,6 +60,7 @@ export function openMerchantStore(filename:string, authority: Authority) {
   return {
     ...merchantContent(db,authority.media,authority.recoveryCopy===true,current,transaction,key,read,record),
     ...merchantSupply(db,authority.supply,current,transaction,key,record),
+    financeReport:merchantFinance(authority.finance,current,transaction,key,record),
     inspectRole:roles.inspect,
     changeRole:roles.update,
     close:()=>db.close(),
