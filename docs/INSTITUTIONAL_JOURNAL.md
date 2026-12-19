@@ -89,3 +89,7 @@ Pour rendre le rôle réviseur utilisable sans exposer le catalogue, le service 
 
 ## 19 décembre 2026 · Validation graphique UI-AC-01
 Le propriétaire approuve les six critères de la maquette incidents fournisseurs, observation « Très responsive sur mobile ou tablette ». [Référence et contrat d'intégration](design/UI-AC-01.md), commit aa3caaecc1a500975f9dcd085cd32d61b0fe5c18. HTML original à joindre à Work puis archiver sous docs/design, empreinte consignée. Autorisation de raccordement visuel sur develop uniquement, sans publication. Recette technique et Studio encore requises. Aucun code applicatif modifié.
+
+
+## 19 décembre 2026 · UI-PWA-01
+Approbation propriétaire sans réserve de la maquette HTML d'installation universelle. Bouton navigation, invitation facultative, rappel local J+7, tous profils, FR/ES, clair/sombre et responsive. [Référence](design/UI-PWA-01.md), commit 1f50da293c22b5c6ce28a3c1bd23f47ca83c30b4. Raccordement autorisé sur develop uniquement, HTML original à archiver, recette technique et Studio à réaliser. Aucun changement applicatif ni publication.
