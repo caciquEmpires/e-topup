@@ -47,11 +47,18 @@ export function openMerchantStore(filename:string, authority: Authority) {
       throw error;
     }
   }
-  const roles=merchantRoles(db,authority.directory,()=>authority.current(),transaction);
+  const roles=merchantRoles(db,authority.directory,()=>authority.current(),transaction,record);
   const current=()=>roles.resolve(authority.current(),Date.now());
   function record(scope:Scope, actor:Operator, action:string, detail:string) {
-    db.prepare('INSERT INTO events(scope,at,operatorHash,action,detail) VALUES(?,?,?,?,?)')
-      .run(key(scope),Date.now(),digest(actor.uid),action,detail);
+    const scopeKey=key(scope),at=Date.now(),operatorHash=digest(actor.uid);
+    const result=db.prepare('INSERT INTO events(scope,at,operatorHash,action,detail) VALUES(?,?,?,?,?)')
+      .run(scopeKey,at,operatorHash,action,detail);
+    // A successful SQL statement alone does not guarantee an audit row was stored.
+    if(result.changes!==1)throw Error('Journal non enregistré');
+    const row=db.prepare('SELECT scope,at,operatorHash,action,detail FROM events WHERE seq=?')
+      .get(result.lastInsertRowid);
+    if(!row||row.scope!==scopeKey||row.at!==at||row.operatorHash!==operatorHash||
+       row.action!==action||row.detail!==detail)throw Error('Journal incohérent');
   }
   function read(scope:Scope):State {
     const row=db.prepare('SELECT revision,active FROM registry WHERE scope=?').get(key(scope));

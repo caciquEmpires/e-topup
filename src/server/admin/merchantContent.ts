@@ -38,11 +38,11 @@ export function merchantContent(db:DatabaseSync,library:MediaLibrary|undefined,r
     authorize(session.policy,session.actor,'backup.restore',scope,now);
     authorize(session.policy,session.actor,'cms.edit',scope,now);
     authorize(session.policy,session.actor,'cms.publish',scope,now);
-    return {...session.actor};
+    return {...session.actor,authTime:session.authTime};
   }
-  function confirmActor(scope:Scope,actor:Operator){
+  function confirmActor(scope:Scope,actor:ReturnType<typeof recoveryActor>){
     const fresh=recoveryActor(scope);
-    if(fresh.uid!==actor.uid||fresh.version!==actor.version)throw new Forbidden();
+    if(fresh.uid!==actor.uid||fresh.version!==actor.version||fresh.authTime!==actor.authTime)throw new Forbidden();
   }
   function restore(scope:Scope,archive:Buffer,secret:Buffer,checkOnly:boolean){
     if(!recoveryCopy)throw new Forbidden();
@@ -58,25 +58,30 @@ export function merchantContent(db:DatabaseSync,library:MediaLibrary|undefined,r
       // rolls back on a failed read, revoked session or failed audit insert.
       if(checkOnly)db.exec('SAVEPOINT cms_check');
       db.prepare('INSERT INTO editions(scope,payload) VALUES(?,?)').run(key(scope),payload);
-      const saved=db.prepare('SELECT payload FROM editions WHERE scope=?').get(key(scope));
+      const lookup=db.prepare('SELECT payload FROM editions WHERE scope=?');
+      const saved=lookup.get(key(scope));
       if(saved?.payload!==payload)throw new ContentConflict('Relecture incohérente');
       const summary={generation:restored.generation,revision:restored.draft.revision,
         published:restored.published,versions:restored.versions.length};
-      if(checkOnly){
-        const copy=load(scope,modules);
-        if(!copy)throw new ContentConflict();
-        for(const lang of ['fr','es'] as const){
-          if(!renderEdition(copy,lang,true,allowed))throw new ContentConflict('Aperçu indisponible');
-          for(const edition of copy.versions){
-            const rendered=renderEdition({...copy,published:edition.revision},lang,false,allowed);
-            if(rendered?.revision!==edition.revision)throw new ContentConflict('Version indisponible');
-          }
+      // The committed recovery must pass the same bilingual checks as the rehearsal.
+      const copy=load(scope,modules);
+      if(!copy)throw new ContentConflict();
+      for(const lang of ['fr','es'] as const){
+        if(!renderEdition(copy,lang,true,allowed))throw new ContentConflict('Aperçu indisponible');
+        for(const edition of copy.versions){
+          const rendered=renderEdition({...copy,published:edition.revision},lang,false,allowed);
+          if(rendered?.revision!==edition.revision)throw new ContentConflict('Version indisponible');
         }
+      }
+      if(checkOnly){
         db.exec('ROLLBACK TO cms_check; RELEASE cms_check');
         if(load(scope,modules))throw new ContentConflict('Destination non vide');
       }
       confirmActor(scope,actor);
       record(scope,actor,checkOnly?'cms.check':'cms.recover',JSON.stringify(summary));
+      const final=lookup.get(key(scope));
+      if(checkOnly?final!==undefined:final?.payload!==payload)
+        throw new ContentConflict('Relecture incohérente après journalisation');
       return summary;
     });
   }

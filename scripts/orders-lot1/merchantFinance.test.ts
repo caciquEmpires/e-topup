@@ -232,3 +232,16 @@ test('Source · 60 documents acceptés sans inclure le justificatif dans les flu
     }finally{store.close();}
   }finally{f.clean();}
 });
+
+test('Finances · ni synthèse ni CSV si le journal ignore silencieusement la ligne',async()=>{
+  const f=fixture(),store=f.open(),db=new DatabaseSync(f.file);
+  try{
+    db.exec('CREATE TRIGGER skip_event BEFORE INSERT ON events BEGIN SELECT RAISE(IGNORE); END');
+    await assert.rejects(store.financeReport(f.scope,'json'),/Journal/);
+    await assert.rejects(store.financeReport(f.scope,'csv'),/Journal/);
+    assert.equal(store.history(f.scope).length,0);
+    db.exec('DROP TRIGGER skip_event');
+    assert.ok((await store.financeReport(f.scope,'csv')).csv);
+    assert.equal(store.history(f.scope).length,1);
+  }finally{db.close();store.close();f.clean();}
+});

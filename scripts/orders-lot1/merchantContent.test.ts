@@ -273,3 +273,75 @@ test('Apparence · une délégation renouvelée impose de relire le brouillon',(
     }finally{renewed.close();}
   }finally{manager.close();first.close();f.clean();}
 });
+
+test('Outils · mêmes exigences de rendu pour le contrôle et la récupération effective',()=>{
+  const f=recoveryPair(),{b,key,archive}=f;
+  try{
+    b.change(scope,0,'storefront',false);
+    assert.throws(()=>b.checkContentRecovery(scope,archive,key),/indisponible/);
+    assert.throws(()=>b.recoverContentCopy(scope,archive,key),/indisponible/);
+    assert.equal(b.contentView(scope,'draft').generation,0);
+    assert.deepEqual(b.history(scope).map(e=>e.action),['extensions.manage']);
+    b.change(scope,1,'storefront',true);
+    assert.equal(b.recoverContentCopy(scope,archive,key).generation,4);
+    for(const lang of ['fr','es'] as const)
+      assert.deepEqual(b.contentView(scope,'release',lang).data,f.a.contentView(scope,'release',lang).data);
+  }finally{f.close();}
+});
+
+test('Outils · une écriture de journal ignorée, supprimée ou modifiée annule la transaction',()=>{
+  const f=recoveryPair(),{b,key,archive}=f;
+  const db=new DatabaseSync(f.dest.file);
+  try{
+    for(const trigger of [
+      'BEFORE INSERT ON events BEGIN SELECT RAISE(IGNORE); END',
+      'AFTER INSERT ON events BEGIN DELETE FROM events WHERE seq=NEW.seq; END',
+      "AFTER INSERT ON events BEGIN UPDATE events SET detail='{}' WHERE seq=NEW.seq; END"
+    ]){
+      db.exec('CREATE TRIGGER skip_event '+trigger);
+      assert.throws(()=>b.checkContentRecovery(scope,archive,key),/Journal/);
+      assert.throws(()=>b.recoverContentCopy(scope,archive,key),/Journal/);
+      assert.throws(()=>b.change(scope,0,'storefront',false),/Journal/);
+      assert.throws(()=>b.changeRole('editor','editor',0,Date.now()+60000),/Journal/);
+      assert.equal(b.inspectRole('editor','editor').revision,0);
+      assert.equal(b.registry(scope).revision,0);
+      assert.equal(b.contentView(scope,'draft').generation,0);
+      assert.equal(b.history(scope).length,0);
+      db.exec('DROP TRIGGER skip_event');
+    }
+    assert.equal(b.recoverContentCopy(scope,archive,key).generation,4);
+  }finally{db.close();f.close();}
+});
+
+test('Outils · renouvellement MFA en cours de sauvegarde, contrôle ou récupération',()=>{
+  const f=recoveryPair();
+  try{
+    for(const target of [f.source,f.dest]){
+      target.manager.authTime=Date.now()-30000;
+      const store=openMerchantStore(target.file,{current:()=>target.manager,recoveryCopy:target===f.dest,
+        media:()=>{target.manager.authTime=(target.manager.authTime??0)+1000;return target.library;},
+        snapshot:()=>{throw Error('unexpected');}});
+      try{
+        const count=store.history(scope).length;
+        if(target===f.source)assert.throws(()=>store.archiveContent(scope,f.key),Forbidden);
+        else{
+          assert.throws(()=>store.checkContentRecovery(scope,f.archive,f.key),Forbidden);
+          assert.throws(()=>store.recoverContentCopy(scope,f.archive,f.key),Forbidden);
+          assert.equal(store.contentView(scope,'draft').generation,0);
+        }
+        assert.equal(store.history(scope).length,count);
+      }finally{store.close();}
+    }
+  }finally{f.close();}
+});
+
+test('Outils · altération de la copie pendant le journal, aucun contenu résiduel',()=>{
+  const f=recoveryPair(),{b,key,archive}=f;
+  const db=new DatabaseSync(f.dest.file);
+  try{
+    db.exec("CREATE TRIGGER lose_copy AFTER INSERT ON events BEGIN DELETE FROM editions; END");
+    assert.throws(()=>b.recoverContentCopy(scope,archive,key),/après journalisation/);
+    assert.equal(b.contentView(scope,'draft').generation,0);
+    assert.equal(b.history(scope).length,0);
+  }finally{db.close();f.close();}
+});

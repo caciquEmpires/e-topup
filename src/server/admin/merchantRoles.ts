@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import {createHash} from 'node:crypto';
-import {authorize, Forbidden, type Policy, type Scope} from './access.ts';
+import {authorize, Forbidden, type Policy, type Operator, type Scope} from './access.ts';
 import type {Principal} from './merchantStore.ts';
 
 // Same three rights as A1. No role can grant, publish, pay or export.
@@ -19,7 +19,8 @@ const valid=(uid:string)=>typeof uid==='string' && /^[a-zA-Z0-9_-]{1,128}$/.test
 const scopeId=(s:Scope)=>JSON.stringify([s.entity,s.market,s.region,s.currency]);
 
 export function merchantRoles(db:DatabaseSync,directory:Directory|undefined,
-  current:()=>Principal, transaction:<T>(fn:()=>T)=>T){
+  current:()=>Principal, transaction:<T>(fn:()=>T)=>T,
+  record:(scope:Scope,actor:Operator,action:string,detail:string)=>void){
   db.exec(`CREATE TABLE IF NOT EXISTS delegated(
     subject TEXT NOT NULL, role TEXT NOT NULL, revision INTEGER NOT NULL,
     profile INTEGER NOT NULL, scope TEXT NOT NULL, issuer TEXT NOT NULL,
@@ -103,9 +104,8 @@ export function merchantRoles(db:DatabaseSync,directory:Directory|undefined,
         db.prepare('INSERT OR REPLACE INTO delegated VALUES(?,?,?,?,?,?,?,?)')
           .run(hash(uid),role,next,p.policy.version,scope,hash(actor.uid),actor.version,until??0);
         if(until!==null)resolve({actor:{uid,version:next},policy:undefined,delegatedRole:role},now);
-        db.prepare('INSERT INTO events(scope,at,operatorHash,action,detail) VALUES(?,?,?,?,?)')
-          .run(scope,now,hash(actor.uid),until===null?'role.revoke':'role.grant',
-            JSON.stringify({role,subject:hash(uid),revision:next,until}));
+        record(p.scope,actor,until===null?'role.revoke':'role.grant',
+          JSON.stringify({role,subject:hash(uid),revision:next,until}));
         return {revision:next,expires:until??0};
       });
     }
