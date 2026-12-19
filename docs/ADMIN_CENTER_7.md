@@ -320,3 +320,14 @@ Trois échecs reproduits avant correction sur 86b4f9e. Quatre tests ajoutés. Av
 Aucun accès Firestore ajouté par la confirmation. Sur double, le cache des métriques regroupe 20 demandes simultanées en une lecture. Aucun quota réel mesuré.
 
 AC7-06 reste ouvert. Sur hôte privé, vérifier l’annuaire, les sessions et la preuve MFA serveur, l’horodatage authTime stable et les horloges synchronisées, puis rejouer les révocations avec un stockage commun durable. La liaison à authTime ne distingue pas deux authentifications ayant le même horodatage. Recette AI Studio personnelle en attente, navigateur connecté indisponible.
+
+
+## 19 décembre 2026 · Paramètres · [59afcc2](https://github.com/caciquEmpires/e-topup/commit/59afcc24e543efc8f8ac498c4b632c6e37db9442)
+
+Le panneau conserve la méthode de départ pendant la saisie. Une actualisation ne remplace plus cette référence. Le bouton d’activation est bloqué pendant la modification du compte. Après conflit, le brouillon périmé est écarté et la liste est redemandée. Ressaisir après vérification. Le service relit la méthode à chaque tentative et met à jour uniquement active ou accountValue et isConfigured, avec horodatage. Aucune recréation de méthode supprimée, réécriture des frais ou commande de passerelle.
+
+Sur double, une lecture par tentative. Deux écritures par changement validé, méthode et version du cache public, dans une transaction unique. Zéro écriture pour une saisie identique. Le cache de métriques indépendant regroupe 20 demandes simultanées en une lecture sur double. Aucun quota réel mesuré.
+
+Trois tests de transaction ajoutés, en échec sur 53e54bc puis réussis sur double Firestore. Cinq changements entre deux tentatives refusés sans écriture, dont suppression et passage en passerelle. Sous Node 22, 9/9 tests Paramètres. Sous Node 24, 314/314 applicatifs et 72/72 ciblés. TypeScript, Vite/PWA et Chromium Admin et PWA réussis. Le scénario scripts/orders-lot1/settings-method-browser.mjs utilise les mêmes variables Playwright et Chromium que admin-browser.mjs. Il vérifie le formulaire réel avec service fictif et réseau bloqué, y compris le retour à la version distante après conflit.
+
+AC7-02 reste ouvert. Rejouer sous émulateur avec deux sessions et les règles cibles, y compris refus administrateur et absence de storeSettings/public. La transaction exige désormais ce document initialisé par le parcours historique. Si la mise à jour de sa version échoue, la modification de méthode est annulée. Recette AI Studio personnelle en attente, navigateur connecté indisponible.
