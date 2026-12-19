@@ -76,3 +76,6 @@ Pour permettre l’édition sans écraser un autre périmètre, le panneau réut
 
 ## 19 décembre 2026 · Programme Agent 1.0
 Décision du propriétaire : réseau de distribution à commission, même prix public, capital et dépôt externe minimum 10 USD équivalent, compte transformé exclusivement en Agent, aucun espace indépendant, ventes par portefeuille, aucun plafond commercial supplémentaire, clientèle facultative, reçus personnalisables, commissions séparées et retraits manuels via partenaire OTOSOL, capital exceptionnel tous les 30 jours. [Cahier des charges](AGENT_PROGRAM.md), commit ad3741ef87588b8afbf12ebb0dd6504b35d4bbfb. Documentation uniquement sur develop, aucun test fonctionnel ni déploiement. Préserver les sept modules et les fondations partagées; arbitrages financiers ouverts avant activation. Aucun changement de production.
+
+## 19 décembre 2026 · Agent Program · liberté tarifaire
+Décision complémentaire du propriétaire : prix de revente libre, supérieur ou égal au prix public E-TOPUP, sans modification du prix d'achat ni du catalogue général. Marge de revente distincte de la commission. [Addendum au cahier des charges](AGENT_PROGRAM.md), commit c4f8d14a8bdbebfb4bf06a22cdd8645e37f6cda3. Documentation develop uniquement; contrôle du plancher, isolation et reçus à tester. Aucun changement de production.
