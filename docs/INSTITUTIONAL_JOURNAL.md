@@ -152,3 +152,7 @@ Le propriétaire approuve officiellement sans observation la v1.1, qui remplace 
 
 ## 19 décembre 2026 · Approbation UI-AG-05 v1.1 Premium
 Le propriétaire valide sans réserve la v1.1, remplaçant v1.0 et devenant la référence visuelle principale E-TOPUP. Référence docs/design/UI-AG-05.md et AGENTS.md actualisés. Cinq interfaces Agent approuvées sur douze. Original à archiver; recette navigateur différée. Aucun changement applicatif, aucune refonte ni implémentation Work autorisée.
+
+
+## 19 décembre 2026 · Approbation UI-AG-06 v1.0 Premium
+Le propriétaire approuve sans réserve la gestion des clients Agent. [Référence](design/UI-AG-06.md), commit 73654cc20be80fc554e299ad1664fc370c6f2859. Six interfaces conçues et approuvées sur douze, aucune implémentation Agent autorisée. Répertoire privé, aucune création automatique de compte client, devises séparées. Référence graphique UI-AG-05 v1.1 Premium inchangée. Original HTML à archiver et empreinte à vérifier; recette navigateur différée. Aucun changement applicatif ni publication. Prochaine conception UI-AG-07 e-Wallet Agent Premium.
