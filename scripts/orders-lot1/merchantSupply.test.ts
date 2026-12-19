@@ -1,3 +1,5 @@
+import {DatabaseSync} from 'node:sqlite';
+import {SupplyConflict} from '../../src/server/admin/merchantSupply.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {extensionFixture} from './extensionFixture.ts';
@@ -48,4 +50,78 @@ test('Changement de catalogue ou de session entre lecture et synchronisation',as
       assert.equal(f.provider.calls,0);
     }
   }finally{f.close();}
+});
+
+
+test('Fournisseurs · vingt connexions concurrentes, une seule collecte et un seul journal',async()=>{
+  const f=await extensionFixture();
+  const stores=Array.from({length:20},()=>f.open());
+  try{
+    const results=await Promise.allSettled(stores.map(store=>store.syncSupply(f.scope,0)));
+    assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+    assert.equal(results.filter(r=>r.status==='rejected'&&r.reason instanceof SupplyConflict).length,19);
+    assert.equal(f.provider.calls,2);
+    assert.deepEqual(stores[0].history(f.scope).map(e=>e.action),['supply.sync']);
+  }finally{stores.forEach(store=>store.close());f.close();}
+});
+
+test('Fournisseurs · une collecte expirée ne libère pas la réservation suivante',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const f=await extensionFixture(),a=f.open(),b=f.open(),c=f.open();
+  try{
+    const first=a.syncSupply(f.scope,0);
+    t.mock.timers.tick(60000);
+    const next=b.syncSupply(f.scope,0);
+    const [old,fresh]=await Promise.allSettled([first,next]);
+    assert.equal(old.status,'rejected');
+    assert.equal(fresh.status,'fulfilled');
+    assert.equal(f.provider.calls,3);
+    assert.equal(c.monitorSupply(f.scope).generation,1);
+    assert.equal(c.history(f.scope).length,1);
+  }finally{a.close();b.close();c.close();f.close();}
+});
+
+test('Fournisseurs · arrêt avant la deuxième source si le catalogue change et reprise immédiate',async()=>{
+  const f=await extensionFixture(),a=f.open(),b=f.open();
+  try{
+    const first=a.syncSupply(f.scope,0);
+    f.provider.draft.revision++;
+    await assert.rejects(first,SupplyConflict);
+    assert.equal(f.provider.calls,1);
+    assert.equal(b.history(f.scope).length,0);
+    const retry=await b.syncSupply(f.scope,0);
+    assert.equal(retry.generation,1);
+    assert.equal(f.provider.calls,3);
+  }finally{a.close();b.close();f.close();}
+});
+
+test('Fournisseurs · retrait temporaire du droit entre deux sources, aucun faux incident',async()=>{
+  const f=await extensionFixture(),a=f.open();
+  try{
+    let denyOnce=false;
+    Object.defineProperty(f.provider,'allowed',{get(){
+      if(!denyOnce)return true;
+      denyOnce=false;
+      return false;
+    }});
+    const first=a.syncSupply(f.scope,0);
+    denyOnce=true;
+    await assert.rejects(first);
+    assert.equal(f.provider.calls,1);
+    assert.equal(a.history(f.scope).length,0);
+    assert.equal((await a.syncSupply(f.scope,0)).generation,1);
+  }finally{a.close();f.close();}
+});
+
+test('Fournisseurs · échec audit, annulation puis reprise depuis une autre connexion',async()=>{
+  const f=await extensionFixture(),a=f.open(),b=f.open(),db=new DatabaseSync(f.file);
+  try{
+    db.exec("CREATE TRIGGER reject_sync BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'audit offline'); END");
+    await assert.rejects(a.syncSupply(f.scope,0),/audit offline/);
+    assert.equal(b.monitorSupply(f.scope).generation,0);
+    assert.equal(b.history(f.scope).length,0);
+    db.exec('DROP TRIGGER reject_sync');
+    assert.equal((await b.syncSupply(f.scope,0)).generation,1);
+    assert.equal(b.history(f.scope).length,1);
+  }finally{db.close();a.close();b.close();f.close();}
 });

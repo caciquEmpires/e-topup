@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import type {DatabaseSync} from 'node:sqlite';
 import {Forbidden,authorize,type Scope,type Operator} from './access.ts';
 import type {Directory} from './merchantRoles.ts';
@@ -24,6 +24,8 @@ export function merchantSupply(db:DatabaseSync,source:SupplySource|undefined,cur
   transaction:<T>(fn:()=>T)=>T,key:(s:Scope)=>string,
   record:(s:Scope,a:Operator,action:string,detail:string)=>void,directory?:Directory){
   db.exec('CREATE TABLE IF NOT EXISTS supply(scope TEXT PRIMARY KEY, observation TEXT NOT NULL) STRICT');
+  // One collection per scope across connections. Never hold a write lock during provider I/O.
+  db.exec('CREATE TABLE IF NOT EXISTS supplyLease(scope TEXT PRIMARY KEY, token TEXT NOT NULL, expires INTEGER NOT NULL) STRICT');
   function check(scope:Scope,sync:boolean){
     const {actor,policy}=current();
     authorize(policy,actor,'suppliers.monitor',scope,Date.now());
@@ -136,31 +138,59 @@ export function merchantSupply(db:DatabaseSync,source:SupplySource|undefined,cur
       const draft=structuredClone(source!.draft(s)), signature=fingerprint(draft);
       if(expectedContext!==undefined&&context(s,actor,signature)!==expectedContext)throw new SupplyConflict();
       const observedAt=Date.now();
-      const feed=source!.feed(s);
-      const verify=()=>{
-        const fresh=check(s,true);
-        const age=Date.now()-observedAt;
-        if(fresh.uid!==actor.uid||fresh.version!==actor.version||age<0||age>=60000)
-          throw Error('Observation expirée');
-      };
-      const {health}=await supplyPreview(draft,draft.revision,async(...args)=>{verify();return feed(...args);});
-      return transaction(()=>{
-        verify();
-        const old=read(s);
-        if((old?.generation??0)!==expected||signature!==fingerprint(source!.draft(s)))
-          throw new SupplyConflict();
-        const generation=expected+1;
-        const incidents=supplierAlerts(health,old?.fingerprint===signature?old.incidents.alerts:[],generation);
-        // Read the latest assignment inside the commit, including reviews made while fetching pages.
-        const reviews=(old?.reviews??[]).filter(r=>incidents.alerts.some(a=>a.id===r.id&&a.since===r.since));
-        for(const id of incidents.recovered){
-          record(s,actor,'incident.recovered',JSON.stringify({source:fingerprint(id),generation}));
-        }
-        const row:Observation={generation,observedAt,health,incidents,reviews,fingerprint:signature};
-        db.prepare('INSERT OR REPLACE INTO supply VALUES(?,?)').run(key(s),JSON.stringify(row));
-        record(s,actor,'supply.sync',JSON.stringify({generation,alerts:incidents.alerts.length,recovered:incidents.recovered.length}));
-        return {generation,health,incidents};
+      const token=randomUUID(), scopeKey=key(s);
+      transaction(()=>{
+        if((read(s)?.generation??0)!==expected)throw new SupplyConflict();
+        const acquired=db.prepare(`INSERT INTO supplyLease VALUES(?,?,?)
+          ON CONFLICT(scope) DO UPDATE SET token=excluded.token,expires=excluded.expires
+          WHERE supplyLease.expires<=?`).run(scopeKey,token,observedAt+60000,observedAt);
+        if(acquired.changes!==1)throw new SupplyConflict();
       });
+      const release=()=>db.prepare('DELETE FROM supplyLease WHERE scope=? AND token=?').run(scopeKey,token);
+      let committed=false;
+      try{
+        const feed=source!.feed(s);
+        const verify=()=>{
+          const fresh=check(s,true);
+          const age=Date.now()-observedAt;
+          if(fresh.uid!==actor.uid||fresh.version!==actor.version||age<0||age>=60000)
+            throw Error('Observation expirée');
+        };
+        // supplyPreview converts provider failures into alerts. A failed guard must
+        // invalidate the whole observation, even if access returns before commit.
+        let stopped:Error|undefined;
+        const {health}=await supplyPreview(draft,draft.revision,async(...args)=>{
+          if(stopped)throw stopped;
+          try{
+            verify();
+            if(signature!==fingerprint(source!.draft(s)))throw new SupplyConflict();
+          }catch(error){stopped=error instanceof Error?error:new SupplyConflict();throw stopped;}
+          return feed(...args);
+        });
+        if(stopped)throw stopped;
+        const result=transaction(()=>{
+          verify();
+          const old=read(s);
+          if((old?.generation??0)!==expected||signature!==fingerprint(source!.draft(s))||
+             release().changes!==1)throw new SupplyConflict();
+          const generation=expected+1;
+          const incidents=supplierAlerts(health,old?.fingerprint===signature?old.incidents.alerts:[],generation);
+          // Read the latest assignment inside the commit, including reviews made while fetching pages.
+          const reviews=(old?.reviews??[]).filter(r=>incidents.alerts.some(a=>a.id===r.id&&a.since===r.since));
+          for(const id of incidents.recovered){
+            record(s,actor,'incident.recovered',JSON.stringify({source:fingerprint(id),generation}));
+          }
+          const row:Observation={generation,observedAt,health,incidents,reviews,fingerprint:signature};
+          db.prepare('INSERT OR REPLACE INTO supply VALUES(?,?)').run(key(s),JSON.stringify(row));
+          record(s,actor,'supply.sync',JSON.stringify({generation,alerts:incidents.alerts.length,recovered:incidents.recovered.length}));
+          return {generation,health,incidents};
+        });
+        committed=true;
+        return result;
+      }finally{
+        // A timed-out worker cannot delete its successor's reservation.
+        if(!committed)release();
+      }
     }
   };
 }
