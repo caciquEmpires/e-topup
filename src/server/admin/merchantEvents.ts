@@ -14,6 +14,7 @@ export const eventLabels={
   'cms.publish':'Publication dans le CMS privé',
   'cms.restore':'Restauration du brouillon',
   'cms.backup':'Sauvegarde du CMS',
+  'cms.check':'Vérification de la restauration du CMS',
   'cms.recover':'Récupération du CMS'
 };
 export type EventKind=keyof typeof eventLabels;

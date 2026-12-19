@@ -9,7 +9,7 @@ import express from 'express';
 import {assets,contentPolicy,demoSite,demoScope as scope} from './demo-content.ts';
 import {openMerchantStore,type Principal} from '../../src/server/admin/merchantStore.ts';
 import {merchantContentRouter} from '../../src/server/admin/merchantContentRouter.ts';
-import type {Policy} from '../../src/server/admin/access.ts';
+import {Forbidden,type Policy} from '../../src/server/admin/access.ts';
 
 function fixture(){
   const dir=mkdtempSync(join(tmpdir(),'cms-')),file=join(dir,'local.sqlite');
@@ -148,4 +148,93 @@ test('Sauvegarde CMS · clé, périmètre, MFA, intégrité, restauration à vid
     assert.deepEqual(a.contentView(scope,'release'),b.contentView(scope,'release'));
     assert.equal(b.history(scope).length,1);
   }finally{a.close();b.close();normal.close();source.clean();dest.clean();}
+});
+
+function recoveryPair(){
+  const source=fixture(),dest=fixture(),a=source.open(),b=dest.open(undefined,true);
+  for(const f of [source,dest])f.policy.grants.push({effect:'allow',scope,action:'backup.restore'});
+  a.changeContent(scope,0,0,save);
+  a.changeContent(scope,1,0,publish);
+  a.changeContent(scope,2,0,{action:'save',site:{...demoSite,theme:'dark'}});
+  a.changeContent(scope,3,0,publish);
+  const key=randomBytes(32),archive=a.archiveContent(scope,key);
+  return {source,dest,a,b,key,archive,close:()=>{a.close();b.close();source.clean();dest.clean();}};
+}
+
+test('Outils · contrôle de deux versions CMS, journal seul conservé, reprise séparée',()=>{
+  const f=recoveryPair(),{dest,b,key,archive}=f;
+  const normal=dest.open();
+  try{
+    assert.throws(()=>normal.checkContentRecovery(scope,archive,key));
+    const result=b.checkContentRecovery(scope,archive,key);
+    assert.deepEqual(result,{generation:4,revision:2,published:2,versions:2});
+    assert.equal(normal.contentView(scope,'draft').generation,0);
+    assert.equal(normal.contentView(scope,'release').data,null);
+    assert.deepEqual(normal.history(scope).map(e=>e.action),['cms.check']);
+    const page=b.eventPage(scope,randomBytes(32),'cms.check');
+    assert.equal(page?.events.length,1);
+    assert.doesNotMatch(JSON.stringify(page),/Accueil|Inicio|manager|generation|revision/);
+    assert.deepEqual(b.recoverContentCopy(scope,archive,key),{generation:4,revision:2});
+    assert.throws(()=>b.checkContentRecovery(scope,archive,key));
+    assert.deepEqual(normal.contentView(scope,'release','es'),f.a.contentView(scope,'release','es'));
+    assert.deepEqual(normal.history(scope).map(e=>e.action),['cms.recover','cms.check']);
+  }finally{normal.close();f.close();}
+});
+
+test('Outils · contrôle refusé si archive, médiathèque ou second facteur invalides',()=>{
+  const f=recoveryPair(),{dest,b,archive,key}=f;
+  try{
+    dest.manager.authTime=Date.now()-300001;
+    assert.throws(()=>b.checkContentRecovery(scope,archive,key));
+    dest.manager.authTime=Date.now();
+    assert.throws(()=>b.checkContentRecovery(scope,archive,randomBytes(32)));
+    assert.throws(()=>b.checkContentRecovery(scope,archive.subarray(0,-1),key));
+    dest.library.clear();
+    assert.throws(()=>b.checkContentRecovery(scope,archive,key));
+    assert.equal(b.history(scope).length,0);
+    assert.equal(b.contentView(scope,'draft').generation,0);
+  }finally{f.close();}
+});
+
+test('Outils · annulation sur relecture incohérente ou journal indisponible',()=>{
+  const f=recoveryPair(),{b,archive,key}=f;
+  const db=new DatabaseSync(f.dest.file);
+  try{
+    db.exec("CREATE TRIGGER corrupt AFTER INSERT ON editions BEGIN UPDATE editions SET payload='{}'; END");
+    assert.throws(()=>b.checkContentRecovery(scope,archive,key),/Relecture incohérente/);
+    assert.throws(()=>b.recoverContentCopy(scope,archive,key),/Relecture incohérente/);
+    db.exec("DROP TRIGGER corrupt; CREATE TRIGGER fail BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'audit'); END");
+    assert.throws(()=>b.checkContentRecovery(scope,archive,key),/audit/);
+    assert.throws(()=>b.recoverContentCopy(scope,archive,key),/audit/);
+    assert.equal(b.history(scope).length,0);
+    assert.equal(b.contentView(scope,'draft').generation,0);
+  }finally{db.close();f.close();}
+});
+
+test('Outils · retrait du second facteur pendant le contrôle ou la restauration',()=>{
+  const f=recoveryPair(),{dest,archive,key}=f;
+  const db=openMerchantStore(dest.file,{recoveryCopy:true,current:()=>dest.manager,
+    media:()=>{dest.manager.secondFactor=false;return dest.library;},
+    snapshot:()=>{throw Error('unexpected');}});
+  try{
+    assert.throws(()=>db.checkContentRecovery(scope,archive,key),Forbidden);
+    dest.manager.secondFactor=true;
+    assert.throws(()=>db.recoverContentCopy(scope,archive,key),Forbidden);
+    assert.equal(f.b.history(scope).length,0);
+    assert.equal(f.b.contentView(scope,'draft').generation,0);
+  }finally{db.close();f.close();}
+});
+
+test('Outils · sauvegarde interrompue si le droit de restauration est retiré en cours de lecture',()=>{
+  const f=recoveryPair();
+  const db=openMerchantStore(f.source.file,{current:()=>f.source.manager,
+    media:()=>{
+      f.source.policy.grants=f.source.policy.grants.filter(g=>g.action!=='backup.restore');
+      return f.source.library;
+    },snapshot:()=>{throw Error('unexpected');}});
+  try{
+    const before=f.a.history(scope);
+    assert.throws(()=>db.archiveContent(scope,f.key),Forbidden);
+    assert.deepEqual(f.a.history(scope),before);
+  }finally{db.close();f.close();}
 });

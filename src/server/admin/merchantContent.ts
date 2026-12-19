@@ -37,7 +37,47 @@ export function merchantContent(db:DatabaseSync,library:MediaLibrary|undefined,r
     authorize(session.policy,session.actor,'backup.restore',scope,now);
     authorize(session.policy,session.actor,'cms.edit',scope,now);
     authorize(session.policy,session.actor,'cms.publish',scope,now);
-    return session.actor;
+    return {...session.actor};
+  }
+  function confirmActor(scope:Scope,actor:Operator){
+    const fresh=recoveryActor(scope);
+    if(fresh.uid!==actor.uid||fresh.version!==actor.version)throw new Forbidden();
+  }
+  function restore(scope:Scope,archive:Buffer,secret:Buffer,checkOnly:boolean){
+    if(!recoveryCopy)throw new Forbidden();
+    return transaction(()=>{
+      const actor=recoveryActor(scope);
+      const modules=registry(scope);
+      enabled(modules);
+      if(load(scope,modules))throw new ContentConflict('Destination occupée');
+      const allowed=assets(scope);
+      const restored=unsealContent(archive,key(scope),allowed,secret);
+      const payload=JSON.stringify(restored);
+      // Exercise the actual destination schema. The outer transaction also
+      // rolls back on a failed read, revoked session or failed audit insert.
+      if(checkOnly)db.exec('SAVEPOINT cms_check');
+      db.prepare('INSERT INTO editions(scope,payload) VALUES(?,?)').run(key(scope),payload);
+      const saved=db.prepare('SELECT payload FROM editions WHERE scope=?').get(key(scope));
+      if(saved?.payload!==payload)throw new ContentConflict('Relecture incohérente');
+      const summary={generation:restored.generation,revision:restored.draft.revision,
+        published:restored.published,versions:restored.versions.length};
+      if(checkOnly){
+        const copy=load(scope,modules);
+        if(!copy)throw new ContentConflict();
+        for(const lang of ['fr','es'] as const){
+          if(!renderEdition(copy,lang,true,allowed))throw new ContentConflict('Aperçu indisponible');
+          for(const edition of copy.versions){
+            const rendered=renderEdition({...copy,published:edition.revision},lang,false,allowed);
+            if(rendered?.revision!==edition.revision)throw new ContentConflict('Version indisponible');
+          }
+        }
+        db.exec('ROLLBACK TO cms_check; RELEASE cms_check');
+        if(load(scope,modules))throw new ContentConflict('Destination non vide');
+      }
+      confirmActor(scope,actor);
+      record(scope,actor,checkOnly?'cms.check':'cms.recover',JSON.stringify(summary));
+      return summary;
+    });
   }
   return {
     // Private server operations only. Key supplied by the host, never stored here.
@@ -47,23 +87,17 @@ export function merchantContent(db:DatabaseSync,library:MediaLibrary|undefined,r
         const work=load(scope,registry(scope));
         if(!work)throw new ContentConflict();
         const archive=sealContent(work,key(scope),assets(scope),secret);
+        confirmActor(scope,actor);
         record(scope,actor,'cms.backup',JSON.stringify({generation:work.generation}));
         return archive;
       });
     },
+    checkContentRecovery(scope:Scope,archive:Buffer,secret:Buffer){
+      return restore(scope,archive,secret,true);
+    },
     recoverContentCopy(scope:Scope,archive:Buffer,secret:Buffer){
-      if(!recoveryCopy)throw new Forbidden();
-      return transaction(()=>{
-        const actor=recoveryActor(scope);
-        const modules=registry(scope);
-        enabled(modules);
-        if(load(scope,modules))throw new ContentConflict('Destination occupée');
-        const restored=unsealContent(archive,key(scope),assets(scope),secret);
-        db.prepare('INSERT INTO editions(scope,payload) VALUES(?,?)')
-          .run(key(scope),JSON.stringify(restored));
-        record(scope,actor,'cms.recover',JSON.stringify({generation:restored.generation}));
-        return {generation:restored.generation,revision:restored.draft.revision};
-      });
+      const {generation,revision}=restore(scope,archive,secret,false);
+      return {generation,revision};
     },
     contentView(scope:Scope,view:'draft'|'preview'|'release',lang:'fr'|'es'='fr'){
       if(!['draft','preview','release'].includes(view)||!['fr','es'].includes(lang))throw new ContentConflict();
