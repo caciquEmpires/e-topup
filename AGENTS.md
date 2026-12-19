@@ -33,3 +33,7 @@ Toutes les interfaces E-TOPUP : design épuré, moderne, simple et intuitif, pri
 
 ### Direction artistique permanente — 19 décembre 2026
 Décision propriétaire : moderne, épuré, premium et cohérent, pas forcément simple visuellement. Usage intuitif, composants soignés, hiérarchie claire, relief subtil, icônes cohérentes, animations utiles et accessibles. Conserver logos originaux, noir/or, FR/ES, clair/sombre, mobile-first, HTML-first et affichage initial sans JS pour les prototypes. Ne pas simplifier au détriment des informations financières ou de la sécurité. Cette règle affine le standard précédent, ne déclenche aucune refonte ni implémentation Agent. UI-AG-05 v1.1 reste à approuver.
+
+
+### Référence Premium approuvée — 19 décembre 2026
+UI-AG-05 v1.1 Premium est approuvée sans réserve et remplace v1.0 comme référence graphique active. Voir docs/design/UI-AG-05.md. Elle guide les prochaines conceptions E-TOPUP; aucune refonte automatique, aucune implémentation Agent avant autorisation explicite. La mention antérieure d'approbation en attente est supersédée.
