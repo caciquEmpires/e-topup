@@ -1,3 +1,4 @@
+import {FinanceReport} from './FinanceReport';
 import {useEffect, useRef, useState} from 'react';
 import type {User} from 'firebase/auth';
 import {auth} from '../../firebase';
@@ -16,7 +17,8 @@ function display(n:number|null|'loading') {
   return n === null ? unavailable : n === 'loading' ? 'Chargement…' : n.toLocaleString('fr-FR');
 }
 
-function Finance({uid}:{uid:string}) {
+function Finance({user}:{user:User}) {
+  const uid=user.uid;
   const [currency, change] = useState<MerchantCurrency>('DOP');
   const [days, period] = useState<7|30|90>(30);
   const count = useMerchantOrderCount(uid,{...defaultCommercialFilters,currency,days});
@@ -31,9 +33,9 @@ function Finance({uid}:{uid:string}) {
       <p>Commandes du marchand · <strong>{display(count)}</strong></p>
       <p>Solde actuel cumulé des portefeuilles clients · <strong>{display(balance)} {typeof balance==='number' && currency}</strong></p>
     </div>
-    <p>Le solde couvre toutes les périodes. Le rapprochement comptable reste à intégrer.</p>
-    <p>Export protégé indisponible sans autorisation serveur finance.export.</p>
+    <p>Le solde couvre toutes les périodes.</p>
     <a className="btn" href="#deposits">Examiner les dépôts</a>
+    <FinanceReport key={uid} user={user}/>
     <a className="btn" href="#history">Historique marchand</a>
   </>;
 }
@@ -99,7 +101,7 @@ export function MerchantPanel({panel,user,theme,toggleTheme,verify}:{
   return <div className="design-view">
     <p className="crumb">Administration</p><h1>{panels[panel]}</h1>
     <section className="panel merchant-controls">
-      {panel==='finance'&&<Finance uid={user.uid}/>}
+      {panel==='finance'&&<Finance user={user}/>}
       {panel==='suppliers'&&<>
         <h2>HEXZ</h2><p>Lecture à la demande de la connexion et des soldes. Aucune commande envoyée.</p>
         <Probe kind="hexz" user={user}/><a className="btn" href="#catalog">Catalogue et synchronisation HEXZ</a>

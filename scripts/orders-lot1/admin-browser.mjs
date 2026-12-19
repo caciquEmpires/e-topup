@@ -65,10 +65,12 @@ try {
   await ctx.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url());
     if(url.origin!==origin) {errors.push(url.origin);return route.abort();}
-    if(url.pathname==='/api/admin/extensions'){
+    if(url.pathname==='/api/admin/extensions'||url.pathname.startsWith('/api/admin/finance/')){
+      assert.equal(url.search,"");
       const response=await fetch(registry.origin+url.pathname,{method:req.method(),
         headers:{authorization:req.headers().authorization,'content-type':'application/json'},body:req.postData()});
-      return route.fulfill({status:response.status,contentType:response.headers.get('content-type'),body:await response.text()});
+      if(url.pathname.startsWith("/api/admin/finance/"))assert.match(response.headers.get("cache-control"),/no-store/);
+      return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
     }
     if(url.pathname==='/api/hexz/status'){
       assert.equal(req.headers().authorization,'Bearer demo-operator');
@@ -149,6 +151,47 @@ try {
     }
   }
   console.log('PASS seven merchant destinations');
+  await select('finance');
+  assert.equal(registry.stats.reads,0);
+  const loadReport=()=>btn('Charger le rapprochement').click();
+  const downloadReport=()=>btn('Exporter le CSV').click();
+  await loadReport();
+  await page.locator("p").filter({hasText:"2 à examiner"}).waitFor();
+  await page.getByText(/Écart net 0.00 USD/).waitFor();
+  await page.getByText(/Ligne 2 .* -0.01 USD/).waitFor();
+  for(const theme of ['dark','light']){
+    if(await page.locator('.admin-center').getAttribute('data-theme')!==theme)await btn('Basculer le thème').click();
+    for(const width of [1440,768,390,320]){
+      await page.setViewportSize({width,height:1000});
+      await btn('Exporter le CSV').waitFor();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      if(process.env.ETOPUP_CAPTURE_DIR)
+        await page.screenshot({path:resolve(process.env.ETOPUP_CAPTURE_DIR,'finance-'+theme+'-'+width+'.png'),fullPage:true});
+    }
+  }
+  assert.equal(registry.stats.reads,1);
+  let downloads=0;
+  page.on('download',()=>downloads++);
+  const [file]=await Promise.all([page.waitForEvent('download'),downloadReport()]);
+  assert.equal(file.suggestedFilename(),'rapprochement-USD.csv');
+  assert.match(readFileSync(await file.path(),'utf8'),/0\.29,-0\.01,review,balance/);
+  registry.snapshot.asOf--;
+  await downloadReport();
+  await page.getByText(/Export incompatible/).waitFor();
+  assert.equal(await btn('Exporter le CSV').count(),0);
+  await loadReport();
+  await btn('Exporter le CSV').waitFor();
+  registry.policy.grants=registry.policy.grants.filter(g=>g.action!=='finance.export');
+  await downloadReport();
+  await page.getByText(/Export refusé/).waitFor();
+  assert.equal(registry.stats.reads,4);
+  assert.equal(await page.locator("p").filter({hasText:"2 à examiner"}).count(),0);
+  registry.snapshot.complete=false;
+  await loadReport();
+  await page.getByText(/Inventaire incomplet/).waitFor();
+  assert.equal(downloads,1);
+  assert.equal(registry.stats.reads,5);
+  console.log('PASS finance, offsetting differences, CSV, changed snapshot, revocation, incomplete inventory, 8 layouts');
   await select('extensions');
   const registryPanel=page.locator('.merchant-controls');
   await btn('Lire le registre').click();

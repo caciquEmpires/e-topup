@@ -1,3 +1,5 @@
+import type {Statement} from '../../src/server/admin/walletReport.ts';
+import type {FinanceSnapshot} from '../../src/server/admin/merchantFinance.ts';
 import express from 'express';
 import {once} from 'node:events';
 import {mkdtempSync,rmSync} from 'node:fs';
@@ -12,9 +14,22 @@ export async function extensionFixture(){
   const file=join(dir,'store.sqlite');
   const policy=contentPolicy('demo-operator');
   const scope={...demoScope};
+  policy.grants.push({action:'wallets.reconcile',scope,effect:'allow'},{action:'finance.export',scope,effect:'allow'});
+  const authTime=Date.now();
+  const stats={reads:0};
+  const statement=(ownerUid:string,balance:number):Statement=>({
+    scope,opening:0.1,complete:true,previousTxId:'opening-'+ownerUid,
+    wallet:{ownerUid,id:ownerUid+'_USD',balance,currency:'USD',lastTxId:'tx-'+ownerUid},
+    entries:[{id:'tx-'+ownerUid,ownerUid,currency:'USD',amount:0.2,type:'DEPOSIT',
+      direction:'CREDIT',balanceBefore:0.1,balanceAfter:0.3}]
+  });
+  const snapshot:FinanceSnapshot={scope,asOf:Date.now(),complete:true,
+    inventory:['one','two'].map(id=>({walletId:id+'_USD',opening:0.1,previousTxId:'opening-'+id,entryIds:['tx-'+id]})),
+    statements:[statement('one',0.31),statement('two',0.29)]};
   const open=()=>openMerchantStore(file,{
     media:()=>assets,
-    current:()=>({actor:{uid:policy.uid,version:policy.version},policy}),
+    finance:async()=>{stats.reads++;return snapshot;},
+    current:()=>({secondFactor:true,authTime,actor:{uid:policy.uid,version:policy.version},policy}),
     snapshot:()=>{throw Error('source disabled');}
   });
   const app=express();
@@ -23,6 +38,6 @@ export async function extensionFixture(){
   await once(server,'listening');
   const address=server.address();
   if(!address||typeof address==='string')throw Error('loopback unavailable');
-  return {origin:'http://127.0.0.1:'+address.port,policy,scope,open,
+  return {stats,origin:'http://127.0.0.1:'+address.port,policy,scope,open,snapshot,
     close:()=>{server.close();rmSync(dir,{recursive:true,force:true});}};
 }
