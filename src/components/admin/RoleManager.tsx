@@ -4,7 +4,7 @@ import {auth} from '../../firebase';
 
 const roles={editor:'Éditeur · modifier les brouillons',reviewer:'Réviseur · gérer les incidents',
   analyst:'Analyste · rapprocher les portefeuilles'};
-type Preview={revision:number;expires:number;until:number|null;confirmation:string|null};
+type Preview={expiredReviewer?:boolean;revision:number;expires:number;until:number|null;confirmation:string|null};
 const date=(n:number)=>new Date(n).toLocaleString('fr-FR',{timeZone:'UTC'})+' UTC';
 const validTime=(n:number)=>Number.isSafeInteger(n)&&n>=0&&n<=8640000000000000;
 
@@ -86,7 +86,9 @@ export function RoleManager({user}:{user:User}){
     {preview&&auth.currentUser===user&&<>
       <p>{uid} · {roles[role]} · Révision {preview.revision}</p>
       <p>{preview.expires?'Échéance enregistrée le '+date(preview.expires)+' · Accès effectif à revérifier.':'Aucune échéance enregistrée.'}</p>
-      {preview.confirmation?<><p>{preview.until?'Remplacer cette échéance par le '+date(preview.until)+' ?':'Retirer cette délégation ?'}</p>
+      {preview.confirmation?<><p>{preview.until?'Remplacer cette échéance par le '+date(preview.until)+' ?':preview.expiredReviewer
+          ?'Ce rôle a expiré. Confirmer sa révocation sans rétablir l’accès ? Les dossiers resteront attribués jusqu’à leur remise en attente.'
+          :'Retirer cette délégation ?'}</p>
         <button type="button" className="btn" onClick={()=>request(true)}>{minutes?'Confirmer l’attribution':'Confirmer la révocation'}</button></>:
         <p>Aucune délégation à révoquer.</p>}
       <button type="button" className="btn" onClick={clear}>Annuler</button>

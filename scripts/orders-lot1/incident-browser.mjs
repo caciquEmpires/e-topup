@@ -17,7 +17,7 @@ export async function checkIncidents(browser,resources,origin){
       const req=route.request(),url=new URL(req.url()),path=url.pathname;
       if(url.origin!==origin){errors.push(url.origin);return route.abort();}
       if(path==='/api/admin/session')return route.fulfill({status:204,headers:{'cache-control':'no-store'}});
-      if(path==='/api/admin/supply-incidents'){
+      if(['/api/admin/supply-incidents','/api/admin/roles/review','/api/admin/roles/confirm'].includes(path)){
         await gate;
         const res=await fetch(f.origin+path,{method:req.method(),headers:{authorization:req.headers().authorization,
           'content-type':'application/json'},body:req.postData()});
@@ -102,11 +102,21 @@ export async function checkIncidents(browser,resources,origin){
     db.exec('DROP TRIGGER fail');
     await refresh(p);
     await act(p,claim);
-    admin.changeRole(uid,'reviewer',1,null);
+    db.exec("UPDATE delegated SET expires=1 WHERE role='reviewer'");
     await act(p,release,/Accès refusé/);
     assert.equal(await p.locator('.incident-desk button,.ic-item').count(),0);
     await refresh(m);
     await m.locator('.ic-item').first().tap();
+    assert.equal(await m.getByText(release).count(),0);
+    await m.evaluate(()=>{location.hash='users';});
+    await m.getByLabel('Identifiant du collaborateur').fill(uid);
+    await m.getByLabel(/Réviseur · gérer les incidents/).click();
+    await m.getByLabel('Révoquer ce rôle').click();
+    await m.getByText('Vérifier le rôle',{exact:true}).click();
+    await m.getByText(/Ce rôle a expiré/).waitFor();
+    await m.getByText('Confirmer la révocation',{exact:true}).click();
+    await m.getByText('Délégation révoquée.').waitFor();
+    await m.evaluate(()=>{location.hash='suppliers/incidents';});
     await act(m,release);
     assert.equal(f.provider.calls,4);
     db.prepare("UPDATE supply SET observation=json_set(observation,'$.observedAt',?)").run(Date.now()-58500);

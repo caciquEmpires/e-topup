@@ -32,15 +32,18 @@ export function merchantRoleRouter(verify:Verify){
       if(!session)return void res.sendStatus(401);
       const {scope,store}=session;
       const {binding,revision,expires,now}=store.reviewRole(uid,role,scope,minutes!==0);
-      const context=JSON.stringify(['role-review',binding,minutes]);
+      // Expiry stops access but cannot by itself release an assigned incident.
+      // A manager must explicitly revoke the old reviewer delegation first.
+      const expiredReviewer=minutes===0&&role==='reviewer'&&revision>0&&expires>0&&expires<=now;
+      const eligible=minutes!==0||expires>now||expiredReviewer;
+      const context=JSON.stringify(['role-review',binding,minutes,expires,expiredReviewer]);
       if(step==='review'){
-        const eligible=minutes!==0||expires>now;
-        return void res.json({revision,expires,until:minutes?now+minutes*60000:null,
+        return void res.json({revision,expires,expiredReviewer,until:minutes?now+minutes*60000:null,
           confirmation:eligible?encodePageCursor(String(now),context,key):null});
       }
       const issued=Number(decodePageCursor(confirmation,context,key));
       if(!Number.isSafeInteger(issued)||issued<=0||issued>now||now-issued>=120000||
-        (!minutes&&expires<=now))throw new RoleConflict();
+        !eligible)throw new RoleConflict();
       const until=minutes?issued+minutes*60000:null;
       const result=store.changeRole(uid,role,revision,until,{scope,binding});
       res.json(result);

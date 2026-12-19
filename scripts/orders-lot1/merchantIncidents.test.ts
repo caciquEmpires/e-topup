@@ -113,3 +113,66 @@ test('Incidents · aucun traitement du relevé expiré, aucun appel automatique'
     assert.equal(admin.history(f.scope).length,1);
   }finally{admin.close();f.close();}
 });
+
+test('Incidents · révocation explicite après expiration sans réactivation, avec audit et contrôle de concurrence',async()=>{
+  const f=await extensionFixture(),admin=f.open(),db=new DatabaseSync(f.file);
+  const uid=f.member.policy.uid, reviewer=api(f.origin),manager=api(f.origin,f.policy.uid);
+  const revoke={uid,role:'reviewer',minutes:0};
+  const preview=async()=>await (await manager(revoke,'roles/review')).json();
+  try{
+    assert.equal((await preview()).confirmation,null);
+    admin.changeRole(uid,'reviewer',0,Date.now()+60000);
+    await admin.syncSupply(f.scope,0);
+    const first=await (await reviewer()).json();
+    assert.equal((await reviewer(cmd(first,'claim'))).status,200);
+    const before=await preview();
+    db.exec("UPDATE delegated SET expires=1 WHERE role='reviewer'");
+    assert.equal((await reviewer()).status,403);
+    const assigned=await (await manager()).json();
+    assert.equal(assigned.items[0].canRelease,false);
+    assert.equal((await manager(cmd(assigned,'release'))).status,403);
+    assert.equal((await manager({...revoke,confirmation:before.confirmation},'roles/confirm')).status,409);
+    const expired=await preview();
+    assert.equal(typeof expired.confirmation,'string');
+    assert.equal(expired.expiredReviewer,true);
+    const confirm=()=>manager({...revoke,confirmation:expired.confirmation},'roles/confirm');
+    f.manager.secondFactor=false;
+    assert.equal((await confirm()).status,403);
+    f.manager.secondFactor=true;
+    db.exec("CREATE TRIGGER fail BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'audit'); END");
+    assert.equal((await confirm()).status,503);
+    db.exec('DROP TRIGGER fail');
+    assert.equal((await preview()).revision,1);
+    assert.equal((await (await manager()).json()).items[0].canRelease,false);
+    assert.deepEqual((await Promise.all([confirm(),confirm()])).map(r=>r.status).sort(),[200,409]);
+    assert.equal((await preview()).confirmation,null);
+    assert.equal((await reviewer()).status,403);
+    const current=await (await manager()).json();
+    assert.equal(current.items[0].canRelease,true);
+    assert.equal(current.items[0].status,'assigned');
+    assert.equal((await manager(cmd(current,'release'))).status,200);
+    assert.deepEqual(admin.history(f.scope).map(e=>e.action),
+      ['incident.release','role.revoke','incident.claim','supply.sync','role.grant']);
+    assert.equal(f.provider.calls,2);
+  }finally{db.close();admin.close();f.close();}
+});
+
+test('Incidents · une révocation préparée ne retire pas un renouvellement concurrent',async()=>{
+  const f=await extensionFixture(),admin=f.open(),db=new DatabaseSync(f.file);
+  const uid=f.member.policy.uid,manager=api(f.origin,f.policy.uid);
+  try{
+    for(const role of ['analyst','editor','reviewer'] as const){
+      admin.changeRole(uid,role,0,Date.now()+60000);
+      db.prepare('UPDATE delegated SET expires=1 WHERE role=?').run(role);
+      const command={uid,role,minutes:0};
+      const {confirmation}=await (await manager(command,'roles/review')).json();
+      if(role!=='reviewer'){assert.equal(confirmation,null);continue;}
+      assert.equal(typeof confirmation,'string');
+      const next=admin.changeRole(uid,role,1,Date.now()+60000);
+      assert.equal((await manager({...command,confirmation},'roles/confirm')).status,409);
+      const view=await (await manager(command,'roles/review')).json();
+      assert.equal(view.expires,next.expires);
+      assert.equal(view.revision,2);
+    }
+  }finally{db.close();admin.close();f.close();}
+});
