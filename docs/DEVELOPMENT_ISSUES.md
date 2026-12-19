@@ -87,3 +87,6 @@ Ne pas monter le routeur financier tant que l’inventaire indépendant, les ouv
 
 ## AC7-01 · actualisation Extensions · [7be7b08](https://github.com/caciquEmpires/e-topup/commit/7be7b082a8535ace9d3e21118a469944a51b05a5)
 Le panneau pilote maintenant le registre privé sur serveur local. Le blocage partagé reste ouvert. Le serveur public doit rester sans montage de ce routeur tant que l’autorité et la persistance partagée ne sont pas opérationnelles.
+
+## AC7-03 · suivi du 18 décembre 2026 · [b8ca4b3](https://github.com/caciquEmpires/e-topup/commit/b8ca4b3289c831aedb27074c58f3c63f02343a51)
+Raccordement du panneau validé localement. Fournir l’inventaire indépendant et exhaustif avec clôture stable, les ouvertures et écritures ordonnées, l’autorité de session et l’audit partagé. Tester les refus sous émulateur Firestore avant montage public. Vérifier aussi les filtres de synthèse dans Studio, texte rogné sous Chromium isolé.

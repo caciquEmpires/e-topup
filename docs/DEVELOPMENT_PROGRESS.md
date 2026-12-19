@@ -468,3 +468,6 @@ Synthèse financière, contrôle de couverture et export privé. 30/30 contrôle
 
 ## 18 décembre 2026 · [7be7b08](https://github.com/caciquEmpires/e-topup/commit/7be7b082a8535ace9d3e21118a469944a51b05a5)
 Commandes du registre privé reliées au panneau Extensions et au CMS local. 32/32 ciblés et 274/274 sur la suite. [Preuves et limites](ADMIN_CENTER_7.md).
+
+## 18 décembre 2026 · Finances · [b8ca4b3](https://github.com/caciquEmpires/e-topup/commit/b8ca4b3289c831aedb27074c58f3c63f02343a51)
+Panneau relié au routeur privé, export contrôlé et refus vérifiés dans Chromium. 274/274 et 32/32 ciblés. [Recette et dépendances](ADMIN_CENTER_7.md).

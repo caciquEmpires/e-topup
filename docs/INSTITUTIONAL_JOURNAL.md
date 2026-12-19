@@ -58,3 +58,6 @@ Un total net nul peut masquer des écarts opposés. Le rapport conserve désorma
 ## 18 décembre 2026 · Extensions · [7be7b08](https://github.com/caciquEmpires/e-topup/commit/7be7b082a8535ace9d3e21118a469944a51b05a5)
 
 Le graphe seul ne permettait pas d’administrer les modules. La commande exige désormais une lecture du registre, une confirmation et la vérification des droits et de la révision afin de préserver le travail concurrent. Le CMS privé consomme cet état. Chromium et SQLite locaux, 274 tests réussis avec identités fictives. Aucune dépense ni modification de la boutique publique. Développement sur develop. Prochaine action, raccorder sessions et persistance partagée avant toute intégration. [Preuves](ADMIN_CENTER_7.md).
+
+## 18 décembre 2026 · Finances · [b8ca4b3](https://github.com/caciquEmpires/e-topup/commit/b8ca4b3289c831aedb27074c58f3c63f02343a51)
+Pour prévenir un export différent du relevé examiné, le panneau compare la clôture et toutes les lignes du CSV autorisé. Aucune modification des règles financières. Chromium, 274 tests, TypeScript et PWA réussis en isolation. Livraison sur develop uniquement. Inventaire indépendant, autorité vérifiée, audit partagé et recette Firestore puis Studio restent requis. [Preuves](ADMIN_CENTER_7.md).

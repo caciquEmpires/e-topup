@@ -128,3 +128,6 @@ Délégations et suivi des incidents fournisseurs testés sur stockage temporair
 
 ## 18 décembre 2026 · Extensions [7be7b08](https://github.com/caciquEmpires/e-topup/commit/7be7b082a8535ace9d3e21118a469944a51b05a5)
 [Panneau et registre](ADMIN_CENTER_7.md) testés ensemble en isolation, avec effet sur le CMS privé. Validation de l’hébergement et de Studio attendue.
+
+## 18 décembre 2026 · Finances · [b8ca4b3](https://github.com/caciquEmpires/e-topup/commit/b8ca4b3289c831aedb27074c58f3c63f02343a51)
+Rapprochement et export utilisables sur serveur privé isolé. AC7-03 ouvert. Aucune activation publique ni validation Studio de cette tranche. [Détails](ADMIN_CENTER_7.md).
