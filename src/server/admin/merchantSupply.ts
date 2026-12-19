@@ -2,6 +2,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import type {DatabaseSync} from 'node:sqlite';
 import {Forbidden,authorize,type Scope,type Operator} from './access.ts';
 import type {Directory} from './merchantRoles.ts';
+import type {State} from './extensions.ts';
 import type {Principal} from './merchantStore.ts';
 import {supplyPreview} from '../catalog/supplyPreview.ts';
 import {transition} from '../orders/fixtureActions.ts';
@@ -21,7 +22,7 @@ type Observation={reviews?:Review[];generation:number; observedAt:number; finger
 const fingerprint=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 
 export function merchantSupply(db:DatabaseSync,source:SupplySource|undefined,current:()=>Principal,
-  transaction:<T>(fn:()=>T)=>T,key:(s:Scope)=>string,
+  transaction:<T>(fn:()=>T)=>T,key:(s:Scope)=>string,registry:(s:Scope)=>State,
   record:(s:Scope,a:Operator,action:string,detail:string)=>void,directory?:Directory){
   db.exec('CREATE TABLE IF NOT EXISTS supply(scope TEXT PRIMARY KEY, observation TEXT NOT NULL) STRICT');
   // One collection per scope across connections. Never hold a write lock during provider I/O.
@@ -37,13 +38,16 @@ export function merchantSupply(db:DatabaseSync,source:SupplySource|undefined,cur
     const row=db.prepare('SELECT observation FROM supply WHERE scope=?').get(key(scope));
     return row?JSON.parse(String(row.observation)):undefined;
   }
-  function context(scope:Scope,actor:Operator,signature:string){
-    return fingerprint([key(scope),actor.uid,actor.version,signature]);
+  function context(scope:Scope,actor:Operator,signature:string,revision:number){
+    return fingerprint([key(scope),actor.uid,actor.version,signature,revision]);
   }
   function monitorSupply(scope:Scope){
       const actor=check(scope,false);
       const signature=fingerprint(source!.draft(scope));
-      const meta={context:context(scope,actor,signature),canSync:source!.canSync(actor,scope)===true};
+      // Existing observations and incident assignments retain their own expiry.
+      const modules=registry(scope);
+      const meta={context:context(scope,actor,signature,modules.revision),
+        canSync:modules.active.includes('catalog')&&source!.canSync(actor,scope)===true};
       const row=read(scope);
       const age=Date.now()-(row?.observedAt??0);
       if(!row||age<0||age>=60000||row.fingerprint!==signature)
@@ -133,14 +137,21 @@ export function merchantSupply(db:DatabaseSync,source:SupplySource|undefined,cur
     async syncSupply(scope:Scope,expected:number,expectedContext?:string){
       const s=Object.freeze({...scope});
       const actor=check(s,true);
+      const modules=registry(s);
+      if(!modules.active.includes('catalog'))throw new Forbidden();
+      function verifyRegistry(){
+        const live=registry(s);
+        if(live.revision!==modules.revision||!live.active.includes('catalog'))throw new SupplyConflict();
+      }
       if(!Number.isSafeInteger(expected)||expected<0||!Number.isSafeInteger(expected+1)||
         (read(s)?.generation??0)!==expected)throw new SupplyConflict();
       const draft=structuredClone(source!.draft(s)), signature=fingerprint(draft);
-      if(expectedContext!==undefined&&context(s,actor,signature)!==expectedContext)throw new SupplyConflict();
+      if(expectedContext!==undefined&&context(s,actor,signature,modules.revision)!==expectedContext)throw new SupplyConflict();
       const observedAt=Date.now();
       const token=randomUUID(), scopeKey=key(s);
       transaction(()=>{
         if((read(s)?.generation??0)!==expected)throw new SupplyConflict();
+        verifyRegistry();
         const acquired=db.prepare(`INSERT INTO supplyLease VALUES(?,?,?)
           ON CONFLICT(scope) DO UPDATE SET token=excluded.token,expires=excluded.expires
           WHERE supplyLease.expires<=?`).run(scopeKey,token,observedAt+60000,observedAt);
@@ -164,6 +175,7 @@ export function merchantSupply(db:DatabaseSync,source:SupplySource|undefined,cur
           try{
             verify();
             if(signature!==fingerprint(source!.draft(s)))throw new SupplyConflict();
+            verifyRegistry();
           }catch(error){stopped=error instanceof Error?error:new SupplyConflict();throw stopped;}
           return feed(...args);
         });
@@ -173,6 +185,7 @@ export function merchantSupply(db:DatabaseSync,source:SupplySource|undefined,cur
           const old=read(s);
           if((old?.generation??0)!==expected||signature!==fingerprint(source!.draft(s))||
              release().changes!==1)throw new SupplyConflict();
+          verifyRegistry();
           const generation=expected+1;
           const incidents=supplierAlerts(health,old?.fingerprint===signature?old.incidents.alerts:[],generation);
           // Read the latest assignment inside the commit, including reviews made while fetching pages.

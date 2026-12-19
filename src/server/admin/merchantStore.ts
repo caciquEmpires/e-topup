@@ -70,7 +70,7 @@ export function openMerchantStore(filename:string, authority: Authority) {
   }
   return {
     ...merchantContent(db,authority.media,authority.recoveryCopy===true,current,transaction,key,read,record),
-    ...merchantSupply(db,authority.supply,current,transaction,key,record,authority.directory),
+    ...merchantSupply(db,authority.supply,current,transaction,key,read,record,authority.directory),
     financeReport:merchantFinance(authority.finance,current,transaction,key,record),
     inspectRole:roles.inspect,
     reviewRole:roles.review,
@@ -91,9 +91,13 @@ export function openMerchantStore(filename:string, authority: Authority) {
         const next=setModule(old,expected,id,enabled,actor,policy,scope,Date.now());
         if(formContext(current(),scope,'extensions.manage')!==context)throw new Forbidden();
         if(next!==old){
-          db.prepare('INSERT OR REPLACE INTO registry(scope,revision,active) VALUES(?,?,?)')
+          const written=db.prepare('INSERT OR REPLACE INTO registry(scope,revision,active) VALUES(?,?,?)')
             .run(key(scope),next.revision,JSON.stringify(next.active));
+          if(written.changes!==1)throw Error('Registre non enregistré');
           record(scope,actor,'extensions.manage',JSON.stringify({id,enabled,revision:next.revision}));
+          const saved=read(scope);
+          if(saved.revision!==next.revision||JSON.stringify(saved.active)!==JSON.stringify(next.active))
+            throw Error('Registre incohérent');
         }
         return next;
       });

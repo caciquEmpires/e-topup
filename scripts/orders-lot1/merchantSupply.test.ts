@@ -125,3 +125,92 @@ test('Fournisseurs · échec audit, annulation puis reprise depuis une autre con
     assert.equal(b.history(f.scope).length,1);
   }finally{db.close();a.close();b.close();f.close();}
 });
+
+type Store=ReturnType<Awaited<ReturnType<typeof extensionFixture>>['open']>;
+function disableCatalog(store:Store,scope:Parameters<Store['registry']>[0]){
+  let revision=store.registry(scope).revision;
+  for(const id of ['statistics','campaigns','promotions','storefront','catalog'] as const)
+    revision=store.change(scope,revision,id,false).revision;
+  return revision;
+}
+
+test('Extensions · catalogue inactif, refus HTTP et direct sans collecte, relecture obligatoire',async()=>{
+  const f=await extensionFixture(),admin=f.open();
+  const url=f.origin+'/api/admin/supply';
+  const headers={authorization:'Bearer demo-operator','content-type':'application/json'};
+  const get=async()=> (await fetch(url,{headers})).json();
+  const post=({context,generation}:{context:string;generation:number})=>
+    fetch(url,{headers,method:'POST',body:JSON.stringify({context,generation})});
+  try{
+    const initial=await get();
+    const revision=disableCatalog(admin,f.scope);
+    assert.equal((await get()).canSync,false);
+    assert.equal((await post(initial)).status,403);
+    await assert.rejects(admin.syncSupply(f.scope,0));
+    admin.change(f.scope,revision,'catalog',true);
+    assert.equal((await post(initial)).status,409);
+    assert.equal(f.provider.calls,0);
+    const fresh=await get();
+    assert.equal(fresh.canSync,true);
+    assert.equal((await post(fresh)).status,200);
+    assert.equal(f.provider.calls,2);
+  }finally{admin.close();f.close();}
+});
+
+test('Extensions · arrêt entre deux sources même après réactivation et reprise sans faux incident',async()=>{
+  const f=await extensionFixture(),a=f.open(),b=f.open();
+  try{
+    const pending=a.syncSupply(f.scope,0);
+    const revision=disableCatalog(b,f.scope);
+    b.change(f.scope,revision,'catalog',true);
+    await assert.rejects(pending,SupplyConflict);
+    assert.equal(f.provider.calls,1);
+    assert.equal(a.monitorSupply(f.scope).generation,0);
+    assert.ok(a.history(f.scope).every(e=>e.action==='extensions.manage'));
+    await a.syncSupply(f.scope,0);
+    assert.equal(f.provider.calls,3);
+  }finally{a.close();b.close();f.close();}
+});
+
+test('Extensions · la désactivation conserve les incidents récents sans annoncer de rétablissement',async()=>{
+  const f=await extensionFixture(),store=f.open();
+  try{
+    await store.syncSupply(f.scope,0);
+    const before=store.reviewIncidents(f.scope);
+    assert.equal(before.items.length,1);
+    disableCatalog(store,f.scope);
+    assert.equal(store.monitorSupply(f.scope).canSync,false);
+    assert.deepEqual(store.reviewIncidents(f.scope).items,before.items);
+    assert.equal(store.history(f.scope).some(e=>e.action==='incident.recovered'),false);
+    assert.equal(f.provider.calls,2);
+  }finally{store.close();f.close();}
+});
+
+test('Extensions · aucune confirmation ni trace de succès si la persistance du registre échoue silencieusement',async()=>{
+  const f=await extensionFixture(),store=f.open(),db=new DatabaseSync(f.file);
+  try{
+    db.exec('CREATE TRIGGER skip_registry BEFORE INSERT ON registry BEGIN SELECT RAISE(IGNORE); END');
+    assert.throws(()=>store.change(f.scope,0,'storefront',false),/Registre/);
+    assert.equal(store.history(f.scope).length,0);
+    db.exec("DROP TRIGGER skip_registry; CREATE TRIGGER erase_registry AFTER INSERT ON events BEGIN DELETE FROM registry; END");
+    assert.throws(()=>store.change(f.scope,0,'storefront',false),/Registre/);
+    assert.equal(store.registry(f.scope).revision,0);
+    assert.equal(store.history(f.scope).length,0);
+  }finally{db.close();store.close();f.close();}
+});
+
+test('Extensions · désactivation pendant la dernière page, observation et journal refusés',async()=>{
+  const f=await extensionFixture(),a=f.open(),b=f.open();
+  try{
+    f.provider.draft.supplierLinks=f.provider.draft.supplierLinks.slice(0,1);
+    const pending=a.syncSupply(f.scope,0);
+    assert.equal(f.provider.calls,1);
+    const revision=disableCatalog(b,f.scope);
+    await assert.rejects(pending,SupplyConflict);
+    assert.equal(a.monitorSupply(f.scope).generation,0);
+    assert.ok(a.history(f.scope).every(e=>e.action==='extensions.manage'));
+    b.change(f.scope,revision,'catalog',true);
+    assert.equal((await a.syncSupply(f.scope,0)).generation,1);
+    assert.equal(f.provider.calls,2);
+  }finally{a.close();b.close();f.close();}
+});
