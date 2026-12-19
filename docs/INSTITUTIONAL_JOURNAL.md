@@ -140,3 +140,7 @@ Approbation officielle propriétaire sans observation. [Référence](design/UI-A
 
 ## 19 décembre 2026 · UI-AG-05 v1.0
 Approbation officielle propriétaire avec observation « Design moderne épure pas forcément simple ». [Référence](design/UI-AG-05.md), commit f623eba9350cbeeb5994eaa59c096b22197bd07d. Cinq interfaces Agent approuvées sur douze. Direction graphique moderne, épurée et cohérente, sans simplification visuelle excessive; usage intuitif. Original HTML à archiver et empreinte à vérifier. Conception uniquement, implémentation Work différée, aucun changement applicatif ni publication. Prochaine conception UI-AG-06.
+
+
+## 19 décembre 2026 · Direction artistique premium
+Le propriétaire adopte le standard moderne, épuré, premium et cohérent permanent, sans simplification excessive. AGENTS.md actualisé. UI-AG-05 v1.1 proposée, non approuvée, [référence](design/UI-AG-05.md). Conception uniquement; aucune refonte applicative ni implémentation Agent, Work poursuit E-TOPUP 2.0.
