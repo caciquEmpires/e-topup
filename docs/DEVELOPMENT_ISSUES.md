@@ -93,3 +93,6 @@ Raccordement du panneau validé localement. Fournir l’inventaire indépendant 
 
 ## AC7-04 · Fournisseurs · ouvert le 18 décembre 2026 · [d97850f](https://github.com/caciquEmpires/e-topup/commit/d97850fb7772eafca01c1763df81623f07558814)
 Fournir les adaptateurs autorisés de catalogue et de flux, leurs délais et limites contractuelles. Vérifier les identifiants techniques affichables et la reprise en environnement de test fournisseur. Avant tout montage public, relier les sessions vérifiées et le stockage partagé, contrôler la concurrence entre instances et mesurer les lectures des adaptateurs. Les doubles ne valident aucun contrat externe.
+
+## AC7-05 · Outils · ouvert le 18 décembre 2026 · [d922ca0](https://github.com/caciquEmpires/e-topup/commit/d922ca0e999ba3c6e0a5d7a13d16fd987d0c6f1b)
+Raccorder le journal à une autorité de session et une persistance partagée, vérifier rétention et reprise de pagination entre instances. Préparer séparément la gestion des clés de sauvegarde et le parcours de récupération sur copie isolée. Aucun montage public ni restauration sur base active.

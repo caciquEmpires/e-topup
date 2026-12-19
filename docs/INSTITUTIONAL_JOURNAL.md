@@ -64,3 +64,6 @@ Pour prévenir un export différent du relevé examiné, le panneau compare la c
 
 ## 18 décembre 2026 · Fournisseurs · [d97850f](https://github.com/caciquEmpires/e-topup/commit/d97850fb7772eafca01c1763df81623f07558814)
 Pour rendre les incidents consultables sans solliciter les fournisseurs à chaque lecture, le panneau réutilise les observations privées pendant au plus 60 secondes. Synchronisation explicite, droits revérifiés et conflits refusés. 276 tests, TypeScript, PWA et Chromium réussis en isolation. Livraison develop uniquement. Adaptateurs, autorité partagée et recette Studio restent requis. [Preuves](ADMIN_CENTER_7.md).
+
+## 18 décembre 2026 · Outils · [d922ca0](https://github.com/caciquEmpires/e-topup/commit/d922ca0e999ba3c6e0a5d7a13d16fd987d0c6f1b)
+Pour consulter les opérations sans exposer les identifiants, le panneau lit une projection limitée aux dates et actions. Pagination authentifiée et filtrage serveur. 278 tests, TypeScript, PWA et Chromium réussis en isolation. Livraison develop uniquement. Autorité partagée, durabilité et recette Studio restent requises. [Preuves](ADMIN_CENTER_7.md).

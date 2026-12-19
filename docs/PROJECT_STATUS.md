@@ -134,3 +134,6 @@ Rapprochement et export utilisables sur serveur privé isolé. AC7-03 ouvert. Au
 
 ## 18 décembre 2026 · Fournisseurs · [d97850f](https://github.com/caciquEmpires/e-topup/commit/d97850fb7772eafca01c1763df81623f07558814)
 Panneau et routeur reliés en environnement privé. AC7-04 ouvert. Aucune activation publique ni validation Studio. [Détails](ADMIN_CENTER_7.md).
+
+## 18 décembre 2026 · Outils · [d922ca0](https://github.com/caciquEmpires/e-topup/commit/d922ca0e999ba3c6e0a5d7a13d16fd987d0c6f1b)
+Consultation du journal intégrée au panneau privé et vérifiée localement. AC7-05 ouvert, recette Studio en attente. [Détails](ADMIN_CENTER_7.md).

@@ -140,3 +140,23 @@ GET et POST /api/admin/supply imposent suppliers.monitor et le périmètre de la
 Preuve Work en isolation, Express et SQLite temporaires, identité et flux fictifs. Deux flux interrogés une fois chacun, dix relectures du relevé de moins de 60 secondes sans nouvel appel de flux. Aucun accès Firestore réel mesuré. Refus de session, de commande modifiée, de contexte périmé et de synchronisation non autorisée. Chromium sur 320, 390, 768 et 1440 px, clair et sombre, sans débordement horizontal. Réutilisation de la carte et des boutons existants. Finances, Extensions et parcours historiques rejoués. Autres modules inchangés. Node 24, 276/276 sur test:rc, 34/34 ciblés, TypeScript et build Vite/PWA réussis.
 
 AC7-04 reste ouvert. Recette Studio sur copie isolée de [d97850f](https://github.com/caciquEmpires/e-topup/commit/d97850fb7772eafca01c1763df81623f07558814) avec compte personnel uniquement. Rejouer npm run test:rc, npm run lint, npm run build puis node scripts/orders-lot1/admin-browser.mjs avec ETOPUP_PLAYWRIGHT_MODULE et ETOPUP_CHROME_PATH. Contrôler les refus et la récupération après panne. Navigateur connecté indisponible, aucune validation Studio revendiquée.
+
+## 18 décembre 2026 · Outils · [d922ca0](https://github.com/caciquEmpires/e-topup/commit/d922ca0e999ba3c6e0a5d7a13d16fd987d0c6f1b)
+
+Sur serveur privé, Outils consulte les événements enregistrés du périmètre marchand en UTC. Filtrage serveur par action, pagination décroissante par séquence, retour aux événements récents par Lire le journal. L’écran présente seulement les dates et les libellés prédéfinis. Il ne restitue ni identité, ni empreinte d’opérateur, ni contenu libre. Le journal couvre les actions consignées par le magasin privé, sans prétendre recenser les refus HTTP, les erreurs Firebase ou les diagnostics de production.
+
+GET /api/admin/history exige audit.read à chaque page. Curseur chiffré et authentifié via le mécanisme existant, lié à l’opérateur, sa version, sa délégation, son périmètre et son filtre. Validité de cinq minutes. Clé éphémère du routeur, reprise depuis la première page après redémarrage. Aucune lecture automatique, aucun cache HTTP. Une requête SQLite indexée sur les événements lit au plus onze lignes pour en afficher dix, sans décompte complet. Aucun appel Firestore du journal local. Le test distinct des métriques groupe 20 demandes simultanées en une lecture sur double. Aucune mesure de facturation réelle.
+
+Preuve Work en isolation avec Express, SQLite temporaire et identité fictive. Tests de pagination pendant une insertion, filtre, curseur modifié, changement de version, révocation, paramètres interdits et journal vide. Chromium confirme la lecture, la page suivante, le filtre fournisseur et le retrait des résultats après refus. Quatre largeurs de 320 à 1440 px en clair et sombre sans débordement horizontal. Filtre dépliable pour éviter le texte rogné du sélecteur initial. Navigation et carte existantes conservées. Node 24, 278/278 sur test:rc, 36/36 ciblés, TypeScript et Vite/PWA réussis.
+
+| Module | Portée de cette tranche |
+| --- | --- |
+| Outils | Consultation du journal uniquement. L’archive et la récupération sur copie isolée restent côté serveur. AC7-05 ouvert. |
+| Finances | Événements de rapprochement et production CSV. Aucun montant transmis par le journal. |
+| Fournisseurs | Filtre de synchronisation contrôlé dans Chromium. Adaptateurs externes toujours requis. |
+| Extensions | Pagination sur changements du registre privé, y compris après insertion concurrente. |
+| Utilisateurs | Libellés d’attribution et de révocation. Administration des rôles à raccorder séparément. |
+| Apparence | Libellés des événements du CMS privé. Aucun changement du circuit de publication. |
+| Paramètres | Régression des tests de configuration. Aucun nouveau raccordement au journal. |
+
+Recette Studio à effectuer sur clone isolé de [d922ca0](https://github.com/caciquEmpires/e-topup/commit/d922ca0e999ba3c6e0a5d7a13d16fd987d0c6f1b), compte personnel uniquement. Rejouer npm run test:rc, npm run lint, npm run build puis node scripts/orders-lot1/admin-browser.mjs avec ETOPUP_PLAYWRIGHT_MODULE et ETOPUP_CHROME_PATH. Vérifier les pages après révocation et le retour au début sur expiration. Navigateur connecté indisponible, aucun envoi effectué.

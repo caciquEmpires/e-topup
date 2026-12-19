@@ -474,3 +474,6 @@ Panneau relié au routeur privé, export contrôlé et refus vérifiés dans Chr
 
 ## 18 décembre 2026 · Fournisseurs · [d97850f](https://github.com/caciquEmpires/e-topup/commit/d97850fb7772eafca01c1763df81623f07558814)
 Suivi multisource, incidents et synchronisation des observations reliés au panneau privé. 276/276 et 34/34 ciblés. [Preuves et limites](ADMIN_CENTER_7.md).
+
+## 18 décembre 2026 · Outils · [d922ca0](https://github.com/caciquEmpires/e-topup/commit/d922ca0e999ba3c6e0a5d7a13d16fd987d0c6f1b)
+Journal privé consultable, filtré et paginé. 278/278, 36/36 ciblés et Chromium réussis en isolation. [Preuves et limites](ADMIN_CENTER_7.md).
