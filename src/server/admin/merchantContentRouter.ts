@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {Router,json,type Request,type Response,type ErrorRequestHandler} from 'express';
 import type {openMerchantStore} from './merchantStore.ts';
 import {ContentConflict} from './merchantContent.ts';
@@ -20,6 +21,9 @@ export function merchantContentRouter(verify:Verify){
       session=await verify(token);
       if(!session){res.sendStatus(401);return;}
       const {scope,store}=session;
+      const context=createHash('sha256').update(JSON.stringify([
+        scope.entity,scope.market,scope.region,scope.currency
+      ])).digest('hex');
       if(req.method==='GET'||req.method==='HEAD'){
         const {view='preview',lang='fr'}=req.query;
         if(Object.keys(req.query).some(k=>!['view','lang'].includes(k))||
@@ -28,15 +32,16 @@ export function merchantContentRouter(verify:Verify){
           const state=store.registry(scope);
           res.json({registryRevision:state.revision,data:inspectModules(state)});
         }else if(view==='draft'||view==='preview'||view==='release'){
-          res.json(store.contentView(scope,view,lang));
+          res.json({...store.contentView(scope,view,lang),context});
         }else res.sendStatus(400);
         return;
       }
       const {generation,registryRevision,command}=req.body??{};
       if(!Number.isSafeInteger(registryRevision)||!Number.isSafeInteger(generation)||
         !['save','restore','publish'].includes(command?.action)||
-        Object.keys(req.body).some(k=>!['generation','registryRevision','command'].includes(k))||
+        Object.keys(req.body).some(k=>!['context','generation','registryRevision','command'].includes(k))||
         Object.keys(req.query).length){res.sendStatus(400);return;}
+      if(req.body.context!==context){res.sendStatus(409);return;}
       res.json(store.changeContent(scope,generation,registryRevision,command));
     }catch(error){
       res.sendStatus(error instanceof Forbidden?403:error instanceof ContentConflict?409:503);

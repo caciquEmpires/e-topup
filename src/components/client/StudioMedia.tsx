@@ -3,7 +3,7 @@ import type {User} from 'firebase/auth';
 import type {Site} from '../../server/admin/content';
 import {ETOPUP_LOGO_PATH} from '../EtopupLogo';
 
-type Draft = {generation:number;data:{draft:{revision:number;site:Site};assets:string[]}};
+type Draft = {context?:string;registryRevision?:number;generation:number;data:{draft:{revision:number;site:Site};assets:string[]}};
 type Props = {user:User;slug:string;revision:number;es:boolean;onSaved:()=>void};
 
 export function StudioMedia({user,slug,revision,es,onSaved}:Props) {
@@ -32,7 +32,7 @@ export function StudioMedia({user,slug,revision,es,onSaved}:Props) {
       const response=await fetch('/api/admin/studio'+(next?'':'?view=draft'),{
         method:next?'POST':'GET',signal:controller.signal,redirect:'error',cache:'no-store',
         headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-        body:next?JSON.stringify({generation:snapshot?.generation,command:{action:'save',site:next}}):undefined
+        body:next?JSON.stringify({context:snapshot?.context,registryRevision:snapshot?.registryRevision,generation:snapshot?.generation,command:{action:'save',site:next}}):undefined
       });
       if(!response.ok)throw Error();
       if(next){onSaved();return}

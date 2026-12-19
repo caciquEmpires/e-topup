@@ -65,8 +65,8 @@ try {
   await ctx.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url());
     if(url.origin!==origin) {errors.push(url.origin);return route.abort();}
-    if(url.pathname.startsWith('/api/admin/roles/')||url.pathname==='/api/admin/history'||url.pathname==='/api/admin/supply'||url.pathname==='/api/admin/extensions'||url.pathname.startsWith('/api/admin/finance/')){
-      if(url.pathname!=="/api/admin/history")assert.equal(url.search,"");
+    if(url.pathname==='/api/admin/studio'||url.pathname.startsWith('/api/admin/roles/')||url.pathname==='/api/admin/history'||url.pathname==='/api/admin/supply'||url.pathname==='/api/admin/extensions'||url.pathname.startsWith('/api/admin/finance/')){
+      if(url.pathname!=="/api/admin/history")assert.equal(url.search,url.pathname==="/api/admin/studio"&&req.method()==="GET"?"?view=draft":"");
       const response=await fetch(registry.origin+url.pathname+url.search,{method:req.method(),
         headers:{authorization:req.headers().authorization,'content-type':'application/json'},body:req.postData()});
       if(url.pathname.startsWith("/api/admin/finance/"))assert.match(response.headers.get("cache-control"),/no-store/);
@@ -151,6 +151,67 @@ try {
     }
   }
   console.log('PASS seven merchant destinations');
+  await select('appearance');
+  await btn('Charger le brouillon').click();
+  const input=label=>page.getByLabel(label,{exact:true});
+  await input('Titre FR').fill('Accueil');
+  await btn('Enregistrer le brouillon').click();
+  await page.getByText(/Vérifiez les textes/).waitFor();
+  await input('Titre ES').fill('Inicio');
+  await input('Texte FR').fill('Bienvenue');
+  await input('Texte ES').fill('Bienvenidos');
+  await btn('Ajouter au menu').click();
+  await btn('Ajouter une bannière').click();
+  await input('Texte alternatif FR').fill('Notre boutique');
+  await input('Texte alternatif ES').fill('Nuestra tienda');
+  await btn('Choisir le thème sombre').click();
+  await btn('Español').click();
+  await page.getByText('Bienvenidos',{exact:true}).filter({hasNot:page.locator('textarea')}).last().waitFor();
+  await btn('Enregistrer le brouillon').click();
+  await page.getByText(/Brouillon enregistré/).waitFor();
+  for(const theme of ['dark','light']){
+    if(await page.locator('.admin-center').getAttribute('data-theme')!==theme)await btn('Basculer le thème').click();
+    for(const width of [1440,768,390,320]){
+      await page.setViewportSize({width,height:1000});
+      await btn('Enregistrer le brouillon').waitFor();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      if(process.env.ETOPUP_CAPTURE_DIR)
+        await page.screenshot({path:resolve(process.env.ETOPUP_CAPTURE_DIR,'appearance-'+theme+'-'+width+'.png'),fullPage:true});
+    }
+  }
+  await input('Adresse de la nouvelle page').fill('offres');
+  await btn('Ajouter la page').click();
+  await input('Titre FR').fill('Offres');
+  await input('Titre ES').fill('Ofertas');
+  await input('Texte FR').fill('Nos offres');
+  await input('Texte ES').fill('Nuestras ofertas');
+  await btn('Ajouter au menu').click();
+  await btn('Avancer dans le menu').click();
+  await btn('Enregistrer le brouillon').click();
+  await page.getByText(/Révision 2 · Version chargée/).waitFor();
+  const cms=registry.open();
+  try{
+    const stored=cms.contentView(registry.scope,'draft').data;
+    assert.equal(stored.draft.site.menu[0].slug,'offres');
+    assert.equal(stored.draft.site.pages[0].sections[1].alt.es,'Nuestra tienda');
+    assert.equal(stored.published,null);
+    cms.changeContent(registry.scope,2,0,{action:'save',site:stored.draft.site});
+  }finally{cms.close();}
+  await input('Titre FR').fill('Édition concurrente');
+  await btn('Enregistrer le brouillon').click();
+  await page.getByText(/Conflit de version/).waitFor();
+  assert.equal(await input('Titre FR').inputValue(),'Édition concurrente');
+  await btn('Charger le brouillon').click();
+  await btn('Abandonner et recharger').click();
+  await page.getByText(/Révision 3 · Version chargée/).waitFor();
+  assert.equal(await input('Titre FR').inputValue(),'Accueil');
+  const previousGrants=registry.policy.grants;
+  registry.policy.grants=previousGrants.filter(g=>g.action!=='cms.edit');
+  await btn('Charger le brouillon').click();
+  await page.getByText('Accès au brouillon refusé.').waitFor();
+  assert.equal(await input('Titre FR').count(),0);
+  registry.policy.grants=previousGrants;
+  console.log('PASS private draft, bilingual preview, media, menu, concurrent edit, denial and 8 layouts');
   await select('finance');
   assert.equal(registry.stats.reads,0);
   const loadReport=()=>btn('Charger le rapprochement').click();

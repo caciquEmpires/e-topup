@@ -45,7 +45,7 @@ export function validateSite(site:Site, assets:ReadonlySet<string>): Site {
     return {slug:m.slug,rank:m.rank,label:copy(m.label,60)};
   }).sort((a,b)=>a.rank-b.rank);
   const value = {theme:site.theme,menu,pages};
-  if (Buffer.byteLength(JSON.stringify(value))>32000) throw Error('Contenu trop volumineux');
+  if (new TextEncoder().encode(JSON.stringify(value)).byteLength>32000) throw Error('Contenu trop volumineux');
   return value;
 }
 

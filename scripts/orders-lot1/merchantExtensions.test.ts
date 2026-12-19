@@ -22,7 +22,7 @@ test('Extensions · écriture conditionnelle, portée, audit, révocation et con
     assert.equal((await post({...cmd,scope:f.scope})).status,400);
     assert.equal((await post({...cmd,context:'stale'})).status,409);
     assert.equal((await post({...cmd,id:'catalog'})).status,409);
-    const draft={generation:0,registryRevision:0,command:{action:'save',site:demoSite}};
+    const draft={context:(await (await fetch(root+'studio?view=draft',{headers})).json()).context,generation:0,registryRevision:0,command:{action:'save',site:demoSite}};
     assert.equal((await post(draft,'studio')).status,200);
     const race=await Promise.all([post(cmd),post(cmd)]);
     assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);

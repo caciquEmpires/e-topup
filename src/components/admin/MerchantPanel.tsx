@@ -1,3 +1,4 @@
+import {AppearanceEditor} from './AppearanceEditor';
 import {RoleManager} from './RoleManager';
 import {MerchantHistory} from './MerchantHistory';
 import {SupplyMonitor} from './SupplyMonitor';
@@ -116,6 +117,7 @@ export function MerchantPanel({panel,user,theme,toggleTheme,verify}:{
         <button className="btn" onClick={toggleTheme}>Passer au thème {theme==='dark'?'clair':'sombre'}</button>
         <h2>Boutique publique</h2><p>Les textes français et espagnol du bandeau se règlent dans Paramètres et méthodes.</p>
         <a className="btn" href="#settings">Modifier le bandeau</a>
+        <AppearanceEditor key={user.uid} user={user}/>
       </>}
       {panel==='extensions'&&<Extensions user={user}/>}
       {panel==='users'&&<>

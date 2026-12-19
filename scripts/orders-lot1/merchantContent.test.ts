@@ -96,7 +96,11 @@ test('HTTP privé · session, refus, requête concurrente, limites et aperçu ES
       method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+token}
     });
-    const request={generation:0,registryRevision:0,command:save};
+    const {context}=await (await call('?view=draft')).json();
+    assert.match(context,/^[a-f0-9]{64}$/);
+    const request={context,generation:0,registryRevision:0,command:save};
+    assert.equal((await call('',{...request,context:'wrong'})).status,409);
+    assert.equal((await call('',{...request,context:undefined})).status,409);
     assert.equal((await call('',request,'invalid')).status,401);
     assert.equal((await call('',{...request,scope})).status,400);
     assert.equal((await call('',{...request,command:{action:'toggle'}})).status,400);
