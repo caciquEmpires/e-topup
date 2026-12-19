@@ -2752,33 +2752,51 @@ export async function saveStoreSettingsAdmin(settings:StoreSettings,base:StoreSe
   });
 }
 
-export async function saveDepositMethodAdmin(method: DepositMethod): Promise<void> {
-  const id = sanitizeId(method.id, 'method');
-  try {
-    await setDoc(doc(db, 'depositMethods', id), {
-      code: clamp(method.code, 40),
-      nameFr: clamp(method.nameFr, 80),
-      nameEs: clamp(method.nameEs, 80),
-      kind: method.kind,
-      currency: method.currency,
-      minAmount: method.minAmount,
-      maxAmount: method.maxAmount,
-      feePercent: method.feePercent,
-      feeFixed: method.feeFixed,
-      instructionsFr: clamp(method.instructionsFr, 400),
-      instructionsEs: clamp(method.instructionsEs, 400),
-      accountLabel: clamp(method.accountLabel, 80),
-      accountValue: clamp(method.accountValue, 120),
-      active: method.active,
-      isConfigured: method.isConfigured,
-      visibleInClient: method.visibleInClient,
-      sortOrder: Math.round(method.sortOrder),
-      updatedAt: serverTimestamp(),
+export class MethodConflict extends Error {
+  constructor(){super('Méthode modifiée ailleurs ou supprimée. Rechargez les méthodes avant de réessayer.');}
+}
+
+// Only the two manual commands exposed by the existing settings panel.
+// Firestore rules remain authoritative for writes and administrator access.
+export async function saveDepositMethodAdmin(base:DepositMethod,command:{active:boolean}|{accountValue:string}){
+  const {id}=base;
+  if(base.kind!=='manual'||typeof id!=='string'||id===STRIPE_GATEWAY_METHOD_ID||!/^[A-Za-z0-9_-]{1,128}$/.test(id)||
+    !base.updatedAtIso||!command||Object.keys(command).length!==1)
+    throw Error('Méthode ou commande invalide.');
+  let patch:{active:boolean}|{accountValue:string;isConfigured:boolean};
+  if('active' in command&&Object.hasOwn(command,'active')&&typeof command.active==='boolean'){
+    patch={active:command.active};
+  }else if('accountValue' in command&&Object.hasOwn(command,'accountValue')&&typeof command.accountValue==='string'&&
+    command.accountValue.trim().length<=120){
+    const accountValue=command.accountValue.trim();
+    patch={accountValue,isConfigured:Boolean(accountValue)};
+  }else throw Error('Valeur de méthode invalide.');
+  const ref=doc(db,'depositMethods',id);
+  try{
+    const changed=await runTransaction(db,async tx=>{
+      const snap=await tx.get(ref);
+      recordFirestoreRead('depositMethods',1,'saveDepositMethodAdmin');
+      if(!snap.exists())throw new MethodConflict();
+      const data=snap.data();
+      const current=mapDepositMethodDoc(id,data);
+      if(data.kind!=='manual'||!data.updatedAt||
+        (Object.keys(current) as (keyof DepositMethod)[]).some(k=>current[k]!==base[k]))
+        throw new MethodConflict();
+      if(Object.entries(patch).every(([key,value])=>data[key]===value))return false;
+      tx.update(ref,{...patch,updatedAt:serverTimestamp()});
+      // The public cache version and the manual edit must advance together.
+      tx.update(doc(db,'storeSettings','public'),{updatedAt:serverTimestamp()});
+      return true;
     });
-    invalidateStorefrontCache();
-    await touchStoreSettingsUpdatedAtAdmin();
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `depositMethods/${id}`);
+    if(changed){
+      recordFirestoreWrite('depositMethods',1,'saveDepositMethodAdmin');
+      recordFirestoreWrite('storeSettings',1,'saveDepositMethodAdmin');
+      invalidateStorefrontCache();
+    }
+    return changed;
+  }catch(err){
+    if(err instanceof MethodConflict)throw err;
+    handleFirestoreError(err,OperationType.WRITE,`depositMethods/${id}`);
   }
 }
 

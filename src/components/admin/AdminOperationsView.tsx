@@ -49,7 +49,7 @@ import {
   rejectClientDepositAdmin,
   sanitizeId,
   saveAdminStripeConfig,
-  saveDepositMethodAdmin,
+  saveDepositMethodAdmin, MethodConflict,
   savePromoCodeAdmin,
   saveStoreSettingsAdmin,
   seedStorefrontDataAdmin,
@@ -292,7 +292,12 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
   const pendingSave = React.useRef(false);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
-  const [methodAccountDrafts, setMethodAccountDrafts] = useState<Record<string, string>>({});
+  const [methodAccountDrafts, setMethodAccountDrafts] = useState<Record<string, {base:DepositMethod;value:string}>>({});
+  const clearMethodDraft = (id:string) => setMethodAccountDrafts(prev=>{
+    const next={...prev};
+    delete next[id];
+    return next;
+  });
   const [savingMethodId, setSavingMethodId] = useState<string | null>(null);
 
   // Stripe Admin Overview, Transactions & Configuration
@@ -361,17 +366,7 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
     }
   }, [settings, settingsDirty]);
 
-  useEffect(() => {
-    setMethodAccountDrafts((prev) => {
-      const next = { ...prev };
-      for (const m of depositMethods) {
-        if (next[m.id] === undefined) {
-          next[m.id] = m.accountValue;
-        }
-      }
-      return next;
-    });
-  }, [depositMethods]);
+
 
   const pendingDepositsCount = useMemo(
     () => clientDeposits.filter((d) => d.status === 'EN_ATTENTE').length,
@@ -3145,20 +3140,21 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                   ) : (
                     <button
                       type="button"
-                      disabled={savingMethodId === m.id}
+                      disabled={savingMethodId !== null || methodAccountDrafts[m.id] !== undefined}
                       onClick={async () => {
                         setSavingMethodId(m.id);
                         try {
-                          await saveDepositMethodAdmin({
-                            ...m,
-                            active: !m.active,
-                          });
+                          await saveDepositMethodAdmin(m,{active:!m.active});
                           await onStorefrontMutated?.();
                           notifyOk(
                             `Méthode ${m.nameFr} ${!m.active ? 'activée' : 'désactivée'}.`
                           );
                         } catch (err) {
                           notifyErr(err);
+                          if(err instanceof MethodConflict){
+                            clearMethodDraft(m.id);
+                            try{await onStorefrontMutated?.();}catch(refreshError){notifyErr(refreshError);}
+                          }
                         } finally {
                           setSavingMethodId(null);
                         }
@@ -3177,34 +3173,36 @@ export const AdminOperationsView: React.FC<AdminOperationsViewProps> = ({
                   <div className="flex gap-2">
                     <input
                       type="text"
-                      value={methodAccountDrafts[m.id] ?? m.accountValue}
-                      onChange={(e) =>
-                        setMethodAccountDrafts((prev) => ({
-                          ...prev,
-                          [m.id]: e.target.value,
-                        }))
-                      }
+                      disabled={savingMethodId !== null}
+                      value={methodAccountDrafts[m.id]?.value ?? m.accountValue}
+                      onChange={(e) => {
+                        const value=e.currentTarget.value;
+                        if(value===m.accountValue)clearMethodDraft(m.id);
+                        else setMethodAccountDrafts(prev=>({
+                          ...prev,[m.id]:{base:prev[m.id]?.base??m,value}
+                        }));
+                      }}
                       placeholder="Numéro MonCash / NatCash / IBAN..."
                       aria-label={`Compte ${m.nameFr}`}
                       className="flex-1 bg-white dark:bg-[#111216] border border-zinc-300 dark:border-zinc-700 rounded-lg px-2.5 py-1.5 font-mono"
                     />
                     <button
                       type="button"
-                      disabled={savingMethodId === m.id}
+                      disabled={savingMethodId !== null}
                       onClick={async () => {
-                        const nextVal = (methodAccountDrafts[m.id] ?? m.accountValue).trim();
+                        const draft=methodAccountDrafts[m.id];
                         setSavingMethodId(m.id);
                         try {
-                          await saveDepositMethodAdmin({
-                            ...m,
-                            accountValue: nextVal,
-                            isConfigured: Boolean(nextVal),
-                            active: m.active,
-                          });
+                          await saveDepositMethodAdmin(draft?.base??m,{accountValue:draft?.value??m.accountValue});
+                          clearMethodDraft(m.id);
                           await onStorefrontMutated?.();
                           notifyOk(`Compte ${m.nameFr} enregistré.`);
                         } catch (err) {
                           notifyErr(err);
+                          if(err instanceof MethodConflict){
+                            clearMethodDraft(m.id);
+                            try{await onStorefrontMutated?.();}catch(refreshError){notifyErr(refreshError);}
+                          }
                         } finally {
                           setSavingMethodId(null);
                         }
