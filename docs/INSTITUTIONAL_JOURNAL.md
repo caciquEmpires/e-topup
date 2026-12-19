@@ -136,3 +136,7 @@ Blocage reproduit sur 9389011. Un réviseur expiré ne pouvait plus agir et son 
 
 ## 19 décembre 2026 · UI-AG-04 v1.0
 Approbation officielle propriétaire sans observation. [Référence](design/UI-AG-04.md), commit 60fa2c094a71de282d256698e194c081ec2a6947. Taille et SHA-256 du HTML vérifiés localement; original à archiver ultérieurement. Quatre interfaces Agent approuvées sur douze. Conception uniquement, implémentation Work différée, aucun changement applicatif ni publication. Prochaine conception UI-AG-05.
+
+
+## 19 décembre 2026 · UI-AG-05 v1.0
+Approbation officielle propriétaire avec observation « Design moderne épure pas forcément simple ». [Référence](design/UI-AG-05.md), commit f623eba9350cbeeb5994eaa59c096b22197bd07d. Cinq interfaces Agent approuvées sur douze. Direction graphique moderne, épurée et cohérente, sans simplification visuelle excessive; usage intuitif. Original HTML à archiver et empreinte à vérifier. Conception uniquement, implémentation Work différée, aucun changement applicatif ni publication. Prochaine conception UI-AG-06.
