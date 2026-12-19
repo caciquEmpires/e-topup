@@ -73,3 +73,6 @@ Pour prévenir les attributions sur une sélection périmée, vérification et c
 
 ## 19 décembre 2026 · Apparence · [f3696b6](https://github.com/caciquEmpires/e-topup/commit/f3696b697544b2ebc3d2df5035736a6dac55bf64)
 Pour permettre l’édition sans écraser un autre périmètre, le panneau réutilise le CMS et sa validation avec contrôle du contexte et des versions. Brouillons FR/ES, thèmes, menu et médias locaux. 280 tests, TypeScript, PWA et Chromium réussis en isolation. Livraison develop uniquement. Circuit éditorial, stockage partagé, médias et recette Studio à poursuivre. [Preuves](ADMIN_CENTER_7.md).
+
+## 19 décembre 2026 · Programme Agent 1.0
+Décision du propriétaire : réseau de distribution à commission, même prix public, capital et dépôt externe minimum 10 USD équivalent, compte transformé exclusivement en Agent, aucun espace indépendant, ventes par portefeuille, aucun plafond commercial supplémentaire, clientèle facultative, reçus personnalisables, commissions séparées et retraits manuels via partenaire OTOSOL, capital exceptionnel tous les 30 jours. [Cahier des charges](AGENT_PROGRAM.md), commit ad3741ef87588b8afbf12ebb0dd6504b35d4bbfb. Documentation uniquement sur develop, aucun test fonctionnel ni déploiement. Préserver les sept modules et les fondations partagées; arbitrages financiers ouverts avant activation. Aucun changement de production.
