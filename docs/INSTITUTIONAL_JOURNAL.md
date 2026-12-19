@@ -79,3 +79,6 @@ Décision du propriétaire : réseau de distribution à commission, même prix p
 
 ## 19 décembre 2026 · Agent Program · liberté tarifaire
 Décision complémentaire du propriétaire : prix de revente libre, supérieur ou égal au prix public E-TOPUP, sans modification du prix d'achat ni du catalogue général. Marge de revente distincte de la commission. [Addendum au cahier des charges](AGENT_PROGRAM.md), commit c4f8d14a8bdbebfb4bf06a22cdd8645e37f6cda3. Documentation develop uniquement; contrôle du plancher, isolation et reçus à tester. Aucun changement de production.
+
+## 19 décembre 2026 · Gouvernance graphique
+Décision du propriétaire : Zah (ChatGPT) conçoit les plans UI/UX et maquettes; Work/Codex implémente et teste leur conformité. Le propriétaire approuve les références et les écarts significatifs. Préserver le Design System existant et poursuivre les travaux techniques indépendants en attente des maquettes. Documentation uniquement sur develop, aucune modification graphique ni publication.
