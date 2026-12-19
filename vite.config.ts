@@ -27,6 +27,7 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
+        injectRegister: 'script-defer',
         manifest: {
           lang: "fr",
           id: '/',
@@ -43,6 +44,9 @@ export default defineConfig(() => {
           icons: [{ src: '/favicon.ico', sizes: '1758x1758', type: 'image/png', purpose: 'any' }],
         },
         workbox: {
+          // script-defer requires explicit autoUpdate lifecycle settings.
+          skipWaiting: true,
+          clientsClaim: true,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           globIgnores: ['**/assets/aistudio/_*', '**/assets/aistudio/image_*', '**/*.md'],
