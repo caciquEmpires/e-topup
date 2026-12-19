@@ -9,3 +9,7 @@ Parcours approuvé : vente rapide ou client enregistré, produit et région, ide
 Direction artistique : moderne, épurée, pas forcément simple visuellement. Cohérence premium, hiérarchie visuelle, composants soignés, usage intuitif, logos officiels, FR/ES, clair/sombre, mobile-first et HTML initial visible sans JS. L'observation n'autorise ni une refonte applicative ni une implémentation. Recette navigateur et intégration réelle différées.
 
 Prochaine conception : UI-AG-06 clients. Work poursuit E-TOPUP 2.0; aucun changement applicatif, paiement, déploiement ou dépense autorisé.
+
+
+## v1.1 — proposée, non approuvée
+Prototype E-TOPUP-UI-AG-05-v1.1.html, 761730 octets, SHA-256 a4dce386aff6cdc9436f092a383e1e593b4fc85950ea8167a62eb8d9f9b881e0. Syntaxe JS, absence d'identifiants dupliqués et deux logos originaux vérifiés localement. Recette navigateur non exécutée. Portefeuille en tête, cartes offres, hiérarchie et récapitulatif améliorés; règles commerciales inchangées. Original à archiver ultérieurement. v1.0 demeure approuvée; v1.1 en attente. Aucune implémentation autorisée.
