@@ -108,3 +108,7 @@ Relier la gestion des versions et le circuit de validation au panneau, prévoir 
 
 ## AC7-04 et AC7-06 · suivi du 19 décembre 2026 · [5022074](https://github.com/caciquEmpires/e-topup/commit/5022074887997e4cb719509734b5c74fb04bf24c)
 Droit incidents.manage raccordé au service privé. Restent le parcours visuel approuvé, l’annuaire et la persistance partagée, puis la recette des adaptateurs en isolation. Prévoir le traitement des dossiers après expiration de délégation par le gestionnaire habilité. Ne pas clôturer sur simple déclaration du réviseur.
+
+## 19 décembre 2026 · UI-AC-01 · [d36491d](https://github.com/caciquEmpires/e-topup/commit/d36491d73e00ada553db3a431956475bab321a82)
+
+AC7-04 et AC7-06 · Panneau incidents raccordé. Le serveur refusait déjà l’investigation par un tiers, mais autorisait la reprise par un gestionnaire avant révocation. Correction contrôlée en HTTP et Chromium. Reprise refusée par défaut pour une ancienne attribution sans preuve, une délégation simplement expirée ou une révocation non vérifiable. Tester la réattribution après renouvellement avec l’annuaire cible avant clôture. Recette Google AI Studio à rejouer sur copie isolée avec le compte personnel uniquement. Vérifier l’admission des réviseurs sur l’hôte privé, l’annuaire, la persistance partagée et les adaptateurs. Aucune activation en production.

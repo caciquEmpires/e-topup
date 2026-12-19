@@ -489,3 +489,7 @@ Délégation temporaire et révocation reliées au panneau privé. 280/280 tests
 
 ## 19 décembre 2026 · Fournisseurs et Utilisateurs · [5022074](https://github.com/caciquEmpires/e-topup/commit/5022074887997e4cb719509734b5c74fb04bf24c)
 Traitement délégué des incidents sur API privée, audit et rétablissement contrôlés. 284/284 et 42/42 ciblés. [Preuves et limites](ADMIN_CENTER_7.md).
+
+## 19 décembre 2026 · UI-AC-01 · [d36491d](https://github.com/caciquEmpires/e-topup/commit/d36491d73e00ada553db3a431956475bab321a82)
+
+Parcours Fournisseurs raccordé aux commandes de 5022074. Node 24 en isolation, 284/284 tests applicatifs, 42/42 contrôles ciblés, TypeScript et Vite/PWA réussis. Chromium a validé les parcours historiques et 48 configurations du panneau (320, 390, 768, 1024, 1440 et 1920 px, deux orientations, clair/sombre, FR/ES). Aucun débordement horizontal détecté. Deux sessions, tactile émulé, clavier, annulation, chargement, conflit, révocation, échec du journal, expiration en confirmation et retour à vide après synchronisation vérifiés avec Express et SQLite temporaires. Rejouer npm run test:rc, npm run lint, npm run build puis scripts/orders-lot1/admin-browser.mjs et legacy-browser.mjs avec Chromium et Playwright configurés. Recette Google AI Studio à rejouer sur copie isolée avec le compte personnel uniquement. Vérifier l’admission des réviseurs sur l’hôte privé, l’annuaire, la persistance partagée et les adaptateurs. Aucune activation en production.

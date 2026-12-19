@@ -27,3 +27,7 @@ Directive propriétaire du 11 décembre 2026. Le transfert complète Development
 ## 16 décembre 2026 · Décision du propriétaire
 
 Autorisation de consolider et versionner firestore.a4.rules séparément sur develop en isolation. Préserver firestore.rules, main, les données réelles et la production. Conserver le suivi horaire ciblé sur A4.
+
+## 19 décembre 2026 · UI-AC-01 · [d36491d](https://github.com/caciquEmpires/e-topup/commit/d36491d73e00ada553db3a431956475bab321a82)
+
+Conserver [la référence approuvée](design/UI-AC-01.md) hors ressources publiques. Interdire la reprise d’un dossier actif par un tiers sans preuve de révocation. Ne jamais déduire un rétablissement d’une action humaine.
