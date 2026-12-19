@@ -102,3 +102,6 @@ Raccorder annuaire de confiance, sessions déléguées, preuve serveur du second
 
 ## AC7-07 · Apparence · ouvert le 19 décembre 2026 · [f3696b6](https://github.com/caciquEmpires/e-topup/commit/f3696b697544b2ebc3d2df5035736a6dac55bf64)
 Relier la gestion des versions et le circuit de validation au panneau, prévoir la suppression sûre des pages référencées et la gestion des nouveaux médias. Compléter la prévisualisation du catalogue. Valider sessions, stockage partagé et droits en isolation avec Studio. L’édition privée ne déploie rien sur la boutique publique.
+
+## AGENT-01 · ouvert · 19 décembre 2026
+[Agent Program 1.0](AGENT_PROGRAM.md) : arbitrer migration fonds/récompenses, retour éventuel au statut client, taux et priorité des commissions, marge/arrondis, seuils de vérification, frais partenaire et contrat OTOSOL. Dépendances : autorité serveur, persistance partagée, audit, règles sous émulateur. Aucun parcours financier réel avant validation; travaux indépendants autorisés en isolation.
