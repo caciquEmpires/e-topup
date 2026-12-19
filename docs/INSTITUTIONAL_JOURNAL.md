@@ -160,3 +160,7 @@ Le propriétaire approuve sans réserve la gestion des clients Agent. [Référen
 
 ## 19 décembre 2026 · Approbation UI-AG-07 v1.0 Premium
 Le propriétaire approuve sans réserve e-Wallet Agent. [Référence](design/UI-AG-07.md), commit e77eda4b87a19fb0549807621fb28f6daeff8e1c. Sept interfaces conçues et approuvées sur douze, aucune implémentation Agent autorisée. Devises indépendantes, disponible/réservé/commissions distincts, dépôt soumis à vérification, réinvestissement même devise. Prototype fictif; original à archiver, empreinte à vérifier et recette navigateur différée. Aucun changement applicatif ni publication. Prochaine conception UI-AG-08 Commissions et réinvestissement Premium.
+
+
+## 19 décembre 2026 · Approbation UI-AG-08 v1.0 Premium
+Le propriétaire approuve sans réserve Commissions et réinvestissement Agent. [Référence](design/UI-AG-08.md), commit af768fa50b9cffa6c6b6e227a568eea83053c5fd. Huit interfaces conçues et approuvées sur douze, aucune implémentation Agent autorisée. Marge distincte des commissions, gains confirmés disponibles réinvestissables dans la même devise. Taux fictifs non officiels. Original HTML à archiver, empreinte à vérifier, recette navigateur différée. Aucun changement applicatif ni publication. Prochaine conception UI-AG-09 Retraits Agent Premium.
