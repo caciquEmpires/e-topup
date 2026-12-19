@@ -61,3 +61,6 @@ Le graphe seul ne permettait pas d’administrer les modules. La commande exige 
 
 ## 18 décembre 2026 · Finances · [b8ca4b3](https://github.com/caciquEmpires/e-topup/commit/b8ca4b3289c831aedb27074c58f3c63f02343a51)
 Pour prévenir un export différent du relevé examiné, le panneau compare la clôture et toutes les lignes du CSV autorisé. Aucune modification des règles financières. Chromium, 274 tests, TypeScript et PWA réussis en isolation. Livraison sur develop uniquement. Inventaire indépendant, autorité vérifiée, audit partagé et recette Firestore puis Studio restent requis. [Preuves](ADMIN_CENTER_7.md).
+
+## 18 décembre 2026 · Fournisseurs · [d97850f](https://github.com/caciquEmpires/e-topup/commit/d97850fb7772eafca01c1763df81623f07558814)
+Pour rendre les incidents consultables sans solliciter les fournisseurs à chaque lecture, le panneau réutilise les observations privées pendant au plus 60 secondes. Synchronisation explicite, droits revérifiés et conflits refusés. 276 tests, TypeScript, PWA et Chromium réussis en isolation. Livraison develop uniquement. Adaptateurs, autorité partagée et recette Studio restent requis. [Preuves](ADMIN_CENTER_7.md).

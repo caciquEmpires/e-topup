@@ -131,3 +131,6 @@ Délégations et suivi des incidents fournisseurs testés sur stockage temporair
 
 ## 18 décembre 2026 · Finances · [b8ca4b3](https://github.com/caciquEmpires/e-topup/commit/b8ca4b3289c831aedb27074c58f3c63f02343a51)
 Rapprochement et export utilisables sur serveur privé isolé. AC7-03 ouvert. Aucune activation publique ni validation Studio de cette tranche. [Détails](ADMIN_CENTER_7.md).
+
+## 18 décembre 2026 · Fournisseurs · [d97850f](https://github.com/caciquEmpires/e-topup/commit/d97850fb7772eafca01c1763df81623f07558814)
+Panneau et routeur reliés en environnement privé. AC7-04 ouvert. Aucune activation publique ni validation Studio. [Détails](ADMIN_CENTER_7.md).

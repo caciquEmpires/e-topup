@@ -471,3 +471,6 @@ Commandes du registre privé reliées au panneau Extensions et au CMS local. 32/
 
 ## 18 décembre 2026 · Finances · [b8ca4b3](https://github.com/caciquEmpires/e-topup/commit/b8ca4b3289c831aedb27074c58f3c63f02343a51)
 Panneau relié au routeur privé, export contrôlé et refus vérifiés dans Chromium. 274/274 et 32/32 ciblés. [Recette et dépendances](ADMIN_CENTER_7.md).
+
+## 18 décembre 2026 · Fournisseurs · [d97850f](https://github.com/caciquEmpires/e-topup/commit/d97850fb7772eafca01c1763df81623f07558814)
+Suivi multisource, incidents et synchronisation des observations reliés au panneau privé. 276/276 et 34/34 ciblés. [Preuves et limites](ADMIN_CENTER_7.md).

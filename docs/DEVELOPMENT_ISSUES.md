@@ -90,3 +90,6 @@ Le panneau pilote maintenant le registre privé sur serveur local. Le blocage pa
 
 ## AC7-03 · suivi du 18 décembre 2026 · [b8ca4b3](https://github.com/caciquEmpires/e-topup/commit/b8ca4b3289c831aedb27074c58f3c63f02343a51)
 Raccordement du panneau validé localement. Fournir l’inventaire indépendant et exhaustif avec clôture stable, les ouvertures et écritures ordonnées, l’autorité de session et l’audit partagé. Tester les refus sous émulateur Firestore avant montage public. Vérifier aussi les filtres de synthèse dans Studio, texte rogné sous Chromium isolé.
+
+## AC7-04 · Fournisseurs · ouvert le 18 décembre 2026 · [d97850f](https://github.com/caciquEmpires/e-topup/commit/d97850fb7772eafca01c1763df81623f07558814)
+Fournir les adaptateurs autorisés de catalogue et de flux, leurs délais et limites contractuelles. Vérifier les identifiants techniques affichables et la reprise en environnement de test fournisseur. Avant tout montage public, relier les sessions vérifiées et le stockage partagé, contrôler la concurrence entre instances et mesurer les lectures des adaptateurs. Les doubles ne valident aucun contrat externe.
