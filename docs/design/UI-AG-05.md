@@ -17,3 +17,7 @@ Prototype E-TOPUP-UI-AG-05-v1.1.html, 761730 octets, SHA-256 a4dce386aff6cdc9436
 
 ## Approbation officielle v1.1 Premium — 19 décembre 2026
 Le propriétaire approuve sans réserve UI-AG-05 v1.1 Premium. Cette version remplace la v1.0 comme référence graphique active; v1.0 conservée pour historique. La mention précédente « non approuvée » est supersédée par cette décision. Référence visuelle pour les prochaines conceptions E-TOPUP, sans refonte automatique des interfaces existantes. Règles commerciales inchangées. Original HTML à archiver; recette réelle différée. Aucune implémentation Work autorisée.
+
+
+## Approbation définitive v1.1 Premium — 19 décembre 2026
+Le propriétaire approuve officiellement v1.1 sans observation. Elle remplace v1.0 comme référence graphique et devient la référence visuelle principale E-TOPUP. Les mentions antérieures « non approuvée » décrivent uniquement l'état historique. Règles commerciales inchangées. Original HTML à archiver; recette navigateur différée. Aucune implémentation Work autorisée.
