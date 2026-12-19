@@ -226,3 +226,8 @@ Fournisseurs et Utilisateurs · Depuis Fournisseurs, ouvrir Incidents fournisseu
 Node 24 en isolation, 284/284 tests applicatifs, 42/42 contrôles ciblés, TypeScript et Vite/PWA réussis. Chromium a validé les parcours historiques et 48 configurations du panneau (320, 390, 768, 1024, 1440 et 1920 px, deux orientations, clair/sombre, FR/ES). Aucun débordement horizontal détecté. Deux sessions, tactile émulé, clavier, annulation, chargement, conflit, révocation, échec du journal, expiration en confirmation et retour à vide après synchronisation vérifiés avec Express et SQLite temporaires.
 
 Le navigateur appelle /api/admin/supply-incidents à l’ouverture, sur relecture ou commande. Aucun sondage, aucun appel fournisseur supplémentaire sur les interventions (4 appels de préparation, toujours 4 après traitement), aucune lecture Firestore ajoutée par le panneau. Cache HTTP désactivé. Aucun quota réel mesuré. Recette Google AI Studio à rejouer sur copie isolée avec le compte personnel uniquement. Vérifier l’admission des réviseurs sur l’hôte privé, l’annuaire, la persistance partagée et les adaptateurs. Aucune activation en production. Finances, Apparence, Extensions, Outils et Paramètres conservent leurs réserves de recette.
+
+
+## 19 décembre 2026 · UI-PWA-01 v1.1 · [dca355f](https://github.com/caciquEmpires/e-topup/commit/dca355f2a513e06ac8a2bf624a37352d40a899cb)
+
+La commande partagée est accessible dans la navigation de l’espace marchand, indépendamment du rôle admis par la session. Invitation sur le tableau de bord. Aucune extension des permissions. Les réserves propres aux sept modules restent ouvertes.

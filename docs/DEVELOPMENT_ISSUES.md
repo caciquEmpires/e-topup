@@ -112,3 +112,8 @@ Droit incidents.manage raccordé au service privé. Restent le parcours visuel a
 ## 19 décembre 2026 · UI-AC-01 · [d36491d](https://github.com/caciquEmpires/e-topup/commit/d36491d73e00ada553db3a431956475bab321a82)
 
 AC7-04 et AC7-06 · Panneau incidents raccordé. Le serveur refusait déjà l’investigation par un tiers, mais autorisait la reprise par un gestionnaire avant révocation. Correction contrôlée en HTTP et Chromium. Reprise refusée par défaut pour une ancienne attribution sans preuve, une délégation simplement expirée ou une révocation non vérifiable. Tester la réattribution après renouvellement avec l’annuaire cible avant clôture. Recette Google AI Studio à rejouer sur copie isolée avec le compte personnel uniquement. Vérifier l’admission des réviseurs sur l’hôte privé, l’annuaire, la persistance partagée et les adaptateurs. Aucune activation en production.
+
+
+## 19 décembre 2026 · UI-PWA-01 v1.1 · [dca355f](https://github.com/caciquEmpires/e-topup/commit/dca355f2a513e06ac8a2bf624a37352d40a899cb)
+
+Recette appareils ouverte. L’absence d’événement natif ne prouve ni installation ni incompatibilité. Le stockage bloqué limite le report à la page courante. Acceptation, refus, mode autonome, appinstalled, profil iPad, délai J+7, stockage bloqué et changements de compte testés par simulation. Vérifier sur iPhone/iPad, Android et ordinateur compatibles l’installation, le lancement, la détection et la connexion Google réelle. Recette Studio sur compte personnel en attente.

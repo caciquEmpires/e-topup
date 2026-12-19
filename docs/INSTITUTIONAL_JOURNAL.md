@@ -101,3 +101,12 @@ Le propriétaire a approuvé le raccordement et relevé « Très responsive sur 
 
 ## 19 décembre 2026 · UI-PWA-01 v1.1 et standard de design
 Après écran vide dans l'aperçu iPhone de v1.0, le propriétaire confirme l'affichage de v1.1 et demande des termes épurés, modernes et simples. Référence [UI-PWA-01](design/UI-PWA-01.md) actualisée, empreinte du fichier local vérifiée, original à archiver par Work. Standard transversal inscrit dans AGENTS.md. Affichage confirmé par le propriétaire, installation réelle et recette Studio non validées. Documentation develop uniquement; aucune modification applicative, publication, dépense ou lancement Agent.
+
+
+## 19 décembre 2026 · UI-PWA-01 v1.1 · [dca355f](https://github.com/caciquEmpires/e-topup/commit/dca355f2a513e06ac8a2bf624a37352d40a899cb)
+
+Décision du propriétaire appliquée sur develop après prise en compte de d39e5f5. [Original v1.1](design/E-TOPUP-UI-PWA-01-v1.1.html) archivé à l’identique, hors dist. Commande permanente dans la boutique, la navigation administrative et l’espace historique. Invitation facultative à l’accueil. Un composant partagé reçoit l’événement natif et attend le geste utilisateur. Sans événement, il propose un guide contextualisé sans garantir de raccourci. La détection positive masque invitation et commande. Fermeture, report et refus mémorisent une échéance locale de sept jours par navigateur, partagée entre comptes. Si le stockage est indisponible, le report ne survit pas au rechargement. Aucun profil, droit, identifiant ou appel Firebase ajouté.
+
+Node 24, 284/284 tests applicatifs dont Google Auth sur doubles, 42/42 contrôles ciblés, TypeScript et Vite/PWA réussis. Chromium isolé, 48 configurations de l’invitation boutique (320, 390, 768, 1024, 1440, 1920 px en portrait et paysage, clair/sombre, FR/ES), sans débordement horizontal détecté. Parcours historiques et 48 configurations UI-AC-01 revérifiés. Service worker installé sur boucle locale, 35 ressources contrôlées hors ligne, guide accessible et requête API hors ligne refusée.
+
+Acceptation, refus, mode autonome, appinstalled, profil iPad, délai J+7, stockage bloqué et changements de compte testés par simulation. Vérifier sur iPhone/iPad, Android et ordinateur compatibles l’installation, le lancement, la détection et la connexion Google réelle. Recette Studio sur compte personnel en attente. Aucun déploiement, programme Agent, paiement ou changement des règles actives.

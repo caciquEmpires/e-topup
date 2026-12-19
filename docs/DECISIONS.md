@@ -31,3 +31,8 @@ Autorisation de consolider et versionner firestore.a4.rules séparément sur dev
 ## 19 décembre 2026 · UI-AC-01 · [d36491d](https://github.com/caciquEmpires/e-topup/commit/d36491d73e00ada553db3a431956475bab321a82)
 
 Conserver [la référence approuvée](design/UI-AC-01.md) hors ressources publiques. Interdire la reprise d’un dossier actif par un tiers sans preuve de révocation. Ne jamais déduire un rétablissement d’une action humaine.
+
+
+## 19 décembre 2026 · UI-PWA-01 v1.1 · [dca355f](https://github.com/caciquEmpires/e-topup/commit/dca355f2a513e06ac8a2bf624a37352d40a899cb)
+
+Conserver une seule application avec id, démarrage et portée à la racine. Langue du manifeste français, guides français et espagnol. Aucun raccourci garanti, aucun stockage d’identité pour le rappel.
