@@ -148,3 +148,7 @@ Le propriétaire adopte le standard moderne, épuré, premium et cohérent perma
 
 ## 19 décembre 2026 · Approbation UI-AG-05 v1.1 Premium
 Le propriétaire approuve officiellement sans observation la v1.1, qui remplace la v1.0 comme référence graphique active. [Référence](design/UI-AG-05.md) et AGENTS.md actualisés. Cinq interfaces Agent approuvées sur douze; prochaine conception UI-AG-06. Original HTML à archiver, recette réelle différée. Aucun changement applicatif, aucune publication, aucune implémentation Work autorisée.
+
+
+## 19 décembre 2026 · Approbation UI-AG-05 v1.1 Premium
+Le propriétaire valide sans réserve la v1.1, remplaçant v1.0 et devenant la référence visuelle principale E-TOPUP. Référence docs/design/UI-AG-05.md et AGENTS.md actualisés. Cinq interfaces Agent approuvées sur douze. Original à archiver; recette navigateur différée. Aucun changement applicatif, aucune refonte ni implémentation Work autorisée.
