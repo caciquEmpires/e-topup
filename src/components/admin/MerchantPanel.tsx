@@ -1,3 +1,4 @@
+import {MerchantHistory} from './MerchantHistory';
 import {SupplyMonitor} from './SupplyMonitor';
 import {FinanceReport} from './FinanceReport';
 import {useEffect, useRef, useState} from 'react';
@@ -127,6 +128,7 @@ export function MerchantPanel({panel,user,theme,toggleTheme,verify}:{
         <a className="btn" href="#order">Scanner un reçu fournisseur</a>
         <a className="btn" href="#storefront">Index des plateformes</a>
         <a className="btn" href="#finance">Synthèse par devise</a>
+        <MerchantHistory key={user.uid} user={user}/>
       </>}
     </section>
   </div>;

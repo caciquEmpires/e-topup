@@ -65,9 +65,9 @@ try {
   await ctx.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url());
     if(url.origin!==origin) {errors.push(url.origin);return route.abort();}
-    if(url.pathname==='/api/admin/supply'||url.pathname==='/api/admin/extensions'||url.pathname.startsWith('/api/admin/finance/')){
-      assert.equal(url.search,"");
-      const response=await fetch(registry.origin+url.pathname,{method:req.method(),
+    if(url.pathname==='/api/admin/history'||url.pathname==='/api/admin/supply'||url.pathname==='/api/admin/extensions'||url.pathname.startsWith('/api/admin/finance/')){
+      if(url.pathname!=="/api/admin/history")assert.equal(url.search,"");
+      const response=await fetch(registry.origin+url.pathname+url.search,{method:req.method(),
         headers:{authorization:req.headers().authorization,'content-type':'application/json'},body:req.postData()});
       if(url.pathname.startsWith("/api/admin/finance/"))assert.match(response.headers.get("cache-control"),/no-store/);
       return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
@@ -243,6 +243,38 @@ try {
   }
   await btn('Confirmer').click();
   await registryPanel.getByText(/révision 2/).waitFor();
+  const journalStore=registry.open();
+  try{for(let i=2;i<8;i++)journalStore.change(registry.scope,i,'storefront',i%2===1);}
+  finally{journalStore.close();}
+  await select('tools');
+  await btn('Lire le journal').click();
+  await btn('Événements précédents').waitFor();
+  assert.equal(await registryPanel.locator('time').count(),10);
+  for(const theme of ['dark','light']){
+    if(await page.locator('.admin-center').getAttribute('data-theme')!==theme)await btn('Basculer le thème').click();
+    for(const width of [1440,768,390,320]){
+      await page.setViewportSize({width,height:1000});
+      await btn('Événements précédents').waitFor();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      if(process.env.ETOPUP_CAPTURE_DIR)
+        await page.screenshot({path:resolve(process.env.ETOPUP_CAPTURE_DIR,'history-'+theme+'-'+width+'.png'),fullPage:true});
+    }
+  }
+  await btn('Événements précédents').click();
+  await registryPanel.locator('time').first().waitFor({state:'attached'});
+  await registryPanel.locator('summary').click();
+  await registryPanel.getByRole('radio',{name:'Synchronisation des flux'}).click();
+  await btn('Lire le journal').click();
+  await registryPanel.locator('p').filter({hasText:'Synchronisation des flux'}).waitFor();
+  assert.equal(await registryPanel.locator('time').count(),1);
+  registry.policy.grants=registry.policy.grants.filter(g=>g.action!=='audit.read');
+  await btn('Lire le journal').click();
+  await page.getByText('Accès au journal refusé.').waitFor();
+  assert.equal(await registryPanel.locator('time').count(),0);
+  console.log('PASS audit history, pagination, filter, denial and 8 layouts');
+  await select('extensions');
+  await btn('Lire le registre').click();
+  await registryPanel.getByText(/révision 8/).waitFor();
   registry.policy.revoked=true;
   await btn('Lire le registre').click();
   await registryPanel.getByText('Accès au registre refusé.').waitFor();

@@ -1,3 +1,5 @@
+import {eventKind,type EventKind,type AuditPage} from './merchantEvents.ts';
+import {encodePageCursor,decodePageCursor} from '../pageCursor.ts';
 import {merchantFinance,type FinanceSource} from './merchantFinance.ts';
 import {merchantContent,type MediaLibrary} from './merchantContent.ts';
 import {merchantSupply,type SupplySource} from './merchantSupply.ts';
@@ -31,6 +33,7 @@ export function openMerchantStore(filename:string, authority: Authority) {
     CREATE TABLE IF NOT EXISTS registry(scope TEXT PRIMARY KEY, revision INTEGER NOT NULL, active TEXT NOT NULL) STRICT;
     CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY, scope TEXT NOT NULL,
       at INTEGER NOT NULL, operatorHash TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL) STRICT;
+    CREATE INDEX IF NOT EXISTS events_by_action ON events(scope,action,seq);
     CREATE INDEX IF NOT EXISTS events_by_scope ON events(scope,seq);`);
   function transaction<T>(fn:()=>T):T {
     db.exec('BEGIN IMMEDIATE');
@@ -101,6 +104,35 @@ export function openMerchantStore(filename:string, authority: Authority) {
         record(scope,actor,csv?'finance.export':'wallets.reconcile',JSON.stringify({count:statements.length}));
         return report;
       });
+    },
+    eventPage(scope:Scope,secret:Buffer,action?:EventKind,cursor?:string):AuditPage|null{
+      const {actor,policy,delegatedRole}=current();
+      const now=Date.now();
+      authorize(policy,actor,'audit.read',scope,now);
+      if(action!==undefined&&!eventKind(action))return null;
+      const partition=key(scope);
+      const context=JSON.stringify(['events',partition,actor.uid,actor.version,delegatedRole,action]);
+      let before=Number.MAX_SAFE_INTEGER;
+      if(cursor!==undefined){
+        const decoded=decodePageCursor(cursor,context,secret);
+        if(!decoded)return null;
+        const [position,issued]=decoded.split('.').map(Number);
+        if(!Number.isSafeInteger(position)||position<1||!Number.isSafeInteger(issued)||
+          issued>now||now-issued>=300000)return null;
+        before=position;
+      }
+      // One lookahead row avoids a count query. No details or actor hashes leave SQLite.
+      const rows=action?
+        db.prepare('SELECT seq,at,action FROM events WHERE scope=? AND action=? AND seq<? ORDER BY seq DESC LIMIT 11')
+          .all(partition,action,before):
+        db.prepare('SELECT seq,at,action FROM events WHERE scope=? AND seq<? ORDER BY seq DESC LIMIT 11')
+          .all(partition,before);
+      const events=rows.slice(0,10).map((r):AuditPage['events'][number]=>{
+        const at=Number(r.at);
+        if(!Number.isSafeInteger(at)||at<=0||at>8640000000000000)throw Error('Date invalide');
+        return {at,action:eventKind(r.action)?r.action:'other'};
+      });
+      return {events,next:rows.length>10?encodePageCursor(rows[9].seq+'.'+now,context,secret):null};
     },
     history(scope:Scope,before=Number.MAX_SAFE_INTEGER){
       const {actor,policy}=current();
