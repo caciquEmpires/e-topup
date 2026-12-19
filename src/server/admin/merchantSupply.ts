@@ -1,11 +1,12 @@
 import {createHash} from 'node:crypto';
 import type {DatabaseSync} from 'node:sqlite';
-import {authorize,type Scope,type Operator} from './access.ts';
+import {Forbidden,authorize,type Scope,type Operator} from './access.ts';
 import type {Principal} from './merchantStore.ts';
 import {supplyPreview} from '../catalog/supplyPreview.ts';
 import {supplierAlerts} from '../catalog/supplierAlerts.ts';
 
 // Scope-filtered server source only. The adapter owns timeouts and provider credentials.
+export class SupplyConflict extends Error {}
 export type SupplySource={
   draft:(scope:Scope)=>Parameters<typeof supplyPreview>[0];
   feed:(scope:Scope)=>Parameters<typeof supplyPreview>[2];
@@ -22,28 +23,36 @@ export function merchantSupply(db:DatabaseSync,source:SupplySource|undefined,cur
   function check(scope:Scope,sync:boolean){
     const {actor,policy}=current();
     authorize(policy,actor,'suppliers.monitor',scope,Date.now());
-    if(!source||(sync&&source.canSync(actor,scope)!==true))throw Error('Source ou autorisation indisponible');
+    if(!source)throw Error('Source indisponible');
+    if(sync&&source.canSync(actor,scope)!==true)throw new Forbidden();
     return {uid:actor.uid,version:actor.version};
   }
   function read(scope:Scope):Observation|undefined{
     const row=db.prepare('SELECT observation FROM supply WHERE scope=?').get(key(scope));
     return row?JSON.parse(String(row.observation)):undefined;
   }
-  return {
-    monitorSupply(scope:Scope){
-      check(scope,false);
+  function context(scope:Scope,actor:Operator,signature:string){
+    return fingerprint([key(scope),actor.uid,actor.version,signature]);
+  }
+  function monitorSupply(scope:Scope){
+      const actor=check(scope,false);
+      const signature=fingerprint(source!.draft(scope));
+      const meta={context:context(scope,actor,signature),canSync:source!.canSync(actor,scope)===true};
       const row=read(scope);
       const age=Date.now()-(row?.observedAt??0);
-      if(!row||age<0||age>=60000||row.fingerprint!==fingerprint(source!.draft(scope)))
-        return {stale:true,generation:row?.generation??0};
-      return {stale:false,generation:row.generation,observedAt:row.observedAt,health:row.health,incidents:row.incidents};
-    },
-    async syncSupply(scope:Scope,expected:number){
+      if(!row||age<0||age>=60000||row.fingerprint!==signature)
+        return {...meta,stale:true as const,incidents:undefined,generation:row?.generation??0};
+      return {...meta,stale:false as const,generation:row.generation,observedAt:row.observedAt,health:row.health,incidents:row.incidents};
+  }
+  return {
+    monitorSupply,
+    async syncSupply(scope:Scope,expected:number,expectedContext?:string){
       const s=Object.freeze({...scope});
       const actor=check(s,true);
       if(!Number.isSafeInteger(expected)||expected<0||!Number.isSafeInteger(expected+1)||
-        (read(s)?.generation??0)!==expected)throw Error('Conflit de génération');
+        (read(s)?.generation??0)!==expected)throw new SupplyConflict();
       const draft=structuredClone(source!.draft(s)), signature=fingerprint(draft);
+      if(expectedContext!==undefined&&context(s,actor,signature)!==expectedContext)throw new SupplyConflict();
       const observedAt=Date.now();
       const feed=source!.feed(s);
       const verify=()=>{
@@ -57,7 +66,7 @@ export function merchantSupply(db:DatabaseSync,source:SupplySource|undefined,cur
         verify();
         const old=read(s);
         if((old?.generation??0)!==expected||signature!==fingerprint(source!.draft(s)))
-          throw Error('Conflit de synchronisation');
+          throw new SupplyConflict();
         const generation=expected+1;
         const incidents=supplierAlerts(health,old?.fingerprint===signature?old.incidents.alerts:[],generation);
         const row:Observation={generation,observedAt,health,incidents,fingerprint:signature};

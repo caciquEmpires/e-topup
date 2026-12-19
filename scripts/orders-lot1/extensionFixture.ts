@@ -1,3 +1,4 @@
+import type {SupplySource} from '../../src/server/admin/merchantSupply.ts';
 import type {Statement} from '../../src/server/admin/walletReport.ts';
 import type {FinanceSnapshot} from '../../src/server/admin/merchantFinance.ts';
 import express from 'express';
@@ -26,8 +27,19 @@ export async function extensionFixture(){
   const snapshot:FinanceSnapshot={scope,asOf:Date.now(),complete:true,
     inventory:['one','two'].map(id=>({walletId:id+'_USD',opening:0.1,previousTxId:'opening-'+id,entryIds:['tx-'+id]})),
     statements:[statement('one',0.31),statement('two',0.29)]};
+  const draft:ReturnType<SupplySource['draft']>={revision:1,brands:[],categories:[],markets:[],
+    products:[{id:'x',brandId:'b',categoryId:'c',name:'x',variants:[{sku:'item',name:'item',offers:[]}]}],
+    suppliers:['a','b'].map(id=>({id,name:id})),
+    supplierLinks:['a','b'].map(supplierId=>({supplierId,sku:'item',reference:'private-ref'}))};
+  const provider={offline:true,allowed:true,calls:0,draft};
+  policy.grants.push({action:'suppliers.monitor',scope,effect:'allow'});
+  const supply:SupplySource={draft:()=>draft,canSync:()=>provider.allowed,feed:()=>async id=>{
+    provider.calls++;
+    if(provider.offline&&id==='b')throw Error('private failure');
+    return {next:null,changes:[{reference:'private-ref',available:true}]};
+  }};
   const open=()=>openMerchantStore(file,{
-    media:()=>assets,
+    supply,media:()=>assets,
     finance:async()=>{stats.reads++;return snapshot;},
     current:()=>({secondFactor:true,authTime,actor:{uid:policy.uid,version:policy.version},policy}),
     snapshot:()=>{throw Error('source disabled');}
@@ -38,6 +50,6 @@ export async function extensionFixture(){
   await once(server,'listening');
   const address=server.address();
   if(!address||typeof address==='string')throw Error('loopback unavailable');
-  return {stats,origin:'http://127.0.0.1:'+address.port,policy,scope,open,snapshot,
+  return {provider,stats,origin:'http://127.0.0.1:'+address.port,policy,scope,open,snapshot,
     close:()=>{server.close();rmSync(dir,{recursive:true,force:true});}};
 }

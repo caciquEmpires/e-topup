@@ -65,7 +65,7 @@ try {
   await ctx.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url());
     if(url.origin!==origin) {errors.push(url.origin);return route.abort();}
-    if(url.pathname==='/api/admin/extensions'||url.pathname.startsWith('/api/admin/finance/')){
+    if(url.pathname==='/api/admin/supply'||url.pathname==='/api/admin/extensions'||url.pathname.startsWith('/api/admin/finance/')){
       assert.equal(url.search,"");
       const response=await fetch(registry.origin+url.pathname,{method:req.method(),
         headers:{authorization:req.headers().authorization,'content-type':'application/json'},body:req.postData()});
@@ -192,6 +192,32 @@ try {
   assert.equal(downloads,1);
   assert.equal(registry.stats.reads,5);
   console.log('PASS finance, offsetting differences, CSV, changed snapshot, revocation, incomplete inventory, 8 layouts');
+  await select('suppliers');
+  assert.equal(registry.provider.calls,0);
+  await btn('Lire le suivi').click();
+  await btn('Synchroniser les flux').click();
+  await page.getByText(/Flux indisponible/).waitFor();
+  await page.getByText(/Flux complet/).waitFor();
+  assert.equal(registry.provider.calls,2);
+  await btn('Lire le suivi').click();
+  await page.getByText(/Échecs consécutifs/).waitFor();
+  assert.equal(registry.provider.calls,2);
+  for(const theme of ['dark','light']){
+    if(await page.locator('.admin-center').getAttribute('data-theme')!==theme)await btn('Basculer le thème').click();
+    for(const width of [1440,768,390,320]){
+      await page.setViewportSize({width,height:1000});
+      await btn('Lire le suivi').waitFor();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      if(process.env.ETOPUP_CAPTURE_DIR)
+        await page.screenshot({path:resolve(process.env.ETOPUP_CAPTURE_DIR,'suppliers-'+theme+'-'+width+'.png'),fullPage:true});
+    }
+  }
+  assert.equal(registry.provider.calls,2);
+  registry.policy.grants=registry.policy.grants.filter(g=>g.action!=='suppliers.monitor');
+  await btn('Lire le suivi').click();
+  await page.getByText('Accès au suivi refusé.').waitFor();
+  assert.equal(await page.getByText(/Flux indisponible/).count(),0);
+  console.log('PASS suppliers, incidents, reuse, revoked permission, 8 layouts');
   await select('extensions');
   const registryPanel=page.locator('.merchant-controls');
   await btn('Lire le registre').click();

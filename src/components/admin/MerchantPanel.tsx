@@ -1,3 +1,4 @@
+import {SupplyMonitor} from './SupplyMonitor';
 import {FinanceReport} from './FinanceReport';
 import {useEffect, useRef, useState} from 'react';
 import type {User} from 'firebase/auth';
@@ -106,6 +107,7 @@ export function MerchantPanel({panel,user,theme,toggleTheme,verify}:{
         <h2>HEXZ</h2><p>Lecture à la demande de la connexion et des soldes. Aucune commande envoyée.</p>
         <Probe kind="hexz" user={user}/><a className="btn" href="#catalog">Catalogue et synchronisation HEXZ</a>
         <a className="btn" href="#order">Saisie et lecture de reçus</a>
+        <SupplyMonitor key={user.uid} user={user}/>
       </>}
       {panel==='appearance'&&<>
         <h2>Thème de cet appareil</h2><p>Ce choix concerne uniquement l’administration.</p>
