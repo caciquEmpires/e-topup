@@ -309,3 +309,14 @@ Sur 20 connexions SQLite au même fichier temporaire et deux sources fictives, 4
 Cinq tests ajoutés. En isolation, 23/23 contrôles fournisseurs, incidents et stockage sous Node 22, 307/307 applicatifs et 65/65 ciblés sous Node 24. TypeScript, Vite/PWA et Chromium réussis, dont 48 configurations UI-AC-01 et 35 ressources hors ligne.
 
 AC7-04 reste ouvert. La réservation suppose une base SQLite commune et une horloge cohérente. Une requête déjà partie peut survivre à l’expiration. Configurer les délais, les limites contractuelles et les adaptateurs autorisés, puis tester la reprise en environnement fournisseur isolé. Vérifier la persistance sur l’hôte privé avant raccordement. Recette AI Studio sur compte personnel en attente, navigateur connecté indisponible.
+
+
+## 19 décembre 2026 · Utilisateurs · [946ecdd](https://github.com/caciquEmpires/e-topup/commit/946ecdddba541b266bc64b6ce1b57ddeac2a6e10)
+
+Le troisième argument optionnel de merchantRouter accepte RoleOptions avec un identifiant de registre et une clé dédiée de 32 octets injectée par l’hôte privé, distincte de celle du journal. Partager cette configuration uniquement entre instances utilisant le même annuaire et le même registre de délégations. Par défaut chaque instance reste indépendante. Le passage entre instances préserve la durée initiale et le délai de confirmation de deux minutes. Un changement de registre, de clé ou de date d’authentification impose de recommencer la revue. Les anciennes confirmations doivent être renouvelées. Aucun droit ajouté.
+
+Trois échecs reproduits avant correction sur 86b4f9e. Quatre tests ajoutés. Avec Express local, annuaire fictif et SQLite temporaire, deux confirmations concurrentes produisent une réussite et un conflit. La révocation sur une autre instance interrompt le prochain accès de la session déléguée déjà ouverte. Node 22, 28/28 contrôles. Node 24, 311/311 applicatifs et 69/69 ciblés. TypeScript, Vite/PWA et Chromium réussis, dont huit configurations du panneau Utilisateurs et 35 ressources hors ligne.
+
+Aucun accès Firestore ajouté par la confirmation. Sur double, le cache des métriques regroupe 20 demandes simultanées en une lecture. Aucun quota réel mesuré.
+
+AC7-06 reste ouvert. Sur hôte privé, vérifier l’annuaire, les sessions et la preuve MFA serveur, l’horodatage authTime stable et les horloges synchronisées, puis rejouer les révocations avec un stockage commun durable. La liaison à authTime ne distingue pas deux authentifications ayant le même horodatage. Recette AI Studio personnelle en attente, navigateur connecté indisponible.
