@@ -132,11 +132,11 @@ test('Source · lecture ciblée, absence de texte libre et refus des sources pé
     const paths:string[]=[];
     const data=await readInventory(f.scope,f.snapshot,async(collection,id)=>{
       paths.push(collection+'/'+id);
-      const s=f.snapshot.statements.find(x=>x.wallet.id===id||x.wallet.lastTxId===id)!;
-      return {...(collection==='clientWallets'?s.wallet:s.entries[0]),descriptionFr:'sensitive',reference:'private'};
+      const s=f.snapshot.statements.find(x=>x.wallet.id===id)!;
+      return {...(collection==='clientWallets'?s.wallet:ledgerRow(id)),descriptionFr:'sensitive',reference:'private'};
     });
-    assert.equal(paths.length,4);
-    assert.equal(new Set(paths).size,4);
+    assert.equal(paths.length,6);
+    assert.equal(new Set(paths).size,6);
     assert.doesNotMatch(JSON.stringify(data),/sensitive|private/);
     await assert.rejects(readInventory(f.scope,f.snapshot,async()=>undefined),IncompleteReport);
     await assert.rejects(readInventory(f.scope,f.snapshot,async()=>({...f.snapshot.statements[0].wallet,lastTxId:'new'})),IncompleteReport);
@@ -154,5 +154,81 @@ test('Source · aucun accès avant refus de périmètre, chemin, répétition ou
       await assert.rejects(readInventory(f.scope,f.snapshot,read),IncompleteReport);
     }
     assert.equal(reads,0);
+  }finally{f.clean();}
+});
+
+function ledgerRow(id:string){
+  const opening=id.startsWith('opening-');
+  return {ownerUid:id.split('-')[1],currency:'USD',type:'DEPOSIT',direction:'CREDIT',
+    amount:opening?0.1:0.2,balanceBefore:opening?0:0.1,balanceAfter:opening?0.1:0.3,
+    createdAt:{seconds:opening?1:2,nanoseconds:0}};
+}
+
+test('Source · ouverture justifiée, ordre et date limite vérifiés au sein du lot',async()=>{
+  const f=fixture();
+  try{
+    f.snapshot.asOf=2000;
+    f.snapshot.inventory=f.snapshot.inventory.slice(0,1);
+    for(const patch of [undefined,{ownerUid:'other'},{currency:'DOP'},{amount:0.11},
+      {balanceAfter:0.12},{type:'PURCHASE'},{createdAt:null},{createdAt:{seconds:2,nanoseconds:1}}]){
+      await assert.rejects(readInventory(f.scope,f.snapshot,async(c,id)=>
+        c==='clientWallets'?{...f.snapshot.statements[0].wallet}:
+          id==='opening-one'?(patch&&{...ledgerRow(id),...patch}):ledgerRow(id)),IncompleteReport);
+    }
+    for(const createdAt of [{seconds:0,nanoseconds:0},{seconds:2,nanoseconds:1},undefined]){
+      await assert.rejects(readInventory(f.scope,f.snapshot,async(c,id)=>
+        c==='clientWallets'?{...f.snapshot.statements[0].wallet}:
+          id==='tx-one'?{...ledgerRow(id),createdAt}:ledgerRow(id)),IncompleteReport);
+    }
+  }finally{f.clean();}
+});
+
+test('Source · origines, collisions et plafond incluant les justificatifs avant lecture',async()=>{
+  const f=fixture();
+  try{
+    let reads=0;
+    const read=async()=>{reads++;return undefined;};
+    for(const previousTxId of ['','../bad','opening-two','tx-two']){
+      f.snapshot.inventory[0].previousTxId=previousTxId;
+      await assert.rejects(readInventory(f.scope,f.snapshot,read),IncompleteReport);
+    }
+    f.snapshot.inventory=[{walletId:'one_USD',opening:0.1,previousTxId:'opening-one',
+      entryIds:Array.from({length:59},(_,i)=>'tx-'+i)}];
+    await assert.rejects(readInventory(f.scope,f.snapshot,read),IncompleteReport);
+    assert.equal(reads,0);
+    for(const previousTxId of ['','opening-one']){
+      const opening=previousTxId?0.1:0;
+      f.snapshot.inventory=[{walletId:'one_USD',opening,previousTxId,entryIds:[]}];
+      const result=await readInventory(f.scope,f.snapshot,async(c,id)=>{
+        reads++;
+        return c==='clientWallets'?{ownerUid:'one',currency:'USD',balance:opening,lastTxId:previousTxId}:ledgerRow(id);
+      });
+      assert.equal(result.statements[0].entries.length,0);
+    }
+    assert.equal(reads,3);
+  }finally{f.clean();}
+});
+
+test('Source · 60 documents acceptés sans inclure le justificatif dans les flux',async()=>{
+  const f=fixture();
+  try{
+    const entryIds=Array.from({length:58},(_,i)=>'movement-'+i);
+    f.snapshot.inventory=[{walletId:'one_USD',opening:0.1,previousTxId:'opening-one',entryIds}];
+    let reads=0;
+    const snapshot=await readInventory(f.scope,f.snapshot,async(c,id)=>{
+      reads++;
+      if(c==='clientWallets')return {ownerUid:'one',currency:'USD',balance:58.1,lastTxId:entryIds.at(-1)};
+      if(id==='opening-one')return ledgerRow(id);
+      const i=entryIds.indexOf(id);
+      return {...ledgerRow('tx-one'),amount:1,balanceBefore:i+0.1,balanceAfter:i+1.1};
+    });
+    assert.equal(reads,60);
+    Object.assign(f.snapshot,snapshot);
+    const store=f.open();
+    try{
+      const report=await store.financeReport(f.scope,'json');
+      assert.equal(report.totals?.credits,'58.00');
+      assert.equal(report.totals?.status,'matched');
+    }finally{store.close();}
   }finally{f.clean();}
 });

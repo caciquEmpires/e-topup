@@ -2,7 +2,7 @@ import {doc,runTransaction,type Firestore} from 'firebase/firestore';
 import type {Auth} from 'firebase/auth';
 import {Forbidden,type Scope,type Operator} from './access.ts';
 import {IncompleteReport,type FinanceSnapshot,type FinanceSource} from './merchantFinance.ts';
-import type {Statement} from './walletReport.ts';
+import {reconcile,type Statement} from './walletReport.ts';
 
 type Inventory=Pick<FinanceSnapshot,'scope'|'inventory'|'complete'|'asOf'>;
 type Read=(collection:'clientWallets'|'clientLedger',id:string)=>Promise<Record<string,unknown>|undefined>;
@@ -22,6 +22,13 @@ export async function readInventory(scope:Scope,manifest:Inventory,read:Read):Pr
     if(!valid(item.walletId)||!item.walletId.endsWith('_'+scope.currency)||wallets.has(item.walletId)||
        !Array.isArray(item.entryIds)||item.entryIds.length>59||typeof item.previousTxId!=='string'||
        !Number.isFinite(item.opening)||item.opening<0)return fail();
+    // Reserve the preceding ledger document in the same global read budget.
+    if(item.previousTxId===''){
+      if(item.opening!==0)return fail();
+    }else{
+      if(!valid(item.previousTxId)||entries.has(item.previousTxId))return fail();
+      entries.add(item.previousTxId);
+    }
     wallets.add(item.walletId);
     for(const id of item.entryIds){
       if(!valid(id)||id===item.previousTxId||entries.has(id))return fail();
@@ -36,17 +43,34 @@ export async function readInventory(scope:Scope,manifest:Inventory,read:Read):Pr
        row.currency!==scope.currency||typeof row.balance!=='number'||
        typeof row.lastTxId!=='string'||row.lastTxId!==(item.entryIds.at(-1)??item.previousTxId))return fail();
     const ledger:Statement['entries'][number][]=[];
-    for(const id of item.entryIds){
+    let lastTime=0n;
+    async function entry(id:string,ownerUid:string){
       const e=await read('clientLedger',id);
-      if(!e||e.ownerUid!==row.ownerUid||e.currency!==scope.currency||
+      if(!e||e.ownerUid!==ownerUid||e.currency!==scope.currency||
         (e.direction!=='CREDIT'&&e.direction!=='DEBIT')||typeof e.amount!=='number'||
         typeof e.balanceBefore!=='number'||typeof e.balanceAfter!=='number'||
         typeof e.type!=='string')return fail();
-      // reconcile checks the transaction type against its direction.
-      ledger.push({id,ownerUid:row.ownerUid,currency:scope.currency,direction:e.direction,
+      const stamp=e.createdAt as {seconds:number;nanoseconds:number}|undefined;
+      if(!stamp||!Number.isSafeInteger(stamp.seconds)||!Number.isInteger(stamp.nanoseconds)||
+         stamp.nanoseconds<0||stamp.nanoseconds>=1e9)return fail();
+      const time=BigInt(stamp.seconds)*1000000000n+BigInt(stamp.nanoseconds);
+      if(time<lastTime||time>BigInt(asOf)*1000000n)return fail();
+      lastTime=time;
+      return {id,ownerUid,currency:scope.currency,direction:e.direction as 'CREDIT'|'DEBIT',
         amount:e.amount,balanceBefore:e.balanceBefore,balanceAfter:e.balanceAfter,
-        type:e.type as Statement['entries'][number]['type']});
+        type:e.type as Statement['entries'][number]['type']};
     }
+    if(item.previousTxId){
+      const proof=await entry(item.previousTxId,row.ownerUid);
+      // Check the prior movement independently, never count it in period totals.
+      try{
+        const result=reconcile({scope,opening:proof.balanceBefore,previousTxId:'',complete:true,
+          wallet:{id:item.walletId,ownerUid:row.ownerUid,currency:scope.currency,
+            balance:item.opening,lastTxId:proof.id},entries:[proof]});
+        if(result.status!=='matched')return fail();
+      }catch{return fail();}
+    }
+    for(const id of item.entryIds)ledger.push(await entry(id,row.ownerUid));
     statements.push({scope,opening:item.opening,previousTxId:item.previousTxId,complete:true,
       wallet:{id:item.walletId,ownerUid:row.ownerUid,currency:scope.currency,balance:row.balance,lastTxId:row.lastTxId},
       entries:ledger});
