@@ -143,3 +143,6 @@ Gestion des trois rôles temporaires intégrée sur serveur privé isolé. AC7-0
 
 ## 19 décembre 2026 · Apparence · [f3696b6](https://github.com/caciquEmpires/e-topup/commit/f3696b697544b2ebc3d2df5035736a6dac55bf64)
 Édition et sauvegarde du brouillon en environnement privé. AC7-07 ouvert. Aucune publication ni validation Studio. [Détails](ADMIN_CENTER_7.md).
+
+## 19 décembre 2026 · Agent Program 1.0
+[Cahier des charges](AGENT_PROGRAM.md) validé par le propriétaire et institutionnalisé sur develop (ad3741ef). Conception commerciale consolidée; développement et recette spécifiques non attestés. AGENT-01 ouvert. Aucun changement main/production, aucune interruption de la finalisation Admin Center.
