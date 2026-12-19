@@ -132,3 +132,8 @@ AC7-04 / AC7-06 · L’expiration fermait l’accès et empêchait aussi de conf
 ## 19 décembre 2026 · Outils · Journal multi-instance · [e7d480c](https://github.com/caciquEmpires/e-topup/commit/e7d480cf8d9e3686dee802eec8268de5ebdcd713)
 
 AC7-05 · Le changement d’instance interrompait les pages du journal. La reprise est vérifiée sur deux serveurs locaux avec échéance fixe et refus de ligne manquante. AC7-05 reste ouvert. L’hôte privé doit fournir une identité vérifiée, une source commune cohérente et la configuration dédiée. Définir la rétention, tester la rotation sur l’hébergement cible et valider la récupération sur copie isolée. Le contrôle de continuité porte sur la prochaine ligne visible, sans garantie d’exhaustivité de tout l’historique. Aucune purge effectuée hors tests.
+
+
+## 19 décembre 2026 · Contrôle de restauration CMS · [86a21f2](https://github.com/caciquEmpires/e-topup/commit/86a21f2e61bb29a75937ddc0a735eebdf1c301da)
+
+AC7-05 / AC7-07 · Contrôle de récupération sans persistance du contenu vérifié. Une modification de droits ou du second facteur pendant l’opération bloque désormais la restitution de l’archive ou la validation de la reprise. AC7-05 et AC7-07 restent ouverts. La commande est réservée au serveur privé. Aucun bouton de restauration ni route publique. L’hôte doit garantir un fichier de secours distinct, la conservation sécurisée des archives et des clés, leur rotation et la disponibilité réelle des médias. Rejouer sur copie isolée du commit dans AI Studio avec le compte personnel. Navigateur connecté indisponible à ce contrôle.
