@@ -85,3 +85,7 @@ Décision du propriétaire : Zah (ChatGPT) conçoit les plans UI/UX et maquettes
 
 ## 19 décembre 2026 · Réviseur et incidents · [5022074](https://github.com/caciquEmpires/e-topup/commit/5022074887997e4cb719509734b5c74fb04bf24c)
 Pour rendre le rôle réviseur utilisable sans exposer le catalogue, le service limite ses actions aux incidents observés. Réutilisation des transitions, du contrôle des droits et du journal. La synchronisation seule constate un rétablissement. 284 tests, TypeScript, PWA et régression Chromium réussis en isolation. Développement sur develop uniquement. Référence visuelle, sessions de confiance, stockage partagé et adaptateurs à poursuivre. [Preuves](ADMIN_CENTER_7.md).
+
+
+## 19 décembre 2026 · Validation graphique UI-AC-01
+Le propriétaire approuve les six critères de la maquette incidents fournisseurs, observation « Très responsive sur mobile ou tablette ». [Référence et contrat d'intégration](design/UI-AC-01.md), commit aa3caaecc1a500975f9dcd085cd32d61b0fe5c18. HTML original à joindre à Work puis archiver sous docs/design, empreinte consignée. Autorisation de raccordement visuel sur develop uniquement, sans publication. Recette technique et Studio encore requises. Aucun code applicatif modifié.
