@@ -209,7 +209,7 @@ test('C5 · observations multisources durables, course, rétablissement et refus
     const changed=a.syncSupply(scope,3);draft.revision++;
     await assert.rejects(changed);assert.equal(a.monitorSupply(scope).stale,true);
     const revoked=a.syncSupply(scope,3);allowed=false;await assert.rejects(revoked);
-    assert.equal(a.history(scope).length,3);
+    assert.deepEqual(a.history(scope).map(e=>e.action),['supply.sync','incident.recovered','supply.sync','supply.sync']);
     assert.doesNotMatch(JSON.stringify(a.history(scope)),/private/);
   }finally{a.close();f.clean();}
 });

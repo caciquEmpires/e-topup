@@ -1,3 +1,4 @@
+import {merchantIncidentRouter} from './merchantIncidentRouter.ts';
 import {merchantRoleRouter} from './merchantRoleRouter.ts';
 import {merchantHistoryRouter} from './merchantHistoryRouter.ts';
 import {merchantSupplyRouter} from './merchantSupplyRouter.ts';
@@ -14,6 +15,7 @@ export function merchantRouter(verify:Parameters<typeof merchantExtensionsRouter
   router.use('/studio',merchantContentRouter(verify));
   router.use('/finance',merchantFinanceRouter(verify));
   router.use('/supply',merchantSupplyRouter(verify));
+  router.use('/supply-incidents',merchantIncidentRouter(verify));
   router.use('/history',merchantHistoryRouter(verify));
   router.use('/roles',merchantRoleRouter(verify));
   return router;

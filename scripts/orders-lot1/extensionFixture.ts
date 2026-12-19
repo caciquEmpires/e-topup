@@ -52,12 +52,17 @@ export async function extensionFixture(){
     directory,finance:async()=>snapshot,snapshot:()=>{throw Error('disabled');},
     current:()=>({actor:{uid:member.policy.uid,version},policy:undefined,delegatedRole:'analyst'})
   });
+  const reviewer=()=>openMerchantStore(file,{
+    directory,supply,snapshot:()=>{throw Error('disabled');},
+    current:()=>({actor:{uid:member.policy.uid,version:1},policy:undefined,delegatedRole:'reviewer'})
+  });
   const app=express();
-  app.use('/api/admin',merchantRouter(async token=>token===policy.uid?{scope,store:open()}:undefined));
+  app.use('/api/admin',merchantRouter(async token=>token===policy.uid?{scope,store:open()}:
+    token===member.policy.uid?{scope,store:reviewer()}:undefined));
   const server=app.listen(0,'127.0.0.1');
   await once(server,'listening');
   const address=server.address();
   if(!address||typeof address==='string')throw Error('loopback unavailable');
-  return {member,manager,asAnalyst,provider,stats,origin:'http://127.0.0.1:'+address.port,policy,scope,open,snapshot,
+  return {file,member,manager,asAnalyst,provider,stats,origin:'http://127.0.0.1:'+address.port,policy,scope,open,snapshot,
     close:()=>{server.close();rmSync(dir,{recursive:true,force:true});}};
 }
