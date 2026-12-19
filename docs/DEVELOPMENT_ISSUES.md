@@ -167,3 +167,8 @@ AC7-02 reste ouvert. Rejouer sous émulateur avec deux sessions et les règles c
 ## 19 décembre 2026 · Outils et restauration CMS · [92c143d](https://github.com/caciquEmpires/e-topup/commit/92c143d90cfee1c3b1e3f6707bdd64a6d7c11a72)
 
 AC7-05 et AC7-07 restent ouverts. Valider sur hôte privé la séparation physique des copies, les clés, la médiathèque, la preuve MFA serveur et la rétention du journal. La relecture vérifie la ligne au moment de son insertion. Elle ne détecte pas les altérations ultérieures du journal. Recette personnelle AI Studio en attente, navigateur connecté indisponible. Rejouer la récupération sur copie vide avec boutique désactivée puis réactivée en environnement isolé.
+
+
+## 19 décembre 2026 · Extensions et Fournisseurs · [497746e](https://github.com/caciquEmpires/e-topup/commit/497746e05acf41f7bfd945762cc2b56f3ae03b6d)
+
+AC7-01 et AC7-04 restent ouverts. Vérifier les sessions et la persistance commune sur hôte privé, les délais des adaptateurs et la reprise sur flux fournisseur autorisé en environnement isolé. Un appel déjà parti peut se terminer. La synchronisation historique HEXZ et la boutique publique restent inchangées. Recette AI Studio personnelle en attente, navigateur connecté indisponible. Rejouer la désactivation puis la réactivation entre deux pages depuis deux instances de test.

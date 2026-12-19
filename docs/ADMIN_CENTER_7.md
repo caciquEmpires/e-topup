@@ -364,3 +364,20 @@ Une relecture SQLite locale par trace et aucune lecture Firestore supplémentair
 Trois échecs reproduits sur 5762bd4. Cinq tests ajoutés avec SQLite temporaire et identités fictives. Sous Node 22, 48/48 contrôles. Sous Node 24, 319/319 tests applicatifs et 77/77 ciblés. TypeScript, Vite/PWA et Chromium Admin et PWA réussis, dont les sept destinations et 35 ressources hors ligne.
 
 AC7-05 et AC7-07 restent ouverts. Valider sur hôte privé la séparation physique des copies, les clés, la médiathèque, la preuve MFA serveur et la rétention du journal. La relecture vérifie la ligne au moment de son insertion. Elle ne détecte pas les altérations ultérieures du journal. Recette personnelle AI Studio en attente, navigateur connecté indisponible.
+
+
+## 19 décembre 2026 · Extensions et Fournisseurs · [497746e](https://github.com/caciquEmpires/e-topup/commit/497746e05acf41f7bfd945762cc2b56f3ae03b6d)
+
+### Extensions
+
+Le registre est relu dans la transaction après journalisation. Une écriture ignorée ou un état différent annule la modification et son événement. Les dépendances existantes demeurent obligatoires. La révision du registre entier entre dans le contexte de collecte. Toute modification, même sur un autre module du même périmètre, impose de relire le suivi avant de relancer.
+
+### Fournisseurs
+
+Le service privé conditionne la collecte du catalogue multisource à l’extension catalog. La désactivation interdit la synchronisation directe et HTTP sans appel au flux. La réactivation invalide les anciennes commandes. Contrôle à la réservation, avant chaque page et à la validation finale. Les observations antérieures et attributions restent soumises aux droits et au délai de 60 secondes. Aucune déclaration manuelle de rétablissement.
+
+Sur double, zéro appel au flux lorsque le catalogue est désactivé, une seule page si la révision change entre deux sources, aucun résultat enregistré en cas de changement durant la dernière page. Les vérifications du registre utilisent SQLite sans lecture Firestore supplémentaire. Le cache des métriques regroupe 20 demandes simultanées en une lecture sur double. Aucun quota réel mesuré.
+
+Quatre tests en échec sur 12a613e avant correction. Cinq tests ajoutés sur Express local, SQLite temporaire et flux fictifs. Sous Node 22, 32/32 contrôles. Sous Node 24, 324/324 tests applicatifs et 82/82 ciblés. TypeScript, Vite/PWA et Chromium Admin et PWA réussis, dont les sept destinations et 35 ressources hors ligne.
+
+AC7-01 et AC7-04 restent ouverts. Vérifier les sessions et la persistance commune sur hôte privé, les délais des adaptateurs et la reprise sur flux fournisseur autorisé en environnement isolé. Un appel déjà parti peut se terminer. La synchronisation historique HEXZ et la boutique publique restent inchangées. Recette AI Studio personnelle en attente, navigateur connecté indisponible.
