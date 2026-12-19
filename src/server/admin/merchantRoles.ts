@@ -67,10 +67,10 @@ export function merchantRoles(db:DatabaseSync,directory:Directory|undefined,
     authorize(policy,actor,'roles.manage',p.scope,now);
     const row=read(uid,role);
     if(row&&row.scope!==scopeId(p.scope))return deny();
-    return {actor,policy,p,now,revision:Number(row?.revision??0),expires:Number(row?.expires??0)};
+    return {actor,policy,p,now,authTime:session.authTime,revision:Number(row?.revision??0),expires:Number(row?.expires??0)};
   }
   function binding(uid:string,role:Role,m:ReturnType<typeof management>){
-    return JSON.stringify([uid,role,scopeId(m.p.scope),m.p.policy.version,m.actor.uid,m.actor.version,m.revision]);
+    return JSON.stringify([uid,role,scopeId(m.p.scope),m.p.policy.version,m.actor.uid,m.actor.version,m.authTime,m.revision]);
   }
   return {
     resolve,

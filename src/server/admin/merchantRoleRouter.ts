@@ -7,9 +7,16 @@ import type {merchantExtensionsRouter} from './merchantExtensionsRouter.ts';
 
 type Verify=Parameters<typeof merchantExtensionsRouter>[0];
 
+// Share only among private hosts backed by the same directory and delegation store.
+export type RoleOptions=Readonly<{key:Buffer;registry:string}>;
+
 // Private, two-step role changes. Neither the scope nor an absolute expiry is accepted from HTTP.
-export function merchantRoleRouter(verify:Verify){
-  const router=Router(),key=randomBytes(32);
+export function merchantRoleRouter(verify:Verify,options?:RoleOptions){
+  if(options!==undefined&&(!options||!Buffer.isBuffer(options.key)||options.key.length!==32||
+      typeof options.registry!=='string'||!/^[A-Za-z0-9_-]{1,64}$/.test(options.registry)))
+    throw Error('Configuration des rôles invalide');
+  const router=Router(),key=options?Buffer.from(options.key):randomBytes(32);
+  const registry=options?.registry;
   router.use((_req,res,next)=>{
     res.set({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});
     next();
@@ -36,7 +43,7 @@ export function merchantRoleRouter(verify:Verify){
       // A manager must explicitly revoke the old reviewer delegation first.
       const expiredReviewer=minutes===0&&role==='reviewer'&&revision>0&&expires>0&&expires<=now;
       const eligible=minutes!==0||expires>now||expiredReviewer;
-      const context=JSON.stringify(['role-review',binding,minutes,expires,expiredReviewer]);
+      const context=JSON.stringify(['role-review-v2',registry,binding,minutes,expires,expiredReviewer]);
       if(step==='review'){
         return void res.json({revision,expires,expiredReviewer,until:minutes?now+minutes*60000:null,
           confirmation:eligible?encodePageCursor(String(now),context,key):null});

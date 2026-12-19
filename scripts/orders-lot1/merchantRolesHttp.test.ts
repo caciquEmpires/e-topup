@@ -61,3 +61,83 @@ test('Rôles · MFA, annuaire, profil, périmètre et commandes refusées',async
     try{assert.equal(admin.history(f.scope).length,0);}finally{admin.close();}
   }finally{f.close();}
 });
+
+import express from 'express';
+import {once} from 'node:events';
+import {randomBytes} from 'node:crypto';
+import {merchantRouter} from '../../src/server/admin/merchantRouter.ts';
+
+type Fixture=Awaited<ReturnType<typeof extensionFixture>>;
+async function instance(f:Fixture,options?:Parameters<typeof merchantRouter>[2]){
+  const app=express();
+  app.use('/api/admin',merchantRouter(async token=>token===f.policy.uid?
+    {scope:f.scope,store:f.open()}:undefined,undefined,options));
+  const server=app.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const address=server.address();
+  assert.ok(address&&typeof address!=='string');
+  return {post:client('http://127.0.0.1:'+address.port),close:()=>server.close()};
+}
+
+test('Rôles · bascule entre instances, concurrence et révocation sur le registre commun',async()=>{
+  const f=await extensionFixture(),options={key:randomBytes(32),registry:'directory-a'};
+  const a=await instance(f,options),b=await instance(f,options),c=await instance(f,options);
+  const other=await instance(f,{...options,registry:'directory-b'});
+  const rotated=await instance(f,{...options,key:randomBytes(32)});
+  try{
+    const view=await (await a.post(command)).json();
+    assert.doesNotMatch(JSON.stringify(view),/directory-a|demo-member|demo-operator/);
+    const grant={...command,confirmation:view.confirmation};
+    for(const post of [other.post,rotated.post,client(f.origin)])
+      assert.equal((await post(grant,'confirm')).status,409);
+    const responses=await Promise.all([b.post(grant,'confirm'),c.post(grant,'confirm')]);
+    assert.deepEqual(responses.map(r=>r.status).sort(),[200,409]);
+    const analyst=f.asAnalyst(1);
+    try{
+      await analyst.financeReport(f.scope,'json');
+      const revoke={...command,minutes:0};
+      const {confirmation}=await (await b.post(revoke)).json();
+      assert.equal((await a.post({...revoke,confirmation},'confirm')).status,200);
+      await assert.rejects(analyst.financeReport(f.scope,'json'));
+      assert.equal((await c.post(grant,'confirm')).status,409);
+    }finally{analyst.close();}
+    const db=f.open();
+    try{assert.deepEqual(db.history(f.scope).map(r=>r.action),['role.revoke','wallets.reconcile','role.grant']);}
+    finally{db.close();}
+  }finally{for(const s of [a,b,c,other,rotated])s.close();f.close();}
+});
+
+test('Rôles · après renouvellement du second facteur une nouvelle revue est nécessaire',async()=>{
+  const f=await extensionFixture(),post=client(f.origin);
+  try{
+    f.manager.authTime-=10000;
+    const old=await (await post(command)).json();
+    f.manager.authTime=Date.now();
+    assert.equal((await post({...command,confirmation:old.confirmation},'confirm')).status,409);
+    const fresh=await (await post(command)).json();
+    assert.equal((await post({...command,confirmation:fresh.confirmation},'confirm')).status,200);
+  }finally{f.close();}
+});
+
+test('Rôles · configuration dédiée obligatoire en mode partagé',()=>{
+  const verify=async()=>undefined,key=randomBytes(32);
+  for(const options of [{key,registry:''},{key,registry:'invalid/path'},{key:randomBytes(31),registry:'a'}])
+    assert.throws(()=>merchantRouter(verify,undefined,options),/Configuration des rôles/);
+  assert.throws(()=>merchantRouter(verify,{key,journal:'audit'},{key:Buffer.from(key),registry:'a'}),/distinctes/);
+});
+
+test('Rôles · le délai de deux minutes reste celui de la revue initiale après bascule',async t=>{
+  const f=await extensionFixture(),options={key:randomBytes(32),registry:'directory-a'};
+  const a=await instance(f,options),b=await instance(f,options);
+  try{
+    t.mock.timers.enable({apis:['Date'],now:Date.now()});
+    const {confirmation}=await (await a.post(command)).json();
+    t.mock.timers.tick(120000);
+    assert.equal((await b.post({...command,confirmation},'confirm')).status,409);
+    const fresh=await (await b.post(command)).json();
+    t.mock.timers.tick(30000);
+    const result=await a.post({...command,confirmation:fresh.confirmation},'confirm');
+    assert.equal(result.status,200);
+    assert.equal((await result.json()).expires,fresh.until);
+  }finally{a.close();b.close();f.close();}
+});
