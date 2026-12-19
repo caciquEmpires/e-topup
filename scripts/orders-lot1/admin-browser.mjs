@@ -44,6 +44,7 @@ const result=await build({
 const origin='https://admin.example.test';
 const base=readdirSync('dist/assets').find(f=>/^index-.*\.css$/.test(f));
 const resources=new Map([
+  ['/favicon.ico',['image/png',readFileSync('public/favicon.ico')]],
   ['/admin',['text/html','<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/base.css"><link rel="stylesheet" href="/app.css"><div id="root"></div><script src="/app.js"></script>']],
   ['/app.js',['application/javascript',result.outputFiles.find(x=>x.path.endsWith('.js')).contents]],
   ['/app.css',['text/css',result.outputFiles.find(x=>x.path.endsWith('.css')).contents]],

@@ -1,3 +1,4 @@
+import {checkInstallation} from './install-browser.mjs';
 // The portal, merchant components and Express session middleware run unchanged.
 // Auth identities and persistence are synthetic. No provider transport is available.
 import './loopback-only.cjs';
@@ -97,11 +98,12 @@ try{
   page.on('pageerror',e=>{errors.push(e.message);console.log('ERROR',e.message.slice(0,130))});
   page.setDefaultTimeout(5000);
   let pending=Promise.withResolvers();
-  await page.context().route('**/*',async route=>{
+  const respond=async route=>{
     const request=route.request(),url=new URL(request.url());
     if(url.origin!==origin)return route.abort();
     if(url.pathname==='/admin'||url.pathname==='/')return route.fulfill({contentType:'text/html',
       body:'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link href="/app.css" rel="stylesheet"><div id="root"></div><script src="/app.js"></script>'});
+    if(url.pathname==='/favicon.ico')return route.fulfill({path:'public/favicon.ico'});
     if(url.pathname==='/app.js')return route.fulfill({contentType:'application/javascript',body:Buffer.from(bundle.outputFiles.find(x=>x.path.endsWith('.js')).contents)});
     if(url.pathname==='/app.css')return route.fulfill({contentType:'text/css',body:css});
     if(/^\/assets\/aistudio\/[\w.-]+\.png$/.test(url.pathname))return route.fulfill({path:'public'+url.pathname});
@@ -118,7 +120,9 @@ try{
     assert.equal(response.headers.get('cache-control'),'no-store');
     if(request.headers().authorization==="Bearer pause")await pending.promise;
     return route.fulfill({status:response.status,headers:{'cache-control':'no-store'}});
-  });
+  };
+  await page.context().route('**/*',respond);
+  await checkInstallation(browser,origin,respond);
   const sign=(token,uid)=>page.evaluate(([token,uid])=>window.identity(token,uid),[token,uid]);
   const client=await page.context().newPage();
   client.setDefaultTimeout(5000);

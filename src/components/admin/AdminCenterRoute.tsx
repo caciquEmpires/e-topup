@@ -1,3 +1,4 @@
+import {PWAInstallButton} from '../PWAInstallButton';
 import {IncidentDesk,preferredLanguage} from './IncidentDesk';
 import {t} from '../../utils/i18n';
 import { onIdTokenChanged, type User } from 'firebase/auth';
@@ -337,6 +338,7 @@ export default function AdminCenterRoute() {
                 </ul>}
             </li>;
           })}</ul>
+        <PWAInstallButton lang={language} dark={theme==='dark'}/>
         </nav>
       </aside>
       <main id="admin-content" tabIndex={-1}>
@@ -360,6 +362,7 @@ export default function AdminCenterRoute() {
           <div className="design-view"><p className="crumb">Administration{walletActive ? ' / e-Wallet' : ''}</p><h1>{selectedModule.title}</h1></div>
           <App key={uid} workspace={{ uid, view: selectedModule.view, subTab: selectedModule.subTab, theme, onNavigate: navigateLegacy }} />
         </div>}
+        {position.id===designDashboard&&<PWAInstallButton invite lang={language} dark={theme==='dark'}/>}
         <dialog ref={searchDialog} aria-labelledby="admin-search-title" onKeyDown={event => {
           if (event.key !== 'Escape') return;
           event.preventDefault();
@@ -414,7 +417,9 @@ export default function AdminCenterRoute() {
         {access === 'unavailable' && <><p role="alert">La vérification serveur est momentanément indisponible.</p>
           <button className="btn" type="button" onClick={() => { setAccess('checking'); setRetry(n => n + 1); }}>Réessayer</button></>}
         {authError && <p role="alert">{authError}</p>}
+        <PWAInstallButton lang={language} dark={theme==='dark'}/>
       </section>
+      {access==='guest'&&<PWAInstallButton invite lang={language} dark={theme==='dark'}/>}
     </main>}
   </div>;
 }

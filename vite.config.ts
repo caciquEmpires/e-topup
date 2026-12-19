@@ -28,6 +28,7 @@ export default defineConfig(() => {
       VitePWA({
         registerType: 'autoUpdate',
         manifest: {
+          lang: "fr",
           id: '/',
           name: 'E-TOPUP — Recharges & Cartes Cadeaux',
           short_name: 'E-TOPUP',

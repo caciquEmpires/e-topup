@@ -74,6 +74,10 @@ try {
   console.log(files.length,'ressources vérifiées hors ligne');
   const response = await page.goto(origin+'/?mode=client');
   assert.ok(response.fromServiceWorker());
+  await page.locator('.pi-card img').evaluate(i=>i.decode());
+  await page.locator('.pi-nav').click();
+  await page.getByRole('dialog').getByText(/Dock/).waitFor();
+  await page.keyboard.press('Escape');
   await page.getByText('Explorer GIFT CARDS',{exact:true}).click();
   await page.getByText('Voir les offres',{exact:true}).first().waitFor();
   await page.getByText('Mode hors ligne actif', {exact:false}).first().waitFor();

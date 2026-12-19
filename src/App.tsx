@@ -1,3 +1,4 @@
+import {PWAInstallButton} from './components/PWAInstallButton';
 import { applySupplierScan } from './utils/scanForm.ts';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
@@ -1974,7 +1975,9 @@ export default function App({ workspace }: { workspace?: EmbeddedWorkspace }) {
             E-Wallet ({walletCards.length})
           </button>
         </nav>
+        <div className="max-w-[1440px] mx-auto px-4 pb-2"><PWAInstallButton lang={language} dark/></div>
       </header>}
+      {!workspace&&activeView==='order'&&<PWAInstallButton invite lang={language} dark/>}
 
       {quotaWarning && (
         <div className="no-print max-w-[1440px] w-full mx-auto px-4 sm:px-6 pt-4">
