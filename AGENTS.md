@@ -21,3 +21,6 @@ Lire `docs/INSTITUTIONAL_JOURNAL.md` avant toute tranche significative. À chaqu
 
 ## Gouvernance UI/UX — 19 décembre 2026
 Le propriétaire confie la conception UI/UX, les parcours, plans de maquettes et références graphiques à Zah (ChatGPT, coordination du projet). Work/Codex assure l'implémentation technique et la conformité aux maquettes approuvées par le propriétaire. Work peut signaler des contraintes et proposer des corrections, mais ne décide pas seul d'une nouvelle disposition, navigation ou identité visuelle. En l'absence de maquette approuvée pour un changement visuel significatif, poursuivre les travaux techniques indépendants et demander la référence; ne pas bloquer les corrections mineures conformes au Design System. Aucun changement des autorisations de production.
+
+## Standard HTML-first — 19 décembre 2026
+Maquettes UI/UX en HTML/CSS/JS interactif, sans génération d'images, logos originaux, clair/sombre, FR/ES, responsive mobile/tablette/ordinateur. Les références approuvées sont archivées sous docs/design, hors ressources publiques. UI-AC-01 approuvée : lire docs/design/UI-AC-01.md. Le programme Agent reste en conception, sans implémentation Work pour le moment.
