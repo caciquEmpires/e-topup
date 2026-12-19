@@ -117,3 +117,8 @@ AC7-04 et AC7-06 · Panneau incidents raccordé. Le serveur refusait déjà l’
 ## 19 décembre 2026 · UI-PWA-01 v1.1 · [dca355f](https://github.com/caciquEmpires/e-topup/commit/dca355f2a513e06ac8a2bf624a37352d40a899cb)
 
 Recette appareils ouverte. L’absence d’événement natif ne prouve ni installation ni incompatibilité. Le stockage bloqué limite le report à la page courante. Acceptation, refus, mode autonome, appinstalled, profil iPad, délai J+7, stockage bloqué et changements de compte testés par simulation. Vérifier sur iPhone/iPad, Android et ordinateur compatibles l’installation, le lancement, la détection et la connexion Google réelle. Recette Studio sur compte personnel en attente.
+
+
+## 19 décembre 2026 · Démarrage UI-PWA-01 v1.1 · [19898c6](https://github.com/caciquEmpires/e-topup/commit/19898c618f92f9c9c0fb9ede70ab02e90f159aee)
+
+Écran vide avant montage de React corrigé pour les cas vérifiés. La racine HTML vide et le script synchrone registerSW pouvaient retarder tout affichage. Le message HTML bilingue reprend le symbole officiel et le style existant, sans données privées ni commandes fictives. Le mode script-defer du plugin exige de rétablir explicitement skipWaiting et clientsClaim. Le test de prise de contrôle a détecté cette régression puis validé la correction. Les états natifs d’installation, le délai J+7 et les comptes restent simulés. Installation physique, authentification Google réelle et recette Studio à vérifier sur appareils compatibles avec le compte personnel. Le message de démarrage nécessite la réception du HTML. Il ne permet pas de démarrer la boutique sans JavaScript.

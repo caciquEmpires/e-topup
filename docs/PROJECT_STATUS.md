@@ -158,3 +158,8 @@ Incidents fournisseurs disponibles sur develop avec API privée et deux langues.
 ## 19 décembre 2026 · UI-PWA-01 v1.1 · [dca355f](https://github.com/caciquEmpires/e-topup/commit/dca355f2a513e06ac8a2bf624a37352d40a899cb)
 
 Installation universelle intégrée sur develop. Acceptation, refus, mode autonome, appinstalled, profil iPad, délai J+7, stockage bloqué et changements de compte testés par simulation. Vérifier sur iPhone/iPad, Android et ordinateur compatibles l’installation, le lancement, la détection et la connexion Google réelle. Recette Studio sur compte personnel en attente. Développement des sept modules actif. Maintenance différée.
+
+
+## 19 décembre 2026 · Démarrage UI-PWA-01 v1.1 · [19898c6](https://github.com/caciquEmpires/e-topup/commit/19898c618f92f9c9c0fb9ede70ab02e90f159aee)
+
+UI-PWA-01 v1.1 confirmée, démarrage dégradé testé sur develop. Les états natifs d’installation, le délai J+7 et les comptes restent simulés. Installation physique, authentification Google réelle et recette Studio à vérifier sur appareils compatibles avec le compte personnel. Le message de démarrage nécessite la réception du HTML. Il ne permet pas de démarrer la boutique sans JavaScript. Les réserves des sept modules restent ouvertes. Aucune mise en maintenance.
