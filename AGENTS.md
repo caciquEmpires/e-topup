@@ -24,3 +24,5 @@ Le propriétaire confie la conception UI/UX, les parcours, plans de maquettes et
 
 ## Standard HTML-first — 19 décembre 2026
 Maquettes UI/UX en HTML/CSS/JS interactif, sans génération d'images, logos originaux, clair/sombre, FR/ES, responsive mobile/tablette/ordinateur. Les références approuvées sont archivées sous docs/design, hors ressources publiques. UI-AC-01 approuvée : lire docs/design/UI-AC-01.md. Le programme Agent reste en conception, sans implémentation Work pour le moment.
+
+UI-PWA-01 approuvée : lire docs/design/UI-PWA-01.md avant raccordement de l'installation universelle. Réutiliser la PWA existante, aucun accès Firebase supplémentaire, aucune implémentation anticipée Agent.
