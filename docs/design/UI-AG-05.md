@@ -1,0 +1,11 @@
+# UI-AG-05 — Commandes et ventes Agent v1.0
+
+19 décembre 2026 : approbation officielle du propriétaire. Observation : « Design moderne épure pas forcément simple ». Conception uniquement; implémentation Work explicitement différée.
+
+Prototype de référence : E-TOPUP-UI-AG-05.html. Original à archiver ultérieurement hors ressources publiques; taille et SHA-256 à vérifier lors de l'archivage (non vérifiés dans cette opération).
+
+Parcours approuvé : vente rapide ou client enregistré, produit et région, identifiant de livraison selon offre, prix de revente privé, encaissement externe déclaré, débit exclusivement du portefeuille Agent, contrôle du solde, confirmation et suivi. Marge commerciale et commission distinctes; commission uniquement après confirmation selon règles approuvées. Aucune conversion implicite, aucune preuve d'encaissement externe présumée. Données fictives. Les règles de docs/AGENT_PROGRAM.md prévalent; réservation atomique, idempotence, contrôle serveur et traitement des résultats incertains à implémenter ultérieurement.
+
+Direction artistique : moderne, épurée, pas forcément simple visuellement. Cohérence premium, hiérarchie visuelle, composants soignés, usage intuitif, logos officiels, FR/ES, clair/sombre, mobile-first et HTML initial visible sans JS. L'observation n'autorise ni une refonte applicative ni une implémentation. Recette navigateur et intégration réelle différées.
+
+Prochaine conception : UI-AG-06 clients. Work poursuit E-TOPUP 2.0; aucun changement applicatif, paiement, déploiement ou dépense autorisé.
