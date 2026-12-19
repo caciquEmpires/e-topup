@@ -65,7 +65,7 @@ try {
   await ctx.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url());
     if(url.origin!==origin) {errors.push(url.origin);return route.abort();}
-    if(url.pathname==='/api/admin/history'||url.pathname==='/api/admin/supply'||url.pathname==='/api/admin/extensions'||url.pathname.startsWith('/api/admin/finance/')){
+    if(url.pathname.startsWith('/api/admin/roles/')||url.pathname==='/api/admin/history'||url.pathname==='/api/admin/supply'||url.pathname==='/api/admin/extensions'||url.pathname.startsWith('/api/admin/finance/')){
       if(url.pathname!=="/api/admin/history")assert.equal(url.search,"");
       const response=await fetch(registry.origin+url.pathname+url.search,{method:req.method(),
         headers:{authorization:req.headers().authorization,'content-type':'application/json'},body:req.postData()});
@@ -243,6 +243,36 @@ try {
   }
   await btn('Confirmer').click();
   await registryPanel.getByText(/révision 2/).waitFor();
+  await select('users');
+  await page.getByLabel('Identifiant du collaborateur').fill('demo-member');
+  await btn('Vérifier le rôle').click();
+  await btn('Annuler').click();
+  await btn('Vérifier le rôle').click();
+  await btn('Confirmer l’attribution').waitFor();
+  await page.getByLabel('30 min').click();
+  assert.equal(await btn('Confirmer l’attribution').count(),0);
+  await btn('Vérifier le rôle').click();
+  for(const theme of ['dark','light']){
+    if(await page.locator('.admin-center').getAttribute('data-theme')!==theme)await btn('Basculer le thème').click();
+    for(const width of [1440,768,390,320]){
+      await page.setViewportSize({width,height:1000});
+      await btn('Confirmer l’attribution').waitFor();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      if(process.env.ETOPUP_CAPTURE_DIR)
+        await page.screenshot({path:resolve(process.env.ETOPUP_CAPTURE_DIR,'roles-'+theme+'-'+width+'.png'),fullPage:true});
+    }
+  }
+  await btn('Confirmer l’attribution').click();
+  await page.getByText(/Délégation enregistrée/).waitFor();
+  await page.getByLabel('Révoquer ce rôle').click();
+  await btn('Vérifier le rôle').click();
+  await btn('Confirmer la révocation').click();
+  await page.getByText('Délégation révoquée.').waitFor();
+  registry.manager.secondFactor=false;
+  await btn('Vérifier le rôle').click();
+  await page.getByText(/Accès refusé. Vérifiez les droits/).waitFor();
+  registry.manager.secondFactor=true;
+  console.log('PASS role review, cancellation, grant, revocation, MFA denial, 8 layouts');
   const journalStore=registry.open();
   try{for(let i=2;i<8;i++)journalStore.change(registry.scope,i,'storefront',i%2===1);}
   finally{journalStore.close();}

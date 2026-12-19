@@ -5,6 +5,7 @@ import type {Principal} from './merchantStore.ts';
 
 // Same three rights as A1. No role can grant, publish, pay or export.
 const rights={editor:'cms.edit', reviewer:'incidents.manage', analyst:'wallets.reconcile'} as const;
+export class RoleConflict extends Error {}
 type Role=keyof typeof rights;
 type Profile={scope:Scope; eligible:boolean; owner:boolean; locked:boolean; policy:Policy};
 export type Directory={
@@ -53,29 +54,46 @@ export function merchantRoles(db:DatabaseSync,directory:Directory|undefined,
     authorize(policy,actor,right,p.scope,now);
     return {actor,policy,delegatedRole:role};
   }
-  function management(uid:string,role:Role){
+  function management(uid:string,role:Role,scope?:Scope){
     const session=current();
     const {actor,policy}=session;
     const now=Date.now();
     if(session.delegatedRole!==undefined||!valid(actor.uid)||actor.uid===uid||
       session.secondFactor!==true||typeof session.authTime!=='number'||!Number.isSafeInteger(session.authTime)||
       session.authTime>now||now-session.authTime>300000)return deny();
+    if(scope)authorize(policy,actor,'roles.manage',scope,now);
     const p=target(uid,role);
+    if(scope&&scopeId(scope)!==scopeId(p.scope))return deny();
     authorize(policy,actor,'roles.manage',p.scope,now);
     const row=read(uid,role);
     if(row&&row.scope!==scopeId(p.scope))return deny();
     return {actor,policy,p,now,revision:Number(row?.revision??0),expires:Number(row?.expires??0)};
   }
+  function binding(uid:string,role:Role,m:ReturnType<typeof management>){
+    return JSON.stringify([uid,role,scopeId(m.p.scope),m.p.policy.version,m.actor.uid,m.actor.version,m.revision]);
+  }
   return {
     resolve,
+    review(uid:string,role:Role,scope:Scope,grant:boolean){
+      const m=management(uid,role,scope);
+      if(grant){
+        authorize(m.policy,m.actor,rights[role],scope,m.now);
+        const proposed={...m.p.policy,grants:[...m.p.policy.grants,
+          {action:rights[role],scope,effect:'allow' as const}]};
+        authorize(proposed,m.p.policy,rights[role],scope,m.now);
+      }
+      return {binding:binding(uid,role,m),revision:m.revision,expires:m.expires,now:m.now};
+    },
     inspect(uid:string,role:Role){
       const {revision,expires}=management(uid,role);
       // An expiry is not proof of effective access.
       return {revision,expires};
     },
-    update(uid:string,role:Role,expected:number,until:number|null){
+    update(uid:string,role:Role,expected:number,until:number|null,guard?:{scope:Scope;binding:string}){
       return transaction(()=>{
-        const {actor,policy,p,now,revision}=management(uid,role);
+        const m=management(uid,role,guard?.scope);
+        if(guard&&guard.binding!==binding(uid,role,m))throw new RoleConflict();
+        const {actor,policy,p,now,revision}=m;
         if(expected!==revision||!Number.isSafeInteger(revision+1))throw Error('Révision incompatible');
         if(until!==null){
           if(!Number.isSafeInteger(until)||until<=now||until-now>3600000)return deny();

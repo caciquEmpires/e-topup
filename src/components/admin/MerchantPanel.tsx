@@ -1,3 +1,4 @@
+import {RoleManager} from './RoleManager';
 import {MerchantHistory} from './MerchantHistory';
 import {SupplyMonitor} from './SupplyMonitor';
 import {FinanceReport} from './FinanceReport';
@@ -119,8 +120,9 @@ export function MerchantPanel({panel,user,theme,toggleTheme,verify}:{
       {panel==='extensions'&&<Extensions user={user}/>}
       {panel==='users'&&<>
         <h2>Compte marchand connecté</h2><p>{user.email||'Adresse non communiquée'}</p>
-        <p>Accès marchand vérifié par le serveur. La délégation de rôles reste indisponible.</p>
+        <p>Accès marchand vérifié par le serveur.</p>
         <button className="btn" onClick={verify}>Revérifier la session</button>
+        <RoleManager key={user.uid} user={user}/>
         <a className="btn" href="#clients">Consulter les clients</a>
       </>}
       {panel==='tools'&&<>

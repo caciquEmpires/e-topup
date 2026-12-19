@@ -65,6 +65,7 @@ export function openMerchantStore(filename:string, authority: Authority) {
     ...merchantSupply(db,authority.supply,current,transaction,key,record),
     financeReport:merchantFinance(authority.finance,current,transaction,key,record),
     inspectRole:roles.inspect,
+    reviewRole:roles.review,
     changeRole:roles.update,
     close:()=>db.close(),
     registry(scope:Scope){

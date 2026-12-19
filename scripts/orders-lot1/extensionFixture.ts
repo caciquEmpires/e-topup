@@ -16,7 +16,11 @@ export async function extensionFixture(){
   const policy=contentPolicy('demo-operator');
   const scope={...demoScope};
   policy.grants.push({action:'wallets.reconcile',scope,effect:'allow'},{action:'finance.export',scope,effect:'allow'});
-  const authTime=Date.now();
+  policy.grants.push({action:'roles.manage',scope,effect:'allow'},{action:'incidents.manage',scope,effect:'allow'});
+  const manager={secondFactor:true,authTime:Date.now()};
+  const member={eligible:true,locked:false,owner:false,scope:{...scope},
+    policy:{uid:'demo-member',version:1,revoked:false,grants:[]}};
+  const directory={recipient:(uid:string)=>uid===member.policy.uid?member:undefined,managerByHash:()=>policy};
   const stats={reads:0};
   const statement=(ownerUid:string,balance:number):Statement=>({
     scope,opening:0.1,complete:true,previousTxId:'opening-'+ownerUid,
@@ -39,10 +43,14 @@ export async function extensionFixture(){
     return {next:null,changes:[{reference:'private-ref',available:true}]};
   }};
   const open=()=>openMerchantStore(file,{
-    supply,media:()=>assets,
+    directory,supply,media:()=>assets,
     finance:async()=>{stats.reads++;return snapshot;},
-    current:()=>({secondFactor:true,authTime,actor:{uid:policy.uid,version:policy.version},policy}),
+    current:()=>({...manager,actor:{uid:policy.uid,version:policy.version},policy}),
     snapshot:()=>{throw Error('source disabled');}
+  });
+  const asAnalyst=(version:number)=>openMerchantStore(file,{
+    directory,finance:async()=>snapshot,snapshot:()=>{throw Error('disabled');},
+    current:()=>({actor:{uid:member.policy.uid,version},policy:undefined,delegatedRole:'analyst'})
   });
   const app=express();
   app.use('/api/admin',merchantRouter(async token=>token===policy.uid?{scope,store:open()}:undefined));
@@ -50,6 +58,6 @@ export async function extensionFixture(){
   await once(server,'listening');
   const address=server.address();
   if(!address||typeof address==='string')throw Error('loopback unavailable');
-  return {provider,stats,origin:'http://127.0.0.1:'+address.port,policy,scope,open,snapshot,
+  return {member,manager,asAnalyst,provider,stats,origin:'http://127.0.0.1:'+address.port,policy,scope,open,snapshot,
     close:()=>{server.close();rmSync(dir,{recursive:true,force:true});}};
 }
