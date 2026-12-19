@@ -13,3 +13,7 @@ Prochaine conception : UI-AG-06 clients. Work poursuit E-TOPUP 2.0; aucun change
 
 ## v1.1 — proposée, non approuvée
 Prototype E-TOPUP-UI-AG-05-v1.1.html, 761730 octets, SHA-256 a4dce386aff6cdc9436f092a383e1e593b4fc85950ea8167a62eb8d9f9b881e0. Syntaxe JS, absence d'identifiants dupliqués et deux logos originaux vérifiés localement. Recette navigateur non exécutée. Portefeuille en tête, cartes offres, hiérarchie et récapitulatif améliorés; règles commerciales inchangées. Original à archiver ultérieurement. v1.0 demeure approuvée; v1.1 en attente. Aucune implémentation autorisée.
+
+
+## Approbation officielle v1.1 Premium — 19 décembre 2026
+Le propriétaire approuve sans réserve UI-AG-05 v1.1 Premium. Cette version remplace la v1.0 comme référence graphique active; v1.0 conservée pour historique. La mention précédente « non approuvée » est supersédée par cette décision. Référence visuelle pour les prochaines conceptions E-TOPUP, sans refonte automatique des interfaces existantes. Règles commerciales inchangées. Original HTML à archiver; recette réelle différée. Aucune implémentation Work autorisée.
