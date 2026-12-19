@@ -105,3 +105,6 @@ Relier la gestion des versions et le circuit de validation au panneau, prévoir 
 
 ## AGENT-01 · ouvert · 19 décembre 2026
 [Agent Program 1.0](AGENT_PROGRAM.md) : arbitrer migration fonds/récompenses, retour éventuel au statut client, taux et priorité des commissions, marge/arrondis, seuils de vérification, frais partenaire et contrat OTOSOL. Dépendances : autorité serveur, persistance partagée, audit, règles sous émulateur. Aucun parcours financier réel avant validation; travaux indépendants autorisés en isolation.
+
+## AC7-04 et AC7-06 · suivi du 19 décembre 2026 · [5022074](https://github.com/caciquEmpires/e-topup/commit/5022074887997e4cb719509734b5c74fb04bf24c)
+Droit incidents.manage raccordé au service privé. Restent le parcours visuel approuvé, l’annuaire et la persistance partagée, puis la recette des adaptateurs en isolation. Prévoir le traitement des dossiers après expiration de délégation par le gestionnaire habilité. Ne pas clôturer sur simple déclaration du réviseur.

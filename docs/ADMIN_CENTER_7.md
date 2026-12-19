@@ -200,3 +200,21 @@ Preuve Work sur Express, SQLite temporaire et identité fictive. Chromium vérif
 | Paramètres | Bandeau historique conservé séparément, tests de configuration rejoués. |
 
 Recette Studio sur clone isolé de [f3696b6](https://github.com/caciquEmpires/e-topup/commit/f3696b697544b2ebc3d2df5035736a6dac55bf64) avec le compte personnel uniquement. Rejouer npm run test:rc, npm run lint, npm run build puis les scripts admin-browser.mjs et legacy-browser.mjs sous scripts/orders-lot1 avec ETOPUP_PLAYWRIGHT_MODULE et ETOPUP_CHROME_PATH. Vérifier le conflit entre deux éditions sans publier. Navigateur connecté indisponible, aucun envoi effectué.
+
+## 19 décembre 2026 · Incidents fournisseurs · [5022074](https://github.com/caciquEmpires/e-topup/commit/5022074887997e4cb719509734b5c74fb04bf24c)
+
+| Module | Fonction et limites |
+| --- | --- |
+| Fournisseurs | GET /api/admin/supply-incidents retourne les incidents du dernier relevé valide. POST accepte id, action, context, generation et version. Actions claim, investigate et release. Une panne persistante conserve son attribution. Un flux rétabli quitte la liste, une nouvelle panne démarre sans attribution. Un changement de liaison invalide le relevé. Aucun appel externe pour instruire un dossier. |
+| Utilisateurs | incidents.manage permet au réviseur de traiter les incidents sans accès au suivi complet ni à la synchronisation. Seul le titulaire lance la vérification. Le titulaire peut remettre le dossier en attente. Un gestionnaire ayant aussi roles.manage peut le libérer après révocation. Aucun droit financier ajouté. |
+| Outils | Journal atomique des prises en charge, vérifications, remises en attente et rétablissements. Aucun identifiant d’opérateur ou détail de flux restitué au réviseur. Le journal privé reconnaît les quatre libellés. |
+| Finances | Tests de rapprochement et de refus d’export rejoués en isolation. |
+| Apparence | Parcours bilingue et refus du CMS rejoués. |
+| Extensions | Registre et contrôle des dépendances rejoués. |
+| Paramètres | Tests de configuration et de reprise sur doubles rejoués. |
+
+Les décisions du réviseur ne déclarent jamais un fournisseur rétabli. Seule la synchronisation des observations peut constater ce rétablissement. La lecture et l’écriture exigent une session autorisée. Toute commande périmée, hors contexte ou visant un relevé vieux de 60 secondes ou plus est refusée. Le gestionnaire peut réattribuer le travail par remise en attente puis nouvelle prise en charge.
+
+Preuve Work en isolation, serveur Express, SQLite temporaire et deux sources fictives. Deux prises concurrentes donnent un succès et un conflit. Révocation effective à la requête suivante. Échec du journal sans modification persistée. Panne récurrente, changement de catalogue et expiration testés. Deux appels de flux lors de la synchronisation initiale, aucun appel supplémentaire durant le traitement. Cache des métriques testé séparément sur double, 20 demandes pour une lecture. Aucun quota Firebase réel mesuré. Node 24, 284/284 tests, 42/42 ciblés, TypeScript et build Vite/PWA réussis. Chromium vérifie les parcours existants, les nouvelles commandes sont testées via HTTP.
+
+AC7-04 et AC7-06 restent ouverts. Le panneau de suivi existant ne pilote pas encore ces commandes. Référence du parcours à fournir par Zah et à faire approuver selon la gouvernance du 19 décembre. Annuaire, sessions, persistance partagée et adaptateurs fournisseurs à valider. Recette Studio sur copie isolée de [5022074](https://github.com/caciquEmpires/e-topup/commit/5022074887997e4cb719509734b5c74fb04bf24c) avec compte personnel uniquement. Rejouer npm run test:rc, npm run lint, npm run build et node --test scripts/orders-lot1/merchantIncidents.test.ts. Navigateur connecté indisponible, aucune validation Studio revendiquée.

@@ -82,3 +82,6 @@ Décision complémentaire du propriétaire : prix de revente libre, supérieur o
 
 ## 19 décembre 2026 · Gouvernance graphique
 Décision du propriétaire : Zah (ChatGPT) conçoit les plans UI/UX et maquettes; Work/Codex implémente et teste leur conformité. Le propriétaire approuve les références et les écarts significatifs. Préserver le Design System existant et poursuivre les travaux techniques indépendants en attente des maquettes. Documentation uniquement sur develop, aucune modification graphique ni publication.
+
+## 19 décembre 2026 · Réviseur et incidents · [5022074](https://github.com/caciquEmpires/e-topup/commit/5022074887997e4cb719509734b5c74fb04bf24c)
+Pour rendre le rôle réviseur utilisable sans exposer le catalogue, le service limite ses actions aux incidents observés. Réutilisation des transitions, du contrôle des droits et du journal. La synchronisation seule constate un rétablissement. 284 tests, TypeScript, PWA et régression Chromium réussis en isolation. Développement sur develop uniquement. Référence visuelle, sessions de confiance, stockage partagé et adaptateurs à poursuivre. [Preuves](ADMIN_CENTER_7.md).
