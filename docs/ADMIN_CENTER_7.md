@@ -298,3 +298,14 @@ Sur double, deux portefeuilles, deux écritures et deux justificatifs demandent 
 Deux tests en échec avant correction sur f6a7ce0. Trois tests ajoutés. En isolation, 9/9 Finances sous Node 22, 302/302 applicatifs et 60/60 ciblés sous Node 24. TypeScript, Vite/PWA et Chromium Admin et PWA réussis, 35 ressources contrôlées hors ligne.
 
 AC7-03 reste ouvert. Une écriture antérieure cohérente ne démontre ni son immédiate antériorité ni l’exhaustivité du lot. Fournir un inventaire indépendant ordonné, confirmer la couverture des historiques et les horodatages serveur, vérifier les identités, l’audit partagé et les règles sous émulateur avant montage privé. Recette AI Studio sur copie isolée avec compte personnel en attente, navigateur connecté indisponible.
+
+
+## 19 décembre 2026 · Fournisseurs · [91d6fa0](https://github.com/caciquEmpires/e-topup/commit/91d6fa0c3e5187c8a1a886146f73f4c712873358)
+
+La synchronisation réserve le périmètre pendant 60 secondes au maximum avant la collecte. Les demandes concurrentes perdantes reçoivent un conflit sans interroger le flux. Aucune transaction SQLite ne reste ouverte pendant les appels. Après expiration, le travailleur précédent ne peut ni valider son résultat ni supprimer la nouvelle réservation. Un changement de catalogue ou un refus de permission détecté avant une page interrompt la collecte sans créer de faux incident. Un échec du journal annule la mise à jour et permet une reprise immédiate.
+
+Sur 20 connexions SQLite au même fichier temporaire et deux sources fictives, 40 appels avant correction sur 2c6ca81, deux après correction, une seule entrée de journal. Le cache des métriques regroupe 20 requêtes simultanées en une lecture sur double. Aucune lecture Firestore ajoutée au verrou. Le brouillon doit être disponible localement pour les contrôles par page. Aucun quota réel mesuré.
+
+Cinq tests ajoutés. En isolation, 23/23 contrôles fournisseurs, incidents et stockage sous Node 22, 307/307 applicatifs et 65/65 ciblés sous Node 24. TypeScript, Vite/PWA et Chromium réussis, dont 48 configurations UI-AC-01 et 35 ressources hors ligne.
+
+AC7-04 reste ouvert. La réservation suppose une base SQLite commune et une horloge cohérente. Une requête déjà partie peut survivre à l’expiration. Configurer les délais, les limites contractuelles et les adaptateurs autorisés, puis tester la reprise en environnement fournisseur isolé. Vérifier la persistance sur l’hôte privé avant raccordement. Recette AI Studio sur compte personnel en attente, navigateur connecté indisponible.
