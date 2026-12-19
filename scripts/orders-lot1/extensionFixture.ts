@@ -35,11 +35,11 @@ export async function extensionFixture(){
     products:[{id:'x',brandId:'b',categoryId:'c',name:'x',variants:[{sku:'item',name:'item',offers:[]}]}],
     suppliers:['a','b'].map(id=>({id,name:id})),
     supplierLinks:['a','b'].map(supplierId=>({supplierId,sku:'item',reference:'private-ref'}))};
-  const provider={offline:true,allowed:true,calls:0,draft};
+  const provider={offline:true,outages:[] as string[],allowed:true,calls:0,draft};
   policy.grants.push({action:'suppliers.monitor',scope,effect:'allow'});
   const supply:SupplySource={draft:()=>draft,canSync:()=>provider.allowed,feed:()=>async id=>{
     provider.calls++;
-    if(provider.offline&&id==='b')throw Error('private failure');
+    if(provider.offline&&(id==='b'||provider.outages.includes(id)))throw Error('private failure');
     return {next:null,changes:[{reference:'private-ref',available:true}]};
   }};
   const open=()=>openMerchantStore(file,{

@@ -39,6 +39,9 @@ test('Incidents · réviseur isolé, prise concurrente, révocation et reprise p
     assert.equal(assigned.items[0].mine,true);
     const other=await (await manager()).json();
     assert.equal(other.items[0].mine,false);
+    assert.equal(other.items[0].canRelease,false);
+    assert.equal((await manager(cmd(other,'release'))).status,403);
+    assert.equal(assigned.items[0].canRelease,true);
     assert.equal((await manager(cmd(other,'investigate'))).status,403);
     const active=await (await client(cmd(assigned,'investigate'))).json();
     assert.equal(active.items[0].status,'investigating');
@@ -46,6 +49,7 @@ test('Incidents · réviseur isolé, prise concurrente, révocation et reprise p
     assert.equal((await client(cmd(active,'release'))).status,403);
     assert.equal((await client()).status,403);
     const current=await (await manager()).json();
+    assert.equal(current.items[0].canRelease,true);
     const released=await (await manager(cmd(current,'release'))).json();
     assert.equal(released.items[0].status,'open');
     assert.equal(released.items[0].version,3);
@@ -91,7 +95,7 @@ test('Incidents · échec du journal annule la prise en charge',async()=>{
     try{db.exec("CREATE TRIGGER fail BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'audit'); END");}
     finally{db.close();}
     assert.equal((await manager(cmd(initial,'claim'))).status,503);
-    assert.deepEqual(await (await manager()).json(),initial);
+    assert.deepEqual((await (await manager()).json()).items,initial.items);
   }finally{admin.close();f.close();}
 });
 

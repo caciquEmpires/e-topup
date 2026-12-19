@@ -1,3 +1,4 @@
+import {t} from '../../utils/i18n';
 import {AppearanceEditor} from './AppearanceEditor';
 import {RoleManager} from './RoleManager';
 import {MerchantHistory} from './MerchantHistory';
@@ -99,8 +100,8 @@ function Extensions({user}:{user:User}){
   </>;
 }
 
-export function MerchantPanel({panel,user,theme,toggleTheme,verify}:{
-  panel:Panel;user:User;theme:string;toggleTheme:()=>void;verify:()=>void;
+export function MerchantPanel({panel,user,theme,toggleTheme,verify,language='fr'}:{
+  language?:'fr'|'es';panel:Panel;user:User;theme:string;toggleTheme:()=>void;verify:()=>void;
 }){
   return <div className="design-view">
     <p className="crumb">Administration</p><h1>{panels[panel]}</h1>
@@ -110,6 +111,7 @@ export function MerchantPanel({panel,user,theme,toggleTheme,verify}:{
         <h2>HEXZ</h2><p>Lecture à la demande de la connexion et des soldes. Aucune commande envoyée.</p>
         <Probe kind="hexz" user={user}/><a className="btn" href="#catalog">Catalogue et synchronisation HEXZ</a>
         <a className="btn" href="#order">Saisie et lecture de reçus</a>
+        <a className="btn" href="#suppliers/incidents" lang={language}>{t(language,'incident_title')}</a>
         <SupplyMonitor key={user.uid} user={user}/>
       </>}
       {panel==='appearance'&&<>

@@ -62,7 +62,7 @@ export function openMerchantStore(filename:string, authority: Authority) {
   }
   return {
     ...merchantContent(db,authority.media,authority.recoveryCopy===true,current,transaction,key,read,record),
-    ...merchantSupply(db,authority.supply,current,transaction,key,record),
+    ...merchantSupply(db,authority.supply,current,transaction,key,record,authority.directory),
     financeReport:merchantFinance(authority.finance,current,transaction,key,record),
     inspectRole:roles.inspect,
     reviewRole:roles.review,

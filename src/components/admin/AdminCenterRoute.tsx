@@ -1,3 +1,5 @@
+import {IncidentDesk,preferredLanguage} from './IncidentDesk';
+import {t} from '../../utils/i18n';
 import { onIdTokenChanged, type User } from 'firebase/auth';
 import {
   ArrowRight, LayoutDashboard, Landmark, LogOut, Megaphone, Package, Palette, PanelLeft,
@@ -96,7 +98,7 @@ function readLocation() {
   const [view = '', section = ''] = window.location.hash.slice(1).split('/');
   const id: ViewId = isPanel(view) || isModule(view) || view === walletOverview ||
     (ordersDemo && (view === ordersList || view === commercialCatalog || view === customerProfiles)) ? view : designDashboard;
-  return { id, section: id === walletOverview ? section : '' };
+  return { id, section: id === walletOverview || (id==='suppliers'&&section==='incidents') ? section : '' };
 }
 
 function getTheme(): Theme {
@@ -126,6 +128,7 @@ export default function AdminCenterRoute() {
   const [access, setAccess] = useState<Access>('checking');
   const [theme, setTheme] = useState(getTheme);
   const [position, setPosition] = useState(readLocation);
+  const [language,setLanguage]=useState(preferredLanguage);
   const [previousModule, setPreviousModule] = useState<ModuleId | null>(() =>
     isModule(position.id) ? position.id : null
   );
@@ -138,6 +141,9 @@ export default function AdminCenterRoute() {
   const searchInput = useRef<HTMLInputElement>(null);
   const searchDialog = useRef<HTMLDialogElement>(null);
   const uid = typeof access === 'object' ? access.uid : null;
+  const incidents=!!uid&&position.id==='suppliers'&&position.section==='incidents';
+  const lang=incidents?language:'fr';
+  const spanish=lang==='es';
   const refreshing = typeof access === 'object' && access.refreshing === true;
   const walletActive = position.id === walletOverview || position.id === 'giftcards' || position.id === 'deposits';
   const commandActive = position.id === 'order' || position.id === 'history' || position.id === ordersList;
@@ -206,7 +212,7 @@ export default function AdminCenterRoute() {
 
   useEffect(() => {
     if (!uid) return;
-    if (position.section) document.getElementById(position.section)?.scrollIntoView();
+    if (position.id===walletOverview && position.section) document.getElementById(position.section)?.scrollIntoView();
     else window.scrollTo(0, 0);
   }, [position, uid]);
 
@@ -265,24 +271,26 @@ export default function AdminCenterRoute() {
     return terms.every(term => haystack.includes(term));
   });
 
-  return <div className="admin-center" data-theme={theme} lang="fr">
+  return <div className="admin-center" data-theme={theme} data-incidents={incidents||undefined} lang={lang}>
     <a className="skip" href="#admin-content" onClick={event => {
       event.preventDefault();
       document.getElementById('admin-content')?.focus();
-    }}>Aller au contenu</a>
+    }}>{t(lang,'incident_skip')}</a>
     <header className="top no-print">
-      {uid && <button ref={menu} type="button" className="btn icon" aria-label="Afficher ou replier le menu"
+      {uid && <button ref={menu} type="button" className="btn icon" aria-label={t(lang,'incident_menu')}
         aria-controls="admin-navigation" aria-expanded={menuOpen} onClick={() => setMenuOpen(open => !open)}>
         <PanelLeft size={18} aria-hidden="true" />
       </button>}
-      <a className="brand" href="#dashboard"><img src={ETOPUP_LOGO_PATH} alt="E-TOPUP" /><span>Admin Center</span></a>
+      <a className="brand" href="#dashboard"><img src={incidents?'/assets/aistudio/_uiac-symbol.png':ETOPUP_LOGO_PATH} alt="E-TOPUP" /><span>{incidents?t(lang,'incident_center'):'Admin Center'}</span></a>
       <div className="top-actions">
-        {uid && <a className="btn icon" href="/?mode=client" target="_blank" rel="noopener" aria-label="Ouvrir la boutique client dans un nouvel onglet">
-          <Store size={17} aria-hidden="true" /><span className="store-label">Boutique</span></a>}
-        <button type="button" className="btn icon" onClick={toggleTheme} aria-label="Basculer le thème" aria-pressed={theme === 'dark'}>
+        {incidents&&<button type="button" className="btn" onClick={()=>setLanguage(spanish?'fr':'es')}
+          aria-label={spanish?'Français':'Español'}>{spanish?'FR':'ES'}</button>}
+        {uid && <a className="btn icon" href="/?mode=client" target="_blank" rel="noopener" aria-label={spanish?'Abrir la tienda en otra pestaña':'Ouvrir la boutique client dans un nouvel onglet'}>
+          <Store size={17} aria-hidden="true" /><span className="store-label">{t(lang,'incident_store')}</span></a>}
+        <button type="button" className="btn icon" onClick={toggleTheme} aria-label={incidents?t(lang,'incident_theme'):'Basculer le thème'} aria-pressed={theme === 'dark'}>
           <SunMoon size={18} aria-hidden="true" />
         </button>
-        {uid && <button type="button" className="btn icon" aria-label="Déconnexion" disabled={authBusy} onClick={() => void runAuthAction(signOutUser)}>
+        {uid && <button type="button" className="btn icon" aria-label={t(lang,'incident_logout')} disabled={authBusy} onClick={() => void runAuthAction(signOutUser)}>
           <LogOut size={17} aria-hidden="true" />
         </button>}
       </div>
@@ -291,9 +299,15 @@ export default function AdminCenterRoute() {
     {refreshing && <p role="status" className="notice">Vérification de la session…</p>}
     {uid ? <div hidden={refreshing} className="layout" id="admin-layout" data-collapsed={!menuOpen}>
       <aside className="side no-print" id="admin-navigation" data-open={menuOpen}>
-        <nav aria-label="Administration">
-          <p className="nav-heading">Espace marchand</p>
+        {incidents&&<img className="incident-brand" src="/assets/aistudio/_uiac-wordmark.png" alt="E-TOPUP"/>}
+        <nav aria-label={spanish?'Administración':'Administration'}>
+          <p className="nav-heading">{t(lang,'incident_merchant')}</p>
           <ul>{merchantNav.map(({ label, icon: Icon, target }) => {
+            const name=spanish?({
+              dashboard:'Panel',order:'Pedidos',orders:'Pedidos',catalog:'Catálogo','commercial-catalog':'Catálogo',
+              clients:'Clientes','customer-profiles':'Clientes',finance:'Finanzas',suppliers:'Proveedores',storefront:'Tienda',
+              appearance:'Apariencia',extensions:'Extensiones',users:'Usuarios',tools:'Herramientas',settings:'Configuración'
+            } as Record<string,string>)[target]??label:label;
             const icon = <Icon size={17} aria-hidden="true" />;
             if (target === walletOverview && walletActive) return <li key={label}>
               <details open>
@@ -304,7 +318,8 @@ export default function AdminCenterRoute() {
             const isOrders = target === 'order' || target === ordersList;
             const active = isOrders ? commandActive : position.id === target;
             return <li key={label}>
-              <a className="nav-item" href={'#' + target} aria-current={active ? 'page' : undefined}>{icon}{label}</a>
+              <a className="nav-item" href={'#' + target} aria-current={active ? 'page' : undefined}>{icon}{name}</a>
+              {target==='suppliers'&&active&&<ul className="sub"><li><a href="#suppliers/incidents" aria-current={incidents?'page':undefined}>{t(incidents?lang:language,'incident_title')}</a></li></ul>}
               {isOrders && commandActive && <ul className="sub">
                 {ordersDemo && <li><a href="#orders">Toutes les commandes</a></li>}
                 <li><a href="#order">Nouvelle commande</a></li>
@@ -337,9 +352,10 @@ export default function AdminCenterRoute() {
           <CustomersReadView key={uid} user={auth.currentUser} scope="demo-commerce" />
         )}
         {position.id === walletOverview && <WalletOverview uid={uid} />}
-        {isPanel(position.id) && !refreshing && auth.currentUser?.uid === uid &&
+        {incidents&&!refreshing&&auth.currentUser?.uid===uid&&<IncidentDesk key={uid} user={auth.currentUser} lang={lang}/>}
+        {!incidents && isPanel(position.id) && !refreshing && auth.currentUser?.uid === uid &&
           <MerchantPanel key={uid + ':' + position.id} panel={position.id} user={auth.currentUser}
-            theme={theme} toggleTheme={toggleTheme} verify={() => setRetry(n => n + 1)} />}
+            theme={theme} toggleTheme={toggleTheme} language={language} verify={() => setRetry(n => n + 1)} />}
         {selectedModule && <div hidden={!isModule(position.id)}>
           <div className="design-view"><p className="crumb">Administration{walletActive ? ' / e-Wallet' : ''}</p><h1>{selectedModule.title}</h1></div>
           <App key={uid} workspace={{ uid, view: selectedModule.view, subTab: selectedModule.subTab, theme, onNavigate: navigateLegacy }} />

@@ -1,3 +1,4 @@
+import {checkIncidents} from './incident-browser.mjs';
 import {extensionFixture} from './extensionFixture.ts';
 import {observeFixtureDelivery} from '../../src/server/orders/fixtureDelivery.ts';
 import {fixture,event,grant} from './proof-fixture.ts';
@@ -54,6 +55,7 @@ for(const f of ['dashboard.html','ewallet.html','styles.css'])
 const registry=await extensionFixture();
 const browser=await chromium.launch({executablePath:process.env.ETOPUP_CHROME_PATH,args:['--disable-background-networking']});
 try {
+  await checkIncidents(browser,resources,origin);
   const ctx=await browser.newContext({viewport:{width:1440,height:1000},serviceWorkers:'block',colorScheme:'light'});
   const errors=[],sessions=[];
   const sample=fixture('demo-commerce');

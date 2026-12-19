@@ -27,7 +27,11 @@ export function merchantIncidentRouter(verify:Verify){
     try{
       session=await verify(token);
       if(!session)return void res.sendStatus(401);
-      res.json(session.store.reviewIncidents(session.scope,write?{id,action,context,version,generation}:undefined));
+      const view=session.store.reviewIncidents(session.scope,write?{id,action,context,version,generation}:undefined);
+      if(typeof view.observedAt!=='number')return void res.json(view);
+      const remaining=60000-(Date.now()-view.observedAt);
+      if(remaining<=0||remaining>60000)return void res.json({stale:true,items:[]});
+      res.json({...view,remaining});
     }catch(error){
       res.sendStatus(error instanceof Forbidden?403:error instanceof SupplyConflict?409:503);
     }finally{session?.store.close();}
