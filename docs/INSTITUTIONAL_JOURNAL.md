@@ -123,3 +123,7 @@ Sur le build local, 72 combinaisons de démarrage sous Chromium (six largeurs, d
 
 ## 19 décembre 2026 · UI-AG-01 et UI-AG-02 v1.1
 Approbation graphique propriétaire sans réserve (7/7). [Référence](design/UI-AG-01-02.md), commit be09a635061d5f166406fc366cee6fd2b1062873. Empreinte HTML vérifiée localement; original à archiver ultérieurement. Développement Agent explicitement différé; Work poursuit E-TOPUP 2.0. Aucun changement applicatif ni publication. Prochaine conception UI-AG-03.
+
+
+## 19 décembre 2026 · UI-AG-03 v1.0
+Approbation propriétaire sans réserve, 7/7. [Référence](design/UI-AG-03.md), commit 3696450a92898a27aeb3aa2e06bbd40c2bca6c82. Empreinte SHA-256 et taille du HTML vérifiées localement; original à archiver ultérieurement. Trois interfaces Agent approuvées sur douze. Conception uniquement, implémentation Work différée, aucun changement applicatif ni publication. Prochaine conception UI-AG-04.
