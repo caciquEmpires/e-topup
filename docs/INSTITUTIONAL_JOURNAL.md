@@ -164,3 +164,7 @@ Le propriétaire approuve sans réserve e-Wallet Agent. [Référence](design/UI-
 
 ## 19 décembre 2026 · Approbation UI-AG-08 v1.0 Premium
 Le propriétaire approuve sans réserve Commissions et réinvestissement Agent. [Référence](design/UI-AG-08.md), commit af768fa50b9cffa6c6b6e227a568eea83053c5fd. Huit interfaces conçues et approuvées sur douze, aucune implémentation Agent autorisée. Marge distincte des commissions, gains confirmés disponibles réinvestissables dans la même devise. Taux fictifs non officiels. Original HTML à archiver, empreinte à vérifier, recette navigateur différée. Aucun changement applicatif ni publication. Prochaine conception UI-AG-09 Retraits Agent Premium.
+
+
+## 19 décembre 2026 · Approbation UI-AG-09 v1.0 Premium
+Le propriétaire approuve sans réserve Retraits Agent. [Référence](design/UI-AG-09.md), commit b3cb5788e44d42f5e864d91fff56288cca30a80e. Neuf interfaces conçues et approuvées sur douze, aucune implémentation Agent autorisée. Profits via OTOSOL, réservation et preuve avant débit définitif, refus libérant les fonds, incertitude maintenant la réserve. Capital exceptionnel distinct de la clôture, une réussite par 30 jours glissants. Prototype fictif, frais partenaire simulés, original HTML à archiver, empreinte à vérifier, recette navigateur différée. Aucun changement applicatif ni publication. Prochaine conception UI-AG-10 Personnalisation des reçus électroniques Premium.
