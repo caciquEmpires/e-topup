@@ -231,3 +231,20 @@ Le navigateur appelle /api/admin/supply-incidents à l’ouverture, sur relectur
 ## 19 décembre 2026 · UI-PWA-01 v1.1 · [dca355f](https://github.com/caciquEmpires/e-topup/commit/dca355f2a513e06ac8a2bf624a37352d40a899cb)
 
 La commande partagée est accessible dans la navigation de l’espace marchand, indépendamment du rôle admis par la session. Invitation sur le tableau de bord. Aucune extension des permissions. Les réserves propres aux sept modules restent ouvertes.
+
+
+## 19 décembre 2026 · Reprise après expiration · [6d8ea16](https://github.com/caciquEmpires/e-topup/commit/6d8ea167b5043bda5cebc36ba792cf2e38b0b12f)
+
+### Utilisateurs
+
+Dans Utilisateurs, saisir le collaborateur, choisir Réviseur et Révoquer ce rôle, vérifier puis confirmer. Une délégation expirée peut maintenant être révoquée explicitement sans réouverture des accès. Le gestionnaire doit toujours présenter un second facteur récent et le droit roles.manage dans le périmètre. La confirmation dépend de la révision, de l’échéance et de son état. Après renouvellement ou franchissement de l’échéance, refaire la vérification. Les rôles analyste et éditeur gardent leurs conditions antérieures.
+
+### Fournisseurs
+
+Après révocation, relire les incidents puis remettre séparément le dossier en attente avec les droits incidents.manage et roles.manage. Aucun changement automatique de titulaire ni déclaration de rétablissement. Deux appels fournisseur à la synchronisation du test HTTP, toujours deux après traitement. Aucun ajout de lecture Firestore. Quotas et cache réels non mesurés.
+
+### Outils
+
+Le journal enregistre séparément la révocation et la remise en attente. En cas d’échec de journalisation, la révocation est annulée et la reprise reste refusée.
+
+Deux tests HTTP reproduisaient le blocage avant correction. Après correction sur Node 24, 286/286 tests applicatifs, 44/44 contrôles ciblés dont 6 scénarios incidents, TypeScript et Vite/PWA réussis. Chromium isolé a parcouru Utilisateurs puis Fournisseurs, les 48 configurations UI-AC-01 et les sept destinations marchandes. Contrôle PWA hors ligne réussi sur 35 ressources. AC7-04 et AC7-06 restent ouverts. La recette utilise Express, SQLite temporaire, annuaire et sessions de test. Une attribution sans preuve exploitable ou un profil retiré de l’annuaire demeure bloqué. Vérifier les profils désactivés, la persistance partagée et les adaptateurs privés avant livraison. Recette AI Studio à rejouer sur copie isolée du commit avec le compte personnel. Navigateur connecté indisponible à ce contrôle.
