@@ -168,3 +168,8 @@ UI-PWA-01 v1.1 confirmée, démarrage dégradé testé sur develop. Les états n
 ## 19 décembre 2026 · Reprise après expiration · [6d8ea16](https://github.com/caciquEmpires/e-topup/commit/6d8ea167b5043bda5cebc36ba792cf2e38b0b12f)
 
 Utilisateurs et Fournisseurs permettent désormais la reprise contrôlée après expiration d’un rôle de réviseur sur l’hôte privé. AC7-04 et AC7-06 restent ouverts. La recette utilise Express, SQLite temporaire, annuaire et sessions de test. Une attribution sans preuve exploitable ou un profil retiré de l’annuaire demeure bloqué. Vérifier les profils désactivés, la persistance partagée et les adaptateurs privés avant livraison. Recette AI Studio à rejouer sur copie isolée du commit avec le compte personnel. Navigateur connecté indisponible à ce contrôle. Développement actif, sans publication.
+
+
+## 19 décembre 2026 · Outils · Journal multi-instance · [e7d480c](https://github.com/caciquEmpires/e-topup/commit/e7d480cf8d9e3686dee802eec8268de5ebdcd713)
+
+Reprise du journal interinstances disponible sur le serveur privé configurable. AC7-05 reste ouvert. L’hôte privé doit fournir une identité vérifiée, une source commune cohérente et la configuration dédiée. Définir la rétention, tester la rotation sur l’hébergement cible et valider la récupération sur copie isolée. Le contrôle de continuité porte sur la prochaine ligne visible, sans garantie d’exhaustivité de tout l’historique. Aucune purge effectuée hors tests. Développement actif des sept modules, sans publication.
