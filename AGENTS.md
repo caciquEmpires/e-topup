@@ -29,3 +29,7 @@ UI-PWA-01 approuvée : lire docs/design/UI-PWA-01.md avant raccordement de l'ins
 
 ## Standard de design et rédaction — 19 décembre 2026
 Toutes les interfaces E-TOPUP : design épuré, moderne, simple et intuitif, priorité mobile/tablette, hiérarchie claire, textes courts et naturels FR/ES, icônes cohérentes, animations discrètes et utiles. Préserver accessibilité, informations financières et de sécurité indispensables. Maquettes HTML-first avec affichage initial HTML natif même sans JavaScript; interactions enrichies progressivement, logos originaux. UI-PWA-01 v1.1 remplace v1.0; lire docs/design/UI-PWA-01.md. Aucun changement des autorisations de production.
+
+
+### Direction artistique permanente — 19 décembre 2026
+Décision propriétaire : moderne, épuré, premium et cohérent, pas forcément simple visuellement. Usage intuitif, composants soignés, hiérarchie claire, relief subtil, icônes cohérentes, animations utiles et accessibles. Conserver logos originaux, noir/or, FR/ES, clair/sombre, mobile-first, HTML-first et affichage initial sans JS pour les prototypes. Ne pas simplifier au détriment des informations financières ou de la sécurité. Cette règle affine le standard précédent, ne déclenche aucune refonte ni implémentation Agent. UI-AG-05 v1.1 reste à approuver.
