@@ -142,3 +142,8 @@ AC7-05 / AC7-07 · Contrôle de récupération sans persistance du contenu véri
 ## 19 décembre 2026 · Extensions et Apparence · [b85274a](https://github.com/caciquEmpires/e-topup/commit/b85274a75e56ec124e3d7ef10c24ae714cf0257c)
 
 AC7-01 / AC7-07 · Les formulaires partageaient le même contexte par périmètre. Une révocation pendant la résolution de la médiathèque pouvait aussi laisser aboutir une sauvegarde. Les contrôles rejettent les contextes périmés et les retraits d’accès intervenant pendant l’opération. AC7-01 et AC7-07 restent ouverts. L’hôte privé doit fournir une session vérifiée à chaque requête, actualiser la version de la politique après changement de droits et garantir une persistance commune. Tester le changement de compte sur cet hôte et rejouer la recette sur copie isolée avec le compte personnel AI Studio. Navigateur connecté indisponible.
+
+
+## 19 décembre 2026 · Finances · [b5c978c](https://github.com/caciquEmpires/e-topup/commit/b5c978c79ecc36e34cd1ff0ae31882b4580cf04f)
+
+AC7-03 reste ouvert. Une écriture antérieure cohérente ne démontre ni son immédiate antériorité ni l’exhaustivité du lot. Fournir un inventaire indépendant ordonné, confirmer la couverture des historiques et les horodatages serveur, vérifier les identités, l’audit partagé et les règles sous émulateur avant montage privé. Recette AI Studio sur copie isolée avec compte personnel en attente, navigateur connecté indisponible. Tester également les références manquantes, collisions entre portefeuilles, écritures postérieures à la clôture et lots de 60 et 61 documents.
