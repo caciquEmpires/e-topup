@@ -37,3 +37,7 @@ Décision propriétaire : moderne, épuré, premium et cohérent, pas forcément
 
 ### Référence Premium approuvée — 19 décembre 2026
 UI-AG-05 v1.1 Premium est approuvée sans réserve et remplace v1.0 comme référence graphique active. Voir docs/design/UI-AG-05.md. Elle guide les prochaines conceptions E-TOPUP; aucune refonte automatique, aucune implémentation Agent avant autorisation explicite. La mention antérieure d'approbation en attente est supersédée.
+
+
+### Référence visuelle principale Premium — 19 décembre 2026
+UI-AG-05 v1.1 Premium, approuvée sans réserve par le propriétaire, remplace v1.0 et devient la référence visuelle principale des futures conceptions E-TOPUP (boutique, client, Agent, e-Wallet, e-Pay, Admin Center). Voir docs/design/UI-AG-05.md. Appliquer la cohérence visuelle sans modifier les règles métier, droits ou sécurité. Cette approbation ne déclenche aucune refonte ni implémentation Work; programme Agent différé.
