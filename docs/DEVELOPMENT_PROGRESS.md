@@ -477,3 +477,6 @@ Suivi multisource, incidents et synchronisation des observations reliés au pann
 
 ## 18 décembre 2026 · Outils · [d922ca0](https://github.com/caciquEmpires/e-topup/commit/d922ca0e999ba3c6e0a5d7a13d16fd987d0c6f1b)
 Journal privé consultable, filtré et paginé. 278/278, 36/36 ciblés et Chromium réussis en isolation. [Preuves et limites](ADMIN_CENTER_7.md).
+
+## 18 décembre 2026 · Utilisateurs · [dd2bf3e](https://github.com/caciquEmpires/e-topup/commit/dd2bf3ea6369354c0cd9be16ab8a9b110a1fdf23)
+Délégation temporaire et révocation reliées au panneau privé. 280/280 tests, 38/38 ciblés et Chromium réussis en isolation. [Preuves](ADMIN_CENTER_7.md).

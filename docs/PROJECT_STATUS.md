@@ -137,3 +137,6 @@ Panneau et routeur reliés en environnement privé. AC7-04 ouvert. Aucune activa
 
 ## 18 décembre 2026 · Outils · [d922ca0](https://github.com/caciquEmpires/e-topup/commit/d922ca0e999ba3c6e0a5d7a13d16fd987d0c6f1b)
 Consultation du journal intégrée au panneau privé et vérifiée localement. AC7-05 ouvert, recette Studio en attente. [Détails](ADMIN_CENTER_7.md).
+
+## 18 décembre 2026 · Utilisateurs · [dd2bf3e](https://github.com/caciquEmpires/e-topup/commit/dd2bf3ea6369354c0cd9be16ab8a9b110a1fdf23)
+Gestion des trois rôles temporaires intégrée sur serveur privé isolé. AC7-06 ouvert. Recette Studio en attente. [Détails](ADMIN_CENTER_7.md).

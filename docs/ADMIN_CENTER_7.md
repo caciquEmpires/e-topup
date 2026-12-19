@@ -160,3 +160,23 @@ Preuve Work en isolation avec Express, SQLite temporaire et identité fictive. T
 | Paramètres | Régression des tests de configuration. Aucun nouveau raccordement au journal. |
 
 Recette Studio à effectuer sur clone isolé de [d922ca0](https://github.com/caciquEmpires/e-topup/commit/d922ca0e999ba3c6e0a5d7a13d16fd987d0c6f1b), compte personnel uniquement. Rejouer npm run test:rc, npm run lint, npm run build puis node scripts/orders-lot1/admin-browser.mjs avec ETOPUP_PLAYWRIGHT_MODULE et ETOPUP_CHROME_PATH. Vérifier les pages après révocation et le retour au début sur expiration. Navigateur connecté indisponible, aucun envoi effectué.
+
+## 18 décembre 2026 · Utilisateurs · [dd2bf3e](https://github.com/caciquEmpires/e-topup/commit/dd2bf3ea6369354c0cd9be16ab8a9b110a1fdf23)
+
+Le panneau privé réutilise les trois rôles existants. Un gestionnaire saisit un identifiant de collaborateur connu, choisit éditeur (cms.edit), réviseur (incidents.manage) ou analyste (wallets.reconcile), puis vérifie et confirme une attribution ou une révocation. Les durées proposées sont 15, 30 ou 60 minutes à partir de la vérification. L’échéance enregistrée ne prouve pas un accès effectif. Modifier la sélection invalide la prévisualisation. Pas de recherche dans les comptes clients.
+
+POST /api/admin/roles/review et /confirm. Le serveur impose le périmètre de session, roles.manage et un second facteur récent de cinq minutes maximum. Il contrôle l’éligibilité, les refus explicites et les droits transmis. Confirmation opaque valable deux minutes liée au destinataire, à son profil, au gestionnaire, au rôle, au périmètre, à la durée et à la révision. Relecture en transaction et audit atomique. Aucun identifiant dans la chaîne de requête. Aucune mise en cache HTTP ni lecture automatique. Clé éphémère du routeur, nouvelle vérification après redémarrage ou changement d’instance.
+
+Preuve Work sur annuaire et second facteur fictifs, serveur Express et SQLite temporaire. Deux confirmations concurrentes donnent une attribution et un conflit. Refus sur changement de profil, de durée, de périmètre, verrouillage, auto-attribution et second facteur absent ou périmé. Chromium vérifie l’annulation, la modification de durée, l’attribution éditeur, la révocation et le refus sans second facteur. Navigation et carte existantes conservées, quatre largeurs de 320 à 1440 px en clair et sombre sans débordement horizontal. Node 24, 280/280 sur test:rc, 38/38 ciblés, TypeScript et Vite/PWA réussis. Aucun accès Firestore réel. Le test distinct des métriques groupe 20 demandes en une lecture sur double.
+
+| Module | Portée de la vérification |
+| --- | --- |
+| Utilisateurs | Gestion sur annuaire privé isolé. AC7-06 reste ouvert. |
+| Finances | L’analyste lit le rapprochement, ne peut exporter et perd son accès dès la requête suivant la révocation. |
+| Outils | Attribution, rapprochement puis révocation consignés dans l’ordre. |
+| Apparence | Attribution éditeur via panneau et tests existants du CMS privé rejoués. |
+| Fournisseurs | Suivi rejoué. Le parcours de traitement délégué des incidents reste à raccorder. |
+| Extensions | Registre et refus rejoués. Aucun droit de gestion transmis par ces rôles. |
+| Paramètres | Tests de configuration rejoués. Aucun nouveau droit délégué. |
+
+Recette Studio à effectuer depuis le compte personnel sur clone isolé de [dd2bf3e](https://github.com/caciquEmpires/e-topup/commit/dd2bf3ea6369354c0cd9be16ab8a9b110a1fdf23). Lancer npm run test:rc, npm run lint, npm run build puis node scripts/orders-lot1/admin-browser.mjs avec ETOPUP_PLAYWRIGHT_MODULE et ETOPUP_CHROME_PATH. Contrôler le retrait d’accès entre deux sessions fictives. Le navigateur connecté reste indisponible, aucun envoi effectué.

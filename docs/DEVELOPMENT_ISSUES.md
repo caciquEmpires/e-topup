@@ -96,3 +96,6 @@ Fournir les adaptateurs autorisés de catalogue et de flux, leurs délais et lim
 
 ## AC7-05 · Outils · ouvert le 18 décembre 2026 · [d922ca0](https://github.com/caciquEmpires/e-topup/commit/d922ca0e999ba3c6e0a5d7a13d16fd987d0c6f1b)
 Raccorder le journal à une autorité de session et une persistance partagée, vérifier rétention et reprise de pagination entre instances. Préparer séparément la gestion des clés de sauvegarde et le parcours de récupération sur copie isolée. Aucun montage public ni restauration sur base active.
+
+## AC7-06 · Utilisateurs · ouvert le 18 décembre 2026 · [dd2bf3e](https://github.com/caciquEmpires/e-topup/commit/dd2bf3ea6369354c0cd9be16ab8a9b110a1fdf23)
+Raccorder annuaire de confiance, sessions déléguées, preuve serveur du second facteur et persistance partagée. Vérifier les révocations entre instances et le renouvellement des confirmations. Relier le droit incidents.manage au traitement des incidents. Aucun montage public ni modification de comptes réels.

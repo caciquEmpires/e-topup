@@ -67,3 +67,6 @@ Pour rendre les incidents consultables sans solliciter les fournisseurs à chaqu
 
 ## 18 décembre 2026 · Outils · [d922ca0](https://github.com/caciquEmpires/e-topup/commit/d922ca0e999ba3c6e0a5d7a13d16fd987d0c6f1b)
 Pour consulter les opérations sans exposer les identifiants, le panneau lit une projection limitée aux dates et actions. Pagination authentifiée et filtrage serveur. 278 tests, TypeScript, PWA et Chromium réussis en isolation. Livraison develop uniquement. Autorité partagée, durabilité et recette Studio restent requises. [Preuves](ADMIN_CENTER_7.md).
+
+## 18 décembre 2026 · Utilisateurs · [dd2bf3e](https://github.com/caciquEmpires/e-topup/commit/dd2bf3ea6369354c0cd9be16ab8a9b110a1fdf23)
+Pour prévenir les attributions sur une sélection périmée, vérification et confirmation sont liées aux versions du gestionnaire, du profil et du rôle. Réutilisation des droits existants, échéances proposées dans la limite d’une heure. 280 tests, TypeScript, PWA et Chromium réussis en isolation. Livraison develop uniquement. Annuaire, preuve du second facteur, persistance partagée et recette Studio restent requis. [Preuves](ADMIN_CENTER_7.md).
