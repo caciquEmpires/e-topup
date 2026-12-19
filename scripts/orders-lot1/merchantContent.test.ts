@@ -238,3 +238,38 @@ test('Outils · sauvegarde interrompue si le droit de restauration est retiré e
     assert.deepEqual(f.a.history(scope),before);
   }finally{db.close();f.close();}
 });
+
+test('Apparence · révocation pendant la résolution des médias, aucune édition ni journal partiel',()=>{
+  const f=fixture();
+  const db=openMerchantStore(f.file,{current:()=>f.manager,
+    media:()=>{f.policy.revoked=true;return f.library;},
+    snapshot:()=>{throw Error('unexpected');}});
+  try{
+    assert.throws(()=>db.changeContent(scope,0,0,save),Forbidden);
+    f.policy.revoked=false;
+    const normal=f.open();
+    try{
+      assert.equal(normal.contentView(scope,'draft').generation,0);
+      assert.deepEqual(normal.history(scope),[]);
+    }finally{normal.close();}
+    assert.throws(()=>db.contentView(scope,'draft'),Forbidden);
+  }finally{db.close();f.clean();}
+});
+
+test('Apparence · une délégation renouvelée impose de relire le brouillon',()=>{
+  const f=fixture(),manager=f.open(),first=f.open(f.editor);
+  try{
+    manager.changeRole('editor','editor',0,Date.now()+60000);
+    const old=first.contentView(scope,'draft');
+    manager.changeRole('editor','editor',1,null);
+    manager.changeRole('editor','editor',2,Date.now()+60000);
+    const renewed=f.open({...f.editor,actor:{uid:'editor',version:3}});
+    try{
+      assert.throws(()=>renewed.changeContent(scope,0,0,save,old.context));
+      const fresh=renewed.contentView(scope,'draft');
+      assert.equal(fresh.generation,0);
+      assert.notEqual(fresh.context,old.context);
+      assert.equal(renewed.changeContent(scope,0,0,save,fresh.context).generation,1);
+    }finally{renewed.close();}
+  }finally{manager.close();first.close();f.clean();}
+});

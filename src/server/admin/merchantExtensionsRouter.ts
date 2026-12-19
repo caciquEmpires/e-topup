@@ -1,18 +1,10 @@
 import {Router,json,type ErrorRequestHandler} from 'express';
-import {createHash} from 'node:crypto';
 import {Forbidden,type Scope} from './access.ts';
-import {modules,inspectModules,type State} from './extensions.ts';
+import {modules,inspectModules} from './extensions.ts';
 import type {openMerchantStore} from './merchantStore.ts';
 
 type Session={scope:Scope;store:ReturnType<typeof openMerchantStore>};
 type Verify=(token:string)=>Promise<Session|undefined>;
-// A stale screen must not change another scope with the same revision.
-// This is a comparison token only. The verified session supplies the scope.
-function view(scope:Scope,state:State){
-  const {entity,market,region,currency}=scope;
-  const context=createHash('sha256').update(JSON.stringify([entity,market,region,currency])).digest('hex');
-  return {context,revision:state.revision,active:state.active};
-}
 export function merchantExtensionsRouter(verify:Verify){
   const router=Router();
   router.use((_req,res,next)=>{
@@ -31,20 +23,19 @@ export function merchantExtensionsRouter(verify:Verify){
       if(!session)return void res.sendStatus(401);
       const {scope,store}=session;
       const state=store.registry(scope);
-      const result=view(scope,state);
-      if(req.method==='GET')return void res.json(result);
+      if(req.method==='GET')return void res.json(state);
       const {context,revision,id,enabled}=req.body??{};
       if(!req.is('application/json')||!Number.isSafeInteger(revision)||typeof context!=='string'||
         typeof id!=='string'||!modules.some(m=>m===id)||id==='core'||typeof enabled!=='boolean'||
         Object.keys(req.body).length!==4)return void res.sendStatus(400);
-      if(context!==result.context||revision!==state.revision)return void res.sendStatus(409);
+      if(context!==state.context||revision!==state.revision)return void res.sendStatus(409);
       const list=inspectModules(state);
       const target=list.find(m=>m.id===id)!;
       if(enabled?target.missing.length:list.some(m=>m.enabled&&m.requires.some(dep=>dep===id)))
         return void res.sendStatus(409);
       // The transaction checks the version, permissions and dependencies again.
-      const next=store.change(scope,revision,target.id,enabled);
-      res.json(view(scope,next));
+      const next=store.change(scope,revision,target.id,enabled,context);
+      res.json({...next,context});
     }catch(error){
       if(error instanceof Forbidden)return void res.sendStatus(403);
       res.sendStatus(error instanceof Error&&error.message==='Modification de module refusée'?409:503);

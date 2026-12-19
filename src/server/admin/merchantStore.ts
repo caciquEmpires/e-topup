@@ -1,3 +1,4 @@
+import {formContext} from './merchantContext.ts';
 import {eventKind,type EventKind,type AuditPage} from './merchantEvents.ts';
 import {encodePageCursor,decodePageCursor} from '../pageCursor.ts';
 import {merchantFinance,type FinanceSource} from './merchantFinance.ts';
@@ -5,7 +6,7 @@ import {merchantContent,type MediaLibrary} from './merchantContent.ts';
 import {merchantSupply,type SupplySource} from './merchantSupply.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
-import { authorize, type Operator, type Policy, type Scope } from './access.ts';
+import { authorize, Forbidden, type Operator, type Policy, type Scope } from './access.ts';
 import { inspectModules, setModule, modules, type State, type ModuleId } from './extensions.ts';
 import { walletReport, type Statement } from './walletReport.ts';
 
@@ -69,17 +70,19 @@ export function openMerchantStore(filename:string, authority: Authority) {
     changeRole:roles.update,
     close:()=>db.close(),
     registry(scope:Scope){
-      const {actor,policy}=current();
-      authorize(policy,actor,'extensions.manage',scope,Date.now());
-      return read(scope);
+      const context=formContext(current(),scope,'extensions.manage');
+      return {...read(scope),context};
     },
-    change(scope:Scope,expected:number,id:ModuleId,enabled:boolean){
+    change(scope:Scope,expected:number,id:ModuleId,enabled:boolean,expectedContext?:string){
       return transaction(()=>{
-        const {actor,policy}=current();
-        authorize(policy,actor,'extensions.manage',scope,Date.now());
+        const session=current();
+        const {actor,policy}=session;
+        const context=formContext(session,scope,'extensions.manage');
+        if(expectedContext!==undefined&&context!==expectedContext)throw Error('Modification de module refusée');
         if(typeof id!=='string') throw Error('Module invalide');
         const old=read(scope);
         const next=setModule(old,expected,id,enabled,actor,policy,scope,Date.now());
+        if(formContext(current(),scope,'extensions.manage')!==context)throw new Forbidden();
         if(next!==old){
           db.prepare('INSERT OR REPLACE INTO registry(scope,revision,active) VALUES(?,?,?)')
             .run(key(scope),next.revision,JSON.stringify(next.active));

@@ -1,3 +1,4 @@
+import {formContext} from './merchantContext.ts';
 import {sealContent,unsealContent} from './contentArchive.ts';
 import type {DatabaseSync} from 'node:sqlite';
 import {authorize,Forbidden,type Scope,type Operator} from './access.ts';
@@ -102,8 +103,8 @@ export function merchantContent(db:DatabaseSync,library:MediaLibrary|undefined,r
     contentView(scope:Scope,view:'draft'|'preview'|'release',lang:'fr'|'es'='fr'){
       if(!['draft','preview','release'].includes(view)||!['fr','es'].includes(lang))throw new ContentConflict();
       return transaction(()=>{
-        const {actor,policy}=current();
-        authorize(policy,actor,view==='release'?'cms.publish':'cms.edit',scope,Date.now());
+        const right=view==='release'?'cms.publish':'cms.edit';
+        const context=formContext(current(),scope,right);
         const modules=registry(scope);
         enabled(modules);
         const work=load(scope,modules), allowed=assets(scope);
@@ -111,14 +112,18 @@ export function merchantContent(db:DatabaseSync,library:MediaLibrary|undefined,r
           draft:work?{revision:work.draft.revision,site:validateSite(work.draft.site,allowed)}:null,
           assets:[...allowed],versions:work?.versions.map(x=>x.revision)??[],published:work?.published??null
         }:work?renderEdition(work,lang,view==='preview',allowed):null;
-        return {generation:work?.generation??0,registryRevision:modules.revision,data};
+        if(formContext(current(),scope,right)!==context)throw new Forbidden();
+        return {generation:work?.generation??0,registryRevision:modules.revision,data,context};
       });
     },
-    changeContent(scope:Scope,generation:number,registryRevision:number,cmd:ContentCommand){
+    changeContent(scope:Scope,generation:number,registryRevision:number,cmd:ContentCommand,expectedContext?:string){
       return transaction(()=>{
-        const {actor,policy}=current();
+        const session=current();
+        const {actor,policy}=session;
         if(!cmd||!['save','restore','publish'].includes(cmd.action))throw new ContentConflict();
-        authorize(policy,actor,cmd.action==='publish'?'cms.publish':'cms.edit',scope,Date.now());
+        const right=cmd.action==='publish'?'cms.publish':'cms.edit';
+        const context=formContext(session,scope,right);
+        if(expectedContext!==undefined&&expectedContext!==context)throw new ContentConflict();
         const modules=registry(scope);
         enabled(modules);
         const work=load(scope,modules);
@@ -137,6 +142,7 @@ export function merchantContent(db:DatabaseSync,library:MediaLibrary|undefined,r
           if(error instanceof Forbidden)throw error;
           throw new ContentConflict('Contenu ou transition invalide');
         }
+        if(formContext(current(),scope,right)!==context)throw new Forbidden();
         const {draft,versions,published}=next;
         if(work!==next){
           const stored:Stored={draft,versions,published,generation:next.generation};
