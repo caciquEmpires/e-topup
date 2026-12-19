@@ -140,3 +140,6 @@ Consultation du journal intégrée au panneau privé et vérifiée localement. A
 
 ## 18 décembre 2026 · Utilisateurs · [dd2bf3e](https://github.com/caciquEmpires/e-topup/commit/dd2bf3ea6369354c0cd9be16ab8a9b110a1fdf23)
 Gestion des trois rôles temporaires intégrée sur serveur privé isolé. AC7-06 ouvert. Recette Studio en attente. [Détails](ADMIN_CENTER_7.md).
+
+## 19 décembre 2026 · Apparence · [f3696b6](https://github.com/caciquEmpires/e-topup/commit/f3696b697544b2ebc3d2df5035736a6dac55bf64)
+Édition et sauvegarde du brouillon en environnement privé. AC7-07 ouvert. Aucune publication ni validation Studio. [Détails](ADMIN_CENTER_7.md).

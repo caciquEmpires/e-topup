@@ -180,3 +180,23 @@ Preuve Work sur annuaire et second facteur fictifs, serveur Express et SQLite te
 | Paramètres | Tests de configuration rejoués. Aucun nouveau droit délégué. |
 
 Recette Studio à effectuer depuis le compte personnel sur clone isolé de [dd2bf3e](https://github.com/caciquEmpires/e-topup/commit/dd2bf3ea6369354c0cd9be16ab8a9b110a1fdf23). Lancer npm run test:rc, npm run lint, npm run build puis node scripts/orders-lot1/admin-browser.mjs avec ETOPUP_PLAYWRIGHT_MODULE et ETOPUP_CHROME_PATH. Contrôler le retrait d’accès entre deux sessions fictives. Le navigateur connecté reste indisponible, aucun envoi effectué.
+
+## 19 décembre 2026 · Apparence · [f3696b6](https://github.com/caciquEmpires/e-topup/commit/f3696b697544b2ebc3d2df5035736a6dac55bf64)
+
+Le panneau privé charge et enregistre un brouillon via le CMS existant. Création de pages, titres et textes FR/ES, ajout et ordre des liens du menu, édition et déplacement des sections, sélection de bannières locales autorisées, textes alternatifs et pages cibles, catégories cartes cadeaux et jeux, thèmes clair et sombre. L’aperçu local permet de changer de langue et de page. Les catégories sont représentées par leurs libellés, sans lecture du catalogue. Quitter le panneau perd les changements non enregistrés.
+
+La validation partagée limite le contenu à 32 000 octets UTF-8. Le routeur privé contrôle cms.edit, le périmètre de session, la génération et la révision du registre. Chaque client privé doit renvoyer le contexte obtenu à la lecture. Le composant historique StudioMedia transmet les deux champs supplémentaires lorsqu’ils sont disponibles. Un conflit préserve la saisie locale, un rechargement avec modifications exige confirmation et un refus d’accès masque le brouillon. Aucun bouton de publication dans cette tranche.
+
+Preuve Work sur Express, SQLite temporaire et identité fictive. Chromium vérifie le refus des traductions manquantes, l’aperçu espagnol, la sauvegarde de deux pages, le média, le réordonnancement du menu, le conflit, le rechargement et le refus d’accès. État publié nul sur le parcours de création. Quatre largeurs de 320 à 1440 px en clair et sombre, sans débordement horizontal. Carte et navigation historiques conservées. Contraste du menu de prévisualisation corrigé pour les thèmes opposés. Node 24, 280/280 sur test:rc, 38/38 ciblés, TypeScript et build Vite/PWA réussis. Parcours historiques des neuf modules et de StudioMedia rejoués. Aucun accès Firestore réel. Aperçu sans requête CMS par frappe. Le test séparé des métriques groupe 20 demandes simultanées en une lecture sur double.
+
+| Module | Portée |
+| --- | --- |
+| Apparence | Brouillons et aperçu privés. Médiathèque limitée aux images locales autorisées. AC7-07 ouvert. |
+| Extensions | Contrôle des révisions du registre et désactivation de l’aperçu privé rejoués. |
+| Utilisateurs | Refus après retrait de cms.edit et contrôles de délégation rejoués. |
+| Outils | Journal existant et récupération sur copie isolée rejoués. |
+| Finances | Rapprochement et export en isolation inchangés. |
+| Fournisseurs | Suivi des flux et révocation rejoués sur doubles. |
+| Paramètres | Bandeau historique conservé séparément, tests de configuration rejoués. |
+
+Recette Studio sur clone isolé de [f3696b6](https://github.com/caciquEmpires/e-topup/commit/f3696b697544b2ebc3d2df5035736a6dac55bf64) avec le compte personnel uniquement. Rejouer npm run test:rc, npm run lint, npm run build puis les scripts admin-browser.mjs et legacy-browser.mjs sous scripts/orders-lot1 avec ETOPUP_PLAYWRIGHT_MODULE et ETOPUP_CHROME_PATH. Vérifier le conflit entre deux éditions sans publier. Navigateur connecté indisponible, aucun envoi effectué.

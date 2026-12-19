@@ -70,3 +70,6 @@ Pour consulter les opérations sans exposer les identifiants, le panneau lit une
 
 ## 18 décembre 2026 · Utilisateurs · [dd2bf3e](https://github.com/caciquEmpires/e-topup/commit/dd2bf3ea6369354c0cd9be16ab8a9b110a1fdf23)
 Pour prévenir les attributions sur une sélection périmée, vérification et confirmation sont liées aux versions du gestionnaire, du profil et du rôle. Réutilisation des droits existants, échéances proposées dans la limite d’une heure. 280 tests, TypeScript, PWA et Chromium réussis en isolation. Livraison develop uniquement. Annuaire, preuve du second facteur, persistance partagée et recette Studio restent requis. [Preuves](ADMIN_CENTER_7.md).
+
+## 19 décembre 2026 · Apparence · [f3696b6](https://github.com/caciquEmpires/e-topup/commit/f3696b697544b2ebc3d2df5035736a6dac55bf64)
+Pour permettre l’édition sans écraser un autre périmètre, le panneau réutilise le CMS et sa validation avec contrôle du contexte et des versions. Brouillons FR/ES, thèmes, menu et médias locaux. 280 tests, TypeScript, PWA et Chromium réussis en isolation. Livraison develop uniquement. Circuit éditorial, stockage partagé, médias et recette Studio à poursuivre. [Preuves](ADMIN_CENTER_7.md).

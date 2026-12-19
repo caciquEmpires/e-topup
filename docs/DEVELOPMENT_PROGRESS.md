@@ -480,3 +480,6 @@ Journal privé consultable, filtré et paginé. 278/278, 36/36 ciblés et Chromi
 
 ## 18 décembre 2026 · Utilisateurs · [dd2bf3e](https://github.com/caciquEmpires/e-topup/commit/dd2bf3ea6369354c0cd9be16ab8a9b110a1fdf23)
 Délégation temporaire et révocation reliées au panneau privé. 280/280 tests, 38/38 ciblés et Chromium réussis en isolation. [Preuves](ADMIN_CENTER_7.md).
+
+## 19 décembre 2026 · Apparence · [f3696b6](https://github.com/caciquEmpires/e-topup/commit/f3696b697544b2ebc3d2df5035736a6dac55bf64)
+Éditeur de brouillons bilingues relié au CMS privé, aperçu, navigation et médias locaux testés. 280/280 tests et 38/38 ciblés. [Preuves et limites](ADMIN_CENTER_7.md).

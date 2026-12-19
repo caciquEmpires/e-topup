@@ -99,3 +99,6 @@ Raccorder le journal à une autorité de session et une persistance partagée, v
 
 ## AC7-06 · Utilisateurs · ouvert le 18 décembre 2026 · [dd2bf3e](https://github.com/caciquEmpires/e-topup/commit/dd2bf3ea6369354c0cd9be16ab8a9b110a1fdf23)
 Raccorder annuaire de confiance, sessions déléguées, preuve serveur du second facteur et persistance partagée. Vérifier les révocations entre instances et le renouvellement des confirmations. Relier le droit incidents.manage au traitement des incidents. Aucun montage public ni modification de comptes réels.
+
+## AC7-07 · Apparence · ouvert le 19 décembre 2026 · [f3696b6](https://github.com/caciquEmpires/e-topup/commit/f3696b697544b2ebc3d2df5035736a6dac55bf64)
+Relier la gestion des versions et le circuit de validation au panneau, prévoir la suppression sûre des pages référencées et la gestion des nouveaux médias. Compléter la prévisualisation du catalogue. Valider sessions, stockage partagé et droits en isolation avec Studio. L’édition privée ne déploie rien sur la boutique publique.
