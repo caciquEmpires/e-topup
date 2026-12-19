@@ -54,3 +54,88 @@ test('Journal privé · contrôles de méthode, périmètre et droit indépendan
     assert.equal(f.provider.calls+f.stats.reads,0);
   }finally{f.close();}
 });
+
+import express from 'express';
+import {once} from 'node:events';
+import {randomBytes} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
+import {merchantRouter} from '../../src/server/admin/merchantRouter.ts';
+
+type Fixture=Awaited<ReturnType<typeof extensionFixture>>;
+async function instance(f:Fixture,options?:{key:Buffer;journal:string}){
+  const app=express();
+  app.use('/api/admin',merchantRouter(async token=>token===f.policy.uid?
+    {scope:f.scope,store:f.open()}:undefined,options));
+  const server=app.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const address=server.address();
+  if(!address||typeof address==='string')throw Error('loopback');
+  return {
+    read:(cursor?:string)=>fetch('http://127.0.0.1:'+address.port+'/api/admin/history?action=extensions.manage'+
+      (cursor?'&cursor='+encodeURIComponent(cursor):''),{headers:{authorization:'Bearer '+f.policy.uid}}),
+    close:()=>server.close()
+  };
+}
+function populate(f:Fixture){
+  const db=f.open();
+  try{for(let i=0;i<24;i++)db.change(f.scope,i,'storefront',i%2===1);}
+  finally{db.close();}
+}
+
+test('Journal · reprise interinstances, rotation, cloisonnement et révocation',async()=>{
+  const f=await extensionFixture(),config={key:randomBytes(32),journal:'private-a'};
+  const a=await instance(f,config),b=await instance(f,config);
+  const other=await instance(f,{...config,journal:'private-b'});
+  const rotated=await instance(f,{...config,key:randomBytes(32)});
+  const local=await instance(f);
+  try{
+    populate(f);
+    const first=await (await a.read()).json();
+    assert.equal(first.events.length,10);
+    a.close();
+    const second=await b.read(first.next);
+    assert.equal(second.status,200);
+    const page=await second.json();
+    assert.equal(page.events.length,10);
+    assert.doesNotMatch(JSON.stringify(page),/private-a|operatorHash|demo-operator|detail/);
+    const last=await (await b.read(page.next)).json();
+    assert.equal(last.events.length,4);
+    assert.equal(last.next,null);
+    for(const server of [other,rotated,local])assert.equal((await server.read(first.next)).status,409);
+    f.policy.revoked=true;
+    assert.equal((await b.read(first.next)).status,403);
+    assert.equal(f.provider.calls+f.stats.reads,0);
+  }finally{for(const s of [a,b,other,rotated,local])s.close();f.close();}
+});
+
+test('Journal · rupture de continuité après retrait de la ligne attendue',async()=>{
+  const f=await extensionFixture(),server=await instance(f),db=new DatabaseSync(f.file);
+  try{
+    populate(f);
+    const first=await (await server.read()).json();
+    db.exec('DELETE FROM events WHERE seq=14');
+    assert.equal((await server.read(first.next)).status,409);
+    assert.equal((await server.read()).status,200);
+  }finally{db.close();server.close();f.close();}
+});
+
+test('Journal · échéance initiale non prolongée par les pages intermédiaires',async t=>{
+  const f=await extensionFixture(),db=f.open();
+  try{
+    populate(f);
+    t.mock.timers.enable({apis:['Date'],now:Date.now()});
+    const key=randomBytes(32);
+    const first=db.eventPage(f.scope,key)!;
+    t.mock.timers.tick(299999);
+    const next=db.eventPage(f.scope,key,undefined,first.next!)!;
+    assert.equal(next.events.length,10);
+    t.mock.timers.tick(1);
+    assert.equal(db.eventPage(f.scope,key,undefined,next.next!),null);
+  }finally{db.close();f.close();}
+});
+
+test('Journal · configuration partagée invalide refusée dès le montage',()=>{
+  for(const options of [{key:randomBytes(31),journal:'a'},{key:randomBytes(32),journal:''},
+    {key:randomBytes(32),journal:'other/store'}])
+    assert.throws(()=>merchantRouter(async()=>undefined,options),/Configuration du journal invalide/);
+});

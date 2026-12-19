@@ -1,6 +1,6 @@
 import {merchantIncidentRouter} from './merchantIncidentRouter.ts';
 import {merchantRoleRouter} from './merchantRoleRouter.ts';
-import {merchantHistoryRouter} from './merchantHistoryRouter.ts';
+import {merchantHistoryRouter,type HistoryOptions} from './merchantHistoryRouter.ts';
 import {merchantSupplyRouter} from './merchantSupplyRouter.ts';
 import {Router} from 'express';
 import {merchantContentRouter} from './merchantContentRouter.ts';
@@ -9,14 +9,14 @@ import {merchantExtensionsRouter} from './merchantExtensionsRouter.ts';
 
 // Private host only. Allocate one authenticated store per request. No default
 // identity, production mount, environment switch or fallback to demo policies.
-export function merchantRouter(verify:Parameters<typeof merchantExtensionsRouter>[0]){
+export function merchantRouter(verify:Parameters<typeof merchantExtensionsRouter>[0],history?:HistoryOptions){
   const router=Router();
   router.use('/extensions',merchantExtensionsRouter(verify));
   router.use('/studio',merchantContentRouter(verify));
   router.use('/finance',merchantFinanceRouter(verify));
   router.use('/supply',merchantSupplyRouter(verify));
   router.use('/supply-incidents',merchantIncidentRouter(verify));
-  router.use('/history',merchantHistoryRouter(verify));
+  router.use('/history',merchantHistoryRouter(verify,history));
   router.use('/roles',merchantRoleRouter(verify));
   return router;
 }

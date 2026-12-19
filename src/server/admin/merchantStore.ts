@@ -106,21 +106,28 @@ export function openMerchantStore(filename:string, authority: Authority) {
         return report;
       });
     },
-    eventPage(scope:Scope,secret:Buffer,action?:EventKind,cursor?:string):AuditPage|null{
+    eventPage(scope:Scope,secret:Buffer,action?:EventKind,cursor?:string,journal?:string):AuditPage|null{
       const {actor,policy,delegatedRole}=current();
       const now=Date.now();
       authorize(policy,actor,'audit.read',scope,now);
       if(action!==undefined&&!eventKind(action))return null;
       const partition=key(scope);
-      const context=JSON.stringify(['events',partition,actor.uid,actor.version,delegatedRole,action]);
-      let before=Number.MAX_SAFE_INTEGER;
+      const context=JSON.stringify(['events-v2',journal,partition,actor.uid,actor.version,delegatedRole,action]);
+      let before=Number.MAX_SAFE_INTEGER,started=now;
+      let expected:string|undefined;
+      const stamp=(row:Record<string,unknown>)=>
+        digest(JSON.stringify([row.seq,row.at,row.action]));
       if(cursor!==undefined){
         const decoded=decodePageCursor(cursor,context,secret);
         if(!decoded)return null;
-        const [position,issued]=decoded.split('.').map(Number);
+        const fields=decoded.split('.');
+        if(fields.length!==3||!/^[a-f0-9]{64}$/.test(fields[2]))return null;
+        const position=Number(fields[0]),issued=Number(fields[1]);
         if(!Number.isSafeInteger(position)||position<1||!Number.isSafeInteger(issued)||
           issued>now||now-issued>=300000)return null;
         before=position;
+        started=issued;
+        expected=fields[2];
       }
       // One lookahead row avoids a count query. No details or actor hashes leave SQLite.
       const rows=action?
@@ -128,12 +135,15 @@ export function openMerchantStore(filename:string, authority: Authority) {
           .all(partition,action,before):
         db.prepare('SELECT seq,at,action FROM events WHERE scope=? AND seq<? ORDER BY seq DESC LIMIT 11')
           .all(partition,before);
+      // Bind the next page to the lookahead row. Do not silently skip a
+      // missing or replaced boundary after retention or replica lag.
+      if(expected&&(!rows.length||stamp(rows[0])!==expected))return null;
       const events=rows.slice(0,10).map((r):AuditPage['events'][number]=>{
         const at=Number(r.at);
         if(!Number.isSafeInteger(at)||at<=0||at>8640000000000000)throw Error('Date invalide');
         return {at,action:eventKind(r.action)?r.action:'other'};
       });
-      return {events,next:rows.length>10?encodePageCursor(rows[9].seq+'.'+now,context,secret):null};
+      return {events,next:rows.length>10?encodePageCursor(rows[9].seq+'.'+started+'.'+stamp(rows[10]),context,secret):null};
     },
     history(scope:Scope,before=Number.MAX_SAFE_INTEGER){
       const {actor,policy}=current();
