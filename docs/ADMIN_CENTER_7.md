@@ -270,3 +270,20 @@ Sur une copie de secours distincte ouverte avec recoveryCopy, appeler checkConte
 Le contrôle génère les représentations française et espagnole du brouillon et de chaque version privée en utilisant les modules et la médiathèque autorisés sur la destination. Le test à deux versions vérifie la récupération séparée et la relecture en espagnol. Une référence média retirée, une relecture incohérente, une session révoquée ou un échec de journal empêchent le succès. Les fichiers média eux-mêmes ne sont pas inclus dans l’archive. Aucun appel Firestore ajouté. Le test distinct du cache de métriques regroupe 20 demandes simultanées en une lecture sur double. Quotas réels non mesurés.
 
 SQLite temporaire et sessions de test. 10/10 tests CMS sur Node 22 et 24, dont cinq nouveaux tests. Sur Node 24, 295/295 tests applicatifs et 53/53 ciblés. TypeScript et Vite/PWA réussis. Chromium a rejoué les sept destinations, le journal, les aperçus, les parcours historiques administratifs et le démarrage dégradé. 35 ressources contrôlées hors ligne. AC7-05 et AC7-07 restent ouverts. La commande est réservée au serveur privé. Aucun bouton de restauration ni route publique. L’hôte doit garantir un fichier de secours distinct, la conservation sécurisée des archives et des clés, leur rotation et la disponibilité réelle des médias. Rejouer sur copie isolée du commit dans AI Studio avec le compte personnel. Navigateur connecté indisponible à ce contrôle.
+
+
+## 19 décembre 2026 · Extensions et Apparence · [b85274a](https://github.com/caciquEmpires/e-topup/commit/b85274a75e56ec124e3d7ef10c24ae714cf0257c)
+
+### Extensions
+
+Le formulaire du registre dépend désormais du module, de l’opérateur, de sa version de droits, de la délégation et du périmètre. La transaction vérifie encore les droits et le contexte avant d’écrire. Si le gestionnaire change, aucune modification ni entrée partielle dans le journal. La révision et les dépendances restent obligatoires.
+
+### Apparence
+
+Les commandes CMS refusent un contexte provenant du registre ou d’un autre opérateur. La session est recontrôlée après résolution des médias, avant restitution des éditions ou écriture. Une révocation entraîne un refus. Le contexte sert à comparer les versions et ne confère aucun droit.
+
+### Utilisateurs
+
+Une délégation renouvelée impose de relire le brouillon. Les formulaires ouverts avant cette mise à jour doivent aussi être rechargés. En cas de conflit, relire avant de soumettre de nouveau. Aucun accès Firestore ajouté par la comparaison. La mesure indépendante du cache en vol confirme une lecture pour 20 requêtes simultanées sur double. Aucun quota réel mesuré.
+
+Deux tests échouaient sur ec99243 avant correction. Quatre tests ajoutés sur Express local et SQLite temporaire. 16/16 tests Extensions et CMS sous Node 22 et 24. Node 24, 299/299 tests applicatifs, 57/57 ciblés, TypeScript et Vite/PWA réussis. Chromium a rejoué les sept destinations, les dépendances du registre, les brouillons bilingues, les refus et la concurrence. 35 ressources vérifiées hors ligne. AC7-01 et AC7-07 restent ouverts. L’hôte privé doit fournir une session vérifiée à chaque requête, actualiser la version de la politique après changement de droits et garantir une persistance commune. Tester le changement de compte sur cet hôte et rejouer la recette sur copie isolée avec le compte personnel AI Studio. Navigateur connecté indisponible.

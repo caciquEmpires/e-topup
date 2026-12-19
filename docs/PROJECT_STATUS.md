@@ -178,3 +178,8 @@ Reprise du journal interinstances disponible sur le serveur privé configurable.
 ## 19 décembre 2026 · Contrôle de restauration CMS · [86a21f2](https://github.com/caciquEmpires/e-topup/commit/86a21f2e61bb29a75937ddc0a735eebdf1c301da)
 
 Outils et Apparence disposent du contrôle de récupération bilingue sur copie de secours. AC7-05 et AC7-07 restent ouverts. La commande est réservée au serveur privé. Aucun bouton de restauration ni route publique. L’hôte doit garantir un fichier de secours distinct, la conservation sécurisée des archives et des clés, leur rotation et la disponibilité réelle des médias. Rejouer sur copie isolée du commit dans AI Studio avec le compte personnel. Navigateur connecté indisponible à ce contrôle. Développement actif, sans publication.
+
+
+## 19 décembre 2026 · Extensions et Apparence · [b85274a](https://github.com/caciquEmpires/e-topup/commit/b85274a75e56ec124e3d7ef10c24ae714cf0257c)
+
+Formulaires des deux modules privés liés au contexte de l’opérateur. AC7-01 et AC7-07 restent ouverts. L’hôte privé doit fournir une session vérifiée à chaque requête, actualiser la version de la politique après changement de droits et garantir une persistance commune. Tester le changement de compte sur cet hôte et rejouer la recette sur copie isolée avec le compte personnel AI Studio. Navigateur connecté indisponible. Développement actif sans publication.
