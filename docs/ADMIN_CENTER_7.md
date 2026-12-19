@@ -331,3 +331,36 @@ Sur double, une lecture par tentative. Deux écritures par changement validé, m
 Trois tests de transaction ajoutés, en échec sur 53e54bc puis réussis sur double Firestore. Cinq changements entre deux tentatives refusés sans écriture, dont suppression et passage en passerelle. Sous Node 22, 9/9 tests Paramètres. Sous Node 24, 314/314 applicatifs et 72/72 ciblés. TypeScript, Vite/PWA et Chromium Admin et PWA réussis. Le scénario scripts/orders-lot1/settings-method-browser.mjs utilise les mêmes variables Playwright et Chromium que admin-browser.mjs. Il vérifie le formulaire réel avec service fictif et réseau bloqué, y compris le retour à la version distante après conflit.
 
 AC7-02 reste ouvert. Rejouer sous émulateur avec deux sessions et les règles cibles, y compris refus administrateur et absence de storeSettings/public. La transaction exige désormais ce document initialisé par le parcours historique. Si la mise à jour de sa version échoue, la modification de méthode est annulée. Recette AI Studio personnelle en attente, navigateur connecté indisponible.
+
+
+## 19 décembre 2026 · Outils et restauration CMS · [92c143d](https://github.com/caciquEmpires/e-topup/commit/92c143d90cfee1c3b1e3f6707bdd64a6d7c11a72)
+
+### Outils
+
+Le serveur privé vérifie le nombre de lignes insérées et relit chaque trace par son identifiant dans la transaction. Un enregistrement ignoré, supprimé ou différent provoque une annulation. Le changement d’horodatage MFA pendant la sauvegarde, le contrôle ou la récupération interrompt l’opération.
+
+### Apparence
+
+La récupération effective sur copie vide exige le même rendu français et espagnol du brouillon et de toutes les versions que le contrôle préalable. Une boutique désactivée empêche la reprise. La copie est relue après journalisation avant validation. Aucun écrasement ni publication.
+
+### Extensions et Utilisateurs
+
+Les modifications de registre et les délégations utilisent le même contrôle. Les tests confirment que les deux révisions restent à zéro quand la trace est ignorée, supprimée ou modifiée.
+
+### Finances
+
+Le rapport et le CSV sont refusés en cas d’insertion silencieusement ignorée. Le test confirme la reprise après rétablissement du journal.
+
+### Fournisseurs
+
+Les synchronisations et interventions utilisent le journal commun. Les scénarios existants sur flux fictifs ont été rejoués. Aucun raccordement fournisseur ajouté.
+
+### Paramètres
+
+Les contrôles de transaction sur double restent verts. La validation des règles en émulateur reste ouverte.
+
+Une relecture SQLite locale par trace et aucune lecture Firestore supplémentaire. Le cache des métriques regroupe 20 demandes simultanées en une lecture sur double. Aucun quota réel mesuré.
+
+Trois échecs reproduits sur 5762bd4. Cinq tests ajoutés avec SQLite temporaire et identités fictives. Sous Node 22, 48/48 contrôles. Sous Node 24, 319/319 tests applicatifs et 77/77 ciblés. TypeScript, Vite/PWA et Chromium Admin et PWA réussis, dont les sept destinations et 35 ressources hors ligne.
+
+AC7-05 et AC7-07 restent ouverts. Valider sur hôte privé la séparation physique des copies, les clés, la médiathèque, la preuve MFA serveur et la rétention du journal. La relecture vérifie la ligne au moment de son insertion. Elle ne détecte pas les altérations ultérieures du journal. Recette personnelle AI Studio en attente, navigateur connecté indisponible.
