@@ -483,3 +483,6 @@ Délégation temporaire et révocation reliées au panneau privé. 280/280 tests
 
 ## 19 décembre 2026 · Apparence · [f3696b6](https://github.com/caciquEmpires/e-topup/commit/f3696b697544b2ebc3d2df5035736a6dac55bf64)
 Éditeur de brouillons bilingues relié au CMS privé, aperçu, navigation et médias locaux testés. 280/280 tests et 38/38 ciblés. [Preuves et limites](ADMIN_CENTER_7.md).
+
+## 19 décembre 2026 · Agent Program 1.0
+[Conception commerciale validée](AGENT_PROGRAM.md), ad3741ef. Chantier distinct des 24 jalons et de la recette Admin Center. Développement spécifique non attesté; commencer par audit de réutilisation et fondations communes. Aucun test fonctionnel revendiqué.
